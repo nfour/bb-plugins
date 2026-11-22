@@ -17,7 +17,7 @@ type Common = {
 
 /** An option the stylesheet reads as an attribute on <html>, written while it differs from its default. */
 export type Switch = Common & {
-  key: "guides" | "elbows" | "paths" | "markers" | "spoilerQuote" | "card" | "limit" | "viewport" | "tables" | "fit";
+  key: "guides" | "elbows" | "paths" | "answers" | "markers" | "spoilerQuote" | "card" | "limit" | "viewport" | "tables" | "fit";
   default: boolean;
   attribute: string;
   value: string;
@@ -63,6 +63,15 @@ export const SWITCHES: readonly Switch[] = [
     default: false,
     attribute: "data-reply-style-path",
     value: "on",
+  },
+  {
+    key: "answers",
+    label: "Click To Answer",
+    description: "Clicking an option of the latest reply's question puts its path, like 1.2, in the composer. Another option replaces it, the same one takes it back, and nothing is sent.",
+    tab: "Lists",
+    default: true,
+    attribute: "data-reply-style-answers",
+    value: "off",
   },
   {
     key: "markers",
@@ -154,7 +163,7 @@ export const NUMBERS: readonly Num[] = [
   { key: "checkbox", label: "Checkbox drop", description: "How far a reply's checkboxes move down from where BB puts them, so they sit on the middle of their text", tab: "Lists", default: 2.5, min: 0, max: 6, step: 0.5, unit: "px", property: "--reply-style-checkbox" },
 ];
 
-export const SETTING_KEYS = ["guides", "elbows", "paths", "markers", "spoilerQuote", "card", "limit", "viewport", "tables", "fit", ...NUMBER_KEYS] as const;
+export const SETTING_KEYS = ["guides", "elbows", "paths", "answers", "markers", "spoilerQuote", "card", "limit", "viewport", "tables", "fit", ...NUMBER_KEYS] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 export type SwitchKey = Switch["key"];
 
@@ -165,7 +174,7 @@ export type Entry = SettingKey | { key: SwitchKey; children: readonly SettingKey
 export const LAYOUT: Readonly<Record<Tab, readonly Entry[]>> = {
   Quotes: ["quoteBar", "quoteWidth", "quoteText"],
   Spoilers: ["spoilerQuote", { key: "card", children: ["cardBorder", "cardShadow"] }, { key: "limit", children: ["viewport", "limitVh", "limitPx"] }, "summary", "hover", "chevron", "open"],
-  Lists: [{ key: "guides", children: ["elbows", "guide", "guideWidth"] }, "paths", { key: "markers", children: ["marker"] }, "checkbox"],
+  Lists: [{ key: "guides", children: ["elbows", "guide", "guideWidth"] }, "paths", "answers", { key: "markers", children: ["marker"] }, "checkbox"],
   Tables: ["tables", "fit"],
 };
 

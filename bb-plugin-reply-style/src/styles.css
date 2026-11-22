@@ -24,6 +24,7 @@
  *   data-reply-style-elbows="off"  guide lines with no elbows
  *   data-reply-style-path="on"     Path Numbers
  *   data-reply-style-markers="off" bullets and numbers in BB's colour
+ *   data-reply-style-answers="off" Needs you options are not clickable
  *   data-reply-style-quote="off"   no Spoiler As Quote
  *   data-reply-style-card="on"     Spoiler Card
  *   data-reply-style-limit="on"    Height Limit
@@ -245,28 +246,31 @@
   }
   /* The line down each item of any list of two or more items, flat lists
      included (the user, 2026-11-19), so a list reads the same whatever its
-     items hold. "Something under" an item, which earns the item a wider gap
+     items hold. A lone item gets it too when a list is nested under it, or
+     that list's elbows would hang from nothing. The test is in :where so it
+     adds no weight: with any, this rule outranks the anchor rules below and
+     the last item's line runs past its last elbow. "Something under" an item, which earns the item a wider gap
      and keeps the last item's line, is a block after the item's own line,
      never just a second child: a tight list has no paragraph, so an item's
      bold and code are its own children too. */
-  :is(ul, ol):has(> li + li) > li {
+  :is(ul, ol):where(:has(> li + li), :has(> li:only-child > :is(ul, ol))) > li {
     position: relative;
     display: list-item flow-root;
     --reply-style-gap: 0.25rem;
     --reply-style-clear: 0.85em;
     margin-block-end: var(--reply-style-gap);
   }
-  :is(ul, ol):has(> li + li) > li:has(> :is(ul, ol, details, blockquote, pre, div, p:not(:first-child))) {
+  :is(ul, ol):where(:has(> li + li), :has(> li:only-child > :is(ul, ol))) > li:has(> :is(ul, ol, details, blockquote, pre, div, p:not(:first-child))) {
     --reply-style-gap: 0.5rem;
   }
-  :is(ul, ol):has(> li + li) > li:last-child {
+  :is(ul, ol):where(:has(> li + li), :has(> li:only-child > :is(ul, ol))) > li:last-child {
     margin-block-end: 0;
   }
-  :is(ul, ol):has(> li + li) > li > :last-child,
-  :is(ul, ol):has(> li + li) > li > details:last-child > :last-child {
+  :is(ul, ol):where(:has(> li + li), :has(> li:only-child > :is(ul, ol))) > li > :last-child,
+  :is(ul, ol):where(:has(> li + li), :has(> li:only-child > :is(ul, ol))) > li > details:last-child > :last-child {
     margin-block-end: 0;
   }
-  :is(ul, ol):has(> li + li) > li::after {
+  :is(ul, ol):where(:has(> li + li), :has(> li:only-child > :is(ul, ol))) > li::after {
     content: "";
     position: absolute;
     pointer-events: none;
@@ -276,7 +280,7 @@
     inset-block-end: calc(var(--reply-style-clear) - 0.5lh - var(--reply-style-gap));
     background: var(--reply-style-line);
   }
-  :is(ul, ol):has(> li + li) > li:last-child:not(:has(> :is(ul, ol, details, blockquote, pre, div, p:not(:first-child))))::after {
+  :is(ul, ol):where(:has(> li + li), :has(> li:only-child > :is(ul, ol))) > li:last-child:not(:has(> :is(ul, ol, details, blockquote, pre, div, p:not(:first-child))))::after {
     content: none;
   }
 
@@ -350,7 +354,7 @@
   li > :is(ul, ol) > li::before {
     content: none;
   }
-  :is(ul, ol):has(> li + li) > li:last-child:last-child::after {
+  :is(ul, ol):where(:has(> li + li), :has(> li:only-child > :is(ul, ol))) > li:last-child:last-child::after {
     inset-block-end: 0;
   }
 }
@@ -490,6 +494,40 @@
   syntax: "<length>";
   inherits: true;
   initial-value: 0px;
+}
+/* Click To Answer: an open option of the latest turn's question is a target (src/Answers.tsx holds
+   the same test). Only its own line reacts, so its spoiler and quote still read and click as usual.
+   A disabled checkbox swallows the click, so it lets the click through to the line. */
+:where(:root:not([data-reply-style-answers="off"])) :where([data-timeline-row-id]) :where([data-markdown-preview]) {
+  :where([data-timeline-row-id*=":assistant:"]:not(:has(~ [data-timeline-row-id*=":user"]))) & > ol > li:has(> input[type="checkbox"]:not(:checked), > p:first-child > input[type="checkbox"]:not(:checked)) > ol > li:has(> input[type="checkbox"]:not(:checked), > p:first-child > input[type="checkbox"]:not(:checked)) {
+    & > input[type="checkbox"],
+    & > p:first-child > input[type="checkbox"] {
+      pointer-events: none;
+    }
+    & > p:first-child,
+    &:not(:has(> p:first-child)) {
+      cursor: pointer;
+      border-radius: 0.3rem;
+      transition: background-color 120ms ease;
+    }
+    & > :is(details, blockquote, pre) {
+      cursor: auto;
+    }
+    & > p:first-child:hover {
+      background: color-mix(in oklch, var(--ink) var(--reply-style-hover, 9%), var(--canvas));
+    }
+    /* With no blank lines in the source an option has no paragraph: its text sits straight in the
+       item, above its quote or spoiler. A painted strip one line tall lights just that text, and
+       pointing at the quote or spoiler under it lights nothing. */
+    &:not(:has(> p:first-child)):hover:not(:has(> :is(details, blockquote, pre):hover)) {
+      background-image: linear-gradient(
+        color-mix(in oklch, var(--ink) var(--reply-style-hover, 9%), var(--canvas)),
+        color-mix(in oklch, var(--ink) var(--reply-style-hover, 9%), var(--canvas))
+      );
+      background-size: 100% 1lh;
+      background-repeat: no-repeat;
+    }
+  }
 }
 :where(:root[data-reply-style-path="on"]) :where([data-timeline-row-id]) :where([data-markdown-preview]) {
   & > ol {

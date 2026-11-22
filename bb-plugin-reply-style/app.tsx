@@ -8,6 +8,7 @@
 // saved one. The panel opens from the thread's actions menu and is also a section of BB's settings page.
 import { useEffect } from "react";
 import { definePluginApp, useSettings } from "@get-bb/plugin-sdk/app";
+import { Answers } from "./src/Answers";
 import { Panel, SettingsPage } from "./src/Panel";
 import { usePreview } from "./src/preview";
 import { attributesFor, propertiesFor } from "./src/shared";
@@ -74,5 +75,6 @@ export default definePluginApp((app) => {
   app.contentScripts.register({ id: "stylesheet", mount: () => undefined });
   app.slots.experimental_appOverlay({ id: "options", component: Options });
   app.slots.experimental_threadAction(threadMenu);
+  app.composer.customize({ id: "answers", scopes: ["thread"], banners: [{ id: "answers", chrome: "bare", component: Answers }] });
   app.slots.settingsSection({ id: "reply-style", title: "Reply Style", description: "Quotes, spoilers, lists and tables in thread replies.", component: SettingsPage });
 });

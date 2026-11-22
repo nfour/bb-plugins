@@ -12,6 +12,7 @@ A BB plugin that styles the reply surface of a thread: quotes, spoilers (`<detai
 - **Elbows:** the line runs from bullet to bullet, each nested item, spoiler and quote joins it with a short stub, and under the last item it stops at the last stub, like a file tree.
 - Checkboxes in replies sit on the middle of their text line instead of a little high.
 - **Dim Markers:** bullets and numbers are dimmed (marker strength, 45%), so the text leads.
+- **Click To Answer** (on): click an option of the latest reply's question and its path, like `1.2`, goes in the composer. Another option replaces it, the same one takes it back, and nothing is sent.
 - **Path Numbers** (off): options under a numbered question show their path, `1.1`, `1.2`, `2.1`, the key an answer uses.
 - **Spoiler As Quote:** an opened spoiler gets a quote bar down its side and quote-coloured text, so its body is written as plain markdown.
 
@@ -23,7 +24,7 @@ Every colour is mixed from the theme's ink and canvas, so it follows any theme, 
 
 - **Quotes:** bar strength, bar width, text strength.
 - **Spoilers:** **Spoiler As Quote**, **Spoiler Card** (off) with its edge line and shade strengths, description strength, hover surface, chevron strength, open and close time (0 snaps).
-- **Lists:** **Guide Lines** (on), **Elbows** (on), **Path Numbers** (off), **Dim Markers** (on), line strength, line width, marker strength (45%), checkbox drop (2.5px).
+- **Lists:** **Guide Lines** (on), **Elbows** (on), **Path Numbers** (off), **Click To Answer** (on), **Dim Markers** (on), line strength, line width, marker strength (45%), checkbox drop (2.5px).
 - **Tables:** **Tables Surface** (on), the background that lets lines pass under tables; **Fit Spoilers** (off), which keeps wide tables inside a spoiler to the spoiler's width, scrolling sideways.
 
 A switch's own settings sit indented under it in the panel and grey out while it is off (Guide Lines holds Elbows and the line's strength and width; Dim Markers holds Marker strength; Spoiler Card holds its two strengths).
