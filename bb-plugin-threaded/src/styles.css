@@ -2621,3 +2621,38 @@ button.threaded-fold {
   font-weight: 500;
   color: var(--foreground);
 }
+
+/* Messages that are not the reader's or this agent's: marked by a side line and a short name, as the timeline does. */
+.threaded-hover-message:is([data-role="relay"], [data-role="notice"], [data-role="failed"]) {
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+
+.threaded-hover-message:is([data-role="relay"], [data-role="notice"], [data-role="failed"]) > span {
+  flex: 1 1 0;
+}
+
+.threaded-hover-message[data-role="notice"] {
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-hover-message[data-role="failed"] {
+  border-inline-start-color: var(--destructive, #e5484d);
+  color: color-mix(in oklab, var(--foreground) 70%, transparent);
+}
+
+.threaded-hover-from {
+  margin-inline-end: 6px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.threaded-hover-message[data-role="failed"] .threaded-hover-from {
+  color: var(--destructive, #e5484d);
+}
+
+.threaded-hover-attached {
+  margin-inline-start: 6px;
+  font-size: 11px;
+  opacity: 0.65;
+}

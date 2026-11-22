@@ -200,8 +200,20 @@ export type ThreadDetails = {
   tokens: number | null;
 };
 
-/** `answer` is what the reader picked, on a question that has been answered. */
-export type ThreadMessage = { role: "user" | "agent" | "question" | "answered"; text: string; answer?: string; at: number | null; seq: number | null };
+/**
+ * `relay` came from another thread (`fromThread`), `notice` from bb or an automation, `failed` is an error or a stopped turn.
+ * `label` names a notice or failure, `answer` is what the reader picked on an answered question, `attached` counts files sent along.
+ */
+export type ThreadMessage = {
+  role: "user" | "agent" | "question" | "answered" | "relay" | "notice" | "failed";
+  text: string;
+  answer?: string;
+  label?: string;
+  fromThread?: string;
+  attached?: string;
+  at: number | null;
+  seq: number | null;
+};
 
 /** The longest message the card's composer sends. */
 export const MAX_SEND_LENGTH = 20_000;

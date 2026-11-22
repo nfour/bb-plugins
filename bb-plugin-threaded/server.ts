@@ -66,7 +66,7 @@ const textInput = schema((value) => {
 
 const MAX_TURNS_COUNTED = 500;
 const MAX_TURN_COUNTS = 500;
-const MESSAGE_EVENTS = ["item/completed", "client/turn/requested", "system/interaction/lifecycle"];
+const MESSAGE_EVENTS = ["item/completed", "client/turn/requested", "system/interaction/lifecycle", "provider/error", "system/error", "system/thread/interrupted"];
 const TURNS_PAGE = 100;
 /** A long tool run can hide the last messages; a few pages per message asked for is far enough for a preview. */
 const REPLY_PAGES = 3;

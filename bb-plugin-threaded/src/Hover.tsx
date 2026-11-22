@@ -558,15 +558,18 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
               title={show("hoverMessageTip") ? undefined : message.text}
               data-message-seq={show("hoverMessageTip") && message.seq !== null ? message.seq : undefined}
               data-message-thread={id}
-              onClick={() => goToMessage(message.role === "question" || message.role === "answered" ? null : message.seq)}
+              onClick={() => goToMessage(message.role === "question" || message.role === "answered" || message.role === "failed" ? null : message.seq)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
                 event.preventDefault();
-                goToMessage(message.role === "question" || message.role === "answered" ? null : message.seq);
+                goToMessage(message.role === "question" || message.role === "answered" || message.role === "failed" ? null : message.seq);
               }}
             >
               <span>
+                {message.role === "relay" ? <b className="threaded-hover-from">From {(message.fromThread ? store.getThread(message.fromThread)?.displayTitle : null) ?? "another thread"}</b> : null}
+                {message.label ? <b className="threaded-hover-from">{message.label}</b> : null}
                 {message.text}
+                {message.attached ? <small className="threaded-hover-attached">{message.attached}</small> : null}
                 {message.answer ? <b className="threaded-hover-answered"> → {message.answer}</b> : null}
               </span>
               {message.role === "question" ? <b className="threaded-hover-answer">Answer</b> : message.at === null ? null : (

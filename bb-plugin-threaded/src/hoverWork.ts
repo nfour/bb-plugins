@@ -71,18 +71,66 @@ function answeredFull(interaction: Record<string, unknown>) {
   return questions.map((question) => `**${text(question.prompt)}**\n\n${answerTo(question, answers) || "No answer"}`).join("\n\n");
 }
 
+/** What the timeline shows of a request's input: parts meant only for the agent are left out. */
+const shownParts = (input: unknown[]) => input.map(obj).filter((part) => part.visibility !== "agent-only");
+const spoken = (input: unknown[]) => shownParts(input).map((part) => (part.type === "text" ? text(part.text) : "")).join(" ");
+/** bb's own marker at the start of a message another thread, an automation or bb itself sent. */
+const withoutMarker = (said: string) => said.replace(/^\s*\[bb (?:message from thread:[^\]]*|automation due:[^\]]*|system)\]\s*/, "");
+
+function attachedLabel(input: unknown[]) {
+  const parts = shownParts(input);
+  const images = parts.filter((part) => part.type === "localImage").length;
+  const others = parts.filter((part) => part.type === "localFile").length;
+  const words = [images ? `${images} image${images === 1 ? "" : "s"}` : "", others ? `${others} file${others === 1 ? "" : "s"}` : ""].filter(Boolean);
+  return words.length ? words.join(", ") : undefined;
+}
+
+/** bb's report about child threads: who finished and how, then what the child said. */
+function noticeOf(data: Record<string, unknown>, said: string) {
+  const subject = obj(data.systemMessageSubject);
+  if (subject.kind === "thread-batch") return { label: `${Number(subject.count) || "Some"} child threads updated`, text: "" };
+  if (subject.kind === "thread") {
+    const outcome = obj(Array.isArray(subject.outcomes) ? subject.outcomes[0] : null);
+    const label = `${text(subject.threadName) || "Child thread"} ${text(outcome.status) || "updated"}`;
+    return { label, text: replyPreview(said.replace(/^\s*@thread:\S+\s+\S+?:?\s+/, "")) };
+  }
+  return { label: "BB", text: replyPreview(said) };
+}
+
+function requestOf(data: Record<string, unknown>, at: number | null, seq: number | null): ThreadMessage | null {
+  if (!Array.isArray(data.input)) return null;
+  const said = withoutMarker(spoken(data.input));
+  const attached = attachedLabel(data.input);
+  const extra = attached ? { attached } : {};
+  if (data.initiator === "agent") {
+    const preview = replyPreview(said);
+    if (!preview && !attached) return null;
+    return { role: "relay", text: preview, ...(text(data.senderThreadId) ? { fromThread: text(data.senderThreadId) } : {}), ...extra, at, seq };
+  }
+  if (data.originPluginId === "automations") return { role: "notice", label: "Automation", text: replyPreview(said), ...extra, at, seq };
+  // What the card's own composer sent is the person's message too, however bb labels a plugin's send.
+  if (data.initiator !== "user" && data.originPluginId !== "threaded") {
+    const notice = noticeOf(data, said);
+    return notice.text || notice.label ? { role: "notice", ...notice, ...extra, at, seq } : null;
+  }
+  const preview = replyPreview(said);
+  return preview || attached ? { role: "user", text: preview, ...extra, at, seq } : null;
+}
+
 /** The message an event carries, if any: what a person sent, or what the agent said. */
 export function messageOf(event: MessageEvent): ThreadMessage | null {
   const data = obj(event.data);
   const at = typeof event.createdAt === "number" ? event.createdAt : null;
   const seq = typeof event.seq === "number" ? event.seq : null;
   if (event.type === "client/turn/requested") {
-    // What the card's own composer sent is the person's message too, however bb labels a plugin's send.
-    if ((data.initiator !== "user" && data.originPluginId !== "threaded") || !Array.isArray(data.input)) return null;
-    const said = data.input.map((part) => (obj(part).type === "text" ? text(obj(part).text) : "")).join(" ");
-    const preview = replyPreview(said);
-    return preview ? { role: "user", text: preview, at, seq } : null;
+    return requestOf(data, at, seq);
   }
+  // An error bb is about to retry is not the end of anything.
+  if (event.type === "provider/error" || event.type === "system/error") {
+    if (data.willRetry) return null;
+    return { role: "failed", label: "Error", text: replyPreview(text(data.message)), at, seq };
+  }
+  if (event.type === "system/thread/interrupted") return { role: "failed", label: "Stopped", text: "", at, seq };
   if (event.type === INTERACTION) {
     const interaction = obj(data.interaction);
     if (interaction.status === "pending") return { role: "question", text: askedShort(obj(interaction.payload)), at, seq };
@@ -104,7 +152,8 @@ export function fullTextOf(event: MessageEvent): string | null {
     const interaction = obj(data.interaction);
     said = interaction.status === "resolved" ? answeredFull(interaction) : askedBy(obj(interaction.payload));
   }
-  else if (event.type === "client/turn/requested" && Array.isArray(data.input)) said = data.input.map((part) => (obj(part).type === "text" ? text(obj(part).text) : "")).filter(Boolean).join("\n\n");
+  else if (event.type === "client/turn/requested" && Array.isArray(data.input)) said = withoutMarker(shownParts(data.input).filter((part) => part.type === "text").map((part) => text(part.text)).join("\n\n"));
+  else if (event.type === "provider/error" || event.type === "system/error") said = [text(data.message), text(data.detail)].filter(Boolean).join("\n\n");
   else if (event.type === "item/completed" && obj(data.item).type === "agentMessage") said = text(obj(data.item).text);
   if (!said.trim()) return null;
   return said.length <= FULL_LENGTH ? said : `${said.slice(0, FULL_LENGTH)}…`;
@@ -123,7 +172,11 @@ export function collectMessages(found: ThreadMessage[], events: readonly Message
       asked.add(id);
     }
     const message = messageOf(event);
-    if (message) found.push(message);
+    if (!message) continue;
+    // One failure can be logged by the provider and by bb.
+    const newer = found[found.length - 1];
+    if (message.role === "failed" && newer?.role === "failed" && newer.text === message.text) continue;
+    found.push(message);
   }
   return found;
 }

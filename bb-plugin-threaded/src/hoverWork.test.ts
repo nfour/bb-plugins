@@ -51,10 +51,10 @@ test("a reply preview is one plain paragraph", () => {
 const said = (text: string, initiator = "user") => ({ type: "client/turn/requested", data: { initiator, input: [{ type: "text", text }, { type: "image" }] } });
 const reply = (text: string) => ({ type: "item/completed", data: { item: { type: "agentMessage", text } } });
 
-test("messages come from people and the agent, and nothing else", () => {
+test("people and the agent are told apart, and tool rows are not messages", () => {
   assert.deepEqual(messageOf({ ...said("**Do** it"), createdAt: 42, seq: 7 }), { role: "user", text: "Do it", at: 42, seq: 7 });
   assert.deepEqual(messageOf(reply("Done")), { role: "agent", text: "Done", at: null, seq: null });
-  assert.equal(messageOf(said("from the system", "system")), null);
+  assert.equal(messageOf(said("from the system", "system"))?.role, "notice");
   assert.equal(messageOf(reply("   ")), null);
   assert.equal(messageOf({ type: "item/completed", data: { item: { type: "commandExecution", text: "no" } } }), null);
   assert.equal(messageOf({ type: "client/turn/requested", data: null }), null);
@@ -114,4 +114,37 @@ test("the full view keeps a message as written", () => {
   assert.equal(fullTextOf({ type: "item/completed", data: { item: { type: "agentMessage", text: "# Title\n\n- **a**" } } }), "# Title\n\n- **a**");
   assert.equal(fullTextOf({ type: "client/turn/requested", data: { input: [{ type: "text", text: "one" }, { type: "image" }, { type: "text", text: "two" }] } }), "one\n\ntwo");
   assert.equal(fullTextOf({ type: "item/completed", data: { item: { type: "commandExecution", text: "no" } } }), null);
+});
+
+const request = (data: Record<string, unknown>) => ({ type: "client/turn/requested", seq: 9, createdAt: 9, data });
+const textInput = (value: string) => [{ type: "text", text: value, mentions: [] }];
+
+test("a message from another thread names its sender, without bb's marker", () => {
+  const message = messageOf(request({ initiator: "agent", senderThreadId: "thr_a", input: textInput("[bb message from thread:thr_a]\n\nFixed it.") }));
+  assert.deepEqual(message, { role: "relay", text: "Fixed it.", fromThread: "thr_a", at: 9, seq: 9 });
+  assert.equal(fullTextOf(request({ initiator: "agent", input: textInput("[bb message from thread:thr_a]\n\nFixed **it**.") })), "Fixed **it**.");
+});
+
+test("bb's child reports and automations are notices", () => {
+  const child = messageOf(request({ initiator: "system", systemMessageSubject: { kind: "thread", threadName: "Scan", outcomes: [{ status: "completed" }] }, input: textInput("[bb system]\n\n@thread:thr_b completed:\n\nAll done") }));
+  assert.deepEqual(child, { role: "notice", label: "Scan completed", text: "All done", at: 9, seq: 9 });
+  const batch = messageOf(request({ initiator: "system", systemMessageSubject: { kind: "thread-batch", count: 2 }, input: textInput("[bb system]\n\nChild thread updates:") }));
+  assert.equal(batch?.label, "2 child threads updated");
+  const due = messageOf(request({ initiator: "user", originPluginId: "automations", input: textInput("[bb automation due:auto_x]\n\nRun routine.") }));
+  assert.deepEqual(due, { role: "notice", label: "Automation", text: "Run routine.", at: 9, seq: 9 });
+});
+
+test("an image alone is still a message, and agent-only parts are not shown", () => {
+  const image = messageOf(request({ initiator: "user", input: [{ type: "localImage", path: "a.png" }] }));
+  assert.deepEqual(image, { role: "user", text: "", attached: "1 image", at: 9, seq: 9 });
+  const quiet = messageOf(request({ initiator: "user", input: [...textInput("Seen"), { type: "text", text: "secret", visibility: "agent-only" }] }));
+  assert.equal(quiet?.text, "Seen");
+});
+
+test("failures show once, and an error being retried does not", () => {
+  const error = (type: string, seq: number, extra = {}) => ({ type, seq, createdAt: seq, data: { message: "Overloaded", ...extra } });
+  assert.equal(messageOf(error("provider/error", 3, { willRetry: true })), null);
+  const found = collectMessages([], [error("system/error", 4), error("provider/error", 3)], 5);
+  assert.deepEqual(found, [{ role: "failed", label: "Error", text: "Overloaded", at: 4, seq: 4 }]);
+  assert.equal(messageOf({ type: "system/thread/interrupted", seq: 5, createdAt: 5, data: {} })?.label, "Stopped");
 });
