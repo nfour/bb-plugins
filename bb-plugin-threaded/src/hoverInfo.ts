@@ -32,6 +32,11 @@ export const REFRESH_STEP = 10_000;
 export const refreshStamp = (updatedAt: number, working: boolean) =>
   Math.floor(updatedAt / REFRESH_STEP) * 2 + (working ? 1 : 0);
 
+/** How often a working thread's changes and pull requests are read again. */
+export const WORK_STEP = 60_000;
+export const workStamp = (updatedAt: number, working: boolean) =>
+  working ? Math.floor(updatedAt / WORK_STEP) * 2 + 1 : Math.floor(updatedAt / REFRESH_STEP) * 2;
+
 /** The nearest `limit` parents, outermost first. A loop in the data ends the walk. */
 export function ancestorsOf<T extends Member>(get: (id: string) => T | undefined, thread: T, limit: number) {
   const found: T[] = [];

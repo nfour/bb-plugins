@@ -2,6 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksWord, collectMessages, familyEnvironments, fullTextOf, messageOf, readWork, replyPreview, reviewWord } from "./hoverWork.ts";
 
+const asking = (id: string, status: string, seq: number) => ({
+  type: "system/interaction/lifecycle",
+  seq,
+  createdAt: seq,
+  data: { interaction: { id, status, payload: { kind: "user_question", questions: [{ prompt: "1. Which way?" }, { prompt: "2. And then?" }] } } },
+});
+
+test("a waiting question is a short message, and an answered one is not", () => {
+  assert.deepEqual(collectMessages([], [asking("a", "pending", 5)], 3), [{ role: "question", text: "Which way? (+1 more)", at: 5, seq: 5 }]);
+  assert.deepEqual(collectMessages([], [asking("a", "resolved", 6), asking("a", "resolving", 5), asking("a", "pending", 4)], 3), []);
+  const asked = new Set<string>();
+  collectMessages([], [asking("a", "resolved", 6)], 3, asked);
+  assert.deepEqual(collectMessages([], [asking("a", "pending", 4)], 3, asked), []);
+  assert.equal(fullTextOf(asking("a", "pending", 4)), "1. Which way?\n\n2. And then?");
+  assert.equal(messageOf({ type: "system/interaction/lifecycle", data: { interaction: { status: "pending", payload: { kind: "approval" } } } })?.text, "Waiting for your approval");
+});
+
 test("a reply preview is one plain paragraph", () => {
   assert.equal(replyPreview("## Done\n\n- [x] **Fixed** the `row`\n  > see [notes](http://x)\n\n---\n\n🟡\n\n```ts\ncode()\n```\nEnd"), "Done Fixed the row see notes End");
   assert.equal(replyPreview("Open\n<details><summary>x</summary>\nproof\n</details>\nClose"), "Open Close");

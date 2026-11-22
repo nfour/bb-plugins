@@ -1,32 +1,21 @@
 // The hover card. One listener on the list; a timer only while the pointer is deciding between a row and the card.
 // It renders nothing until it is open, then holds the thread's details and actions and stays while the pointer is on it.
-import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type Context, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type Context, type CSSProperties, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import {
-  experimental_Icon as Icon,
-  experimental_ProviderIcon as ProviderIcon,
-  experimental_ProviderModelPicker as ModelPicker,
-  experimental_ThreadRowMetadata as RowMetadata,
-  experimental_ThreadStatusGlyph as StatusGlyph,
-  useBbNavigate,
-  useRealtime,
-  useRpc,
-  useSidebarThreadRowStatus,
-  useSettings,
-  type PluginSidebarProject,
-  type PluginSidebarThread,
-} from "@get-bb/plugin-sdk/app";
+import { experimental_Icon as Icon, useBbNavigate, useRealtime, useRpc, useSettings, type PluginSidebarProject, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, contextLabel, contextShare, messageHref, modelName, refreshStamp, shortCount, shortPath, workingPath } from "./hoverInfo";
+import { aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, contextLabel, contextShare, workStamp, messageHref, refreshStamp, shortCount, shortPath, workingPath } from "./hoverInfo";
 import { ageLabel, standsAlone, statusWord, titleColors, sectionOf } from "./layout";
-import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice, type ThreadDetails, type ThreadMessage, type ThreadWork, type WorkPullRequest } from "./shared";
-import { checksWord, familyEnvironments, prStateWord, reviewWord } from "./hoverWork";
+import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice } from "./shared";
+import { familyEnvironments } from "./hoverWork";
 import { IconsOn, ProjectIcon } from "./Items";
 import { addPin, clearPinLayer, getPins, isPinnedKey, MiniComposer, PinBar, PinButton, pinLayer, pinStyle, raisePin, removePin, setPinWriter, subscribePins, syncPins, type Pinned } from "./PinnedCard";
 import { MessageTipHost } from "./MessageTip";
 import { ProjectCard } from "./ProjectCard";
 import { isWorking, type Store, restsSettled } from "./store";
 import { syncPhase } from "./phase";
+import { words, clock, ago, Act, Chip, ContextRing, AgentChip, Crumb, LOADING, PrWidget, PrRow, FamilyRow } from "./hoverParts";
+import { details, useDetails, useWork, useMessages } from "./hoverData";
 
 const WIDTH = 300;
 const MARGIN = 8;
@@ -310,241 +299,7 @@ function openFullMenu(id: string, x: number, y: number) {
   row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y }));
 }
 
-const words = (text: string) => text.split(/[-_ ]+/).filter(Boolean).map((word) => word[0]!.toUpperCase() + word.slice(1)).join(" ");
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const ago = (at: number | undefined, now: number) => (at === undefined ? null : ageLabel(at, now) === "now" ? "just now" : `${ageLabel(at, now)} ago`);
-
-function Act({ icon, label, title, on, disabled, onClick }: { icon: string; label?: string; title: string; on?: boolean; disabled?: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void }) {
-  return (
-    <button type="button" className="threaded-hover-act" title={title} data-on={on || undefined} disabled={disabled} aria-label={label ? undefined : title} onClick={onClick}>
-      <Icon name={icon} aria-hidden />
-      {label ? <span>{label}</span> : null}
-    </button>
-  );
-}
-
-/** One condensed fact: an icon, its value, and what it is in the tooltip. */
-function Chip({ icon, title, keep, children }: { icon?: string; title: string; keep?: boolean; children: ReactNode }) {
-  if (children === null || children === undefined || children === "") return null;
-  return (
-    <span className="threaded-hover-chip" data-keep={keep || undefined} title={title}>
-      {icon ? <Icon name={icon} aria-hidden /> : null}
-      <span>{children}</span>
-    </span>
-  );
-}
-
-const RING_RADIUS = 6.5;
-const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
-
-/** The Composer's context circle, which the SDK does not export. */
-function ContextRing({ share }: { share: number }) {
-  return (
-    <svg className="threaded-hover-ring" viewBox="0 0 16 16" aria-hidden>
-      <circle cx="8" cy="8" r={RING_RADIUS} fill="none" strokeWidth="3" />
-      {share > 0 ? <circle cx="8" cy="8" r={RING_RADIUS} fill="none" strokeWidth="3" strokeLinecap="round" strokeDasharray={RING_LENGTH} strokeDashoffset={RING_LENGTH * (1 - share)} /> : null}
-    </svg>
-  );
-}
-
-/** The Composer's own provider, model and effort chip, read only. */
-function AgentChip({ thread, info }: { thread: Thread; info: ThreadDetails | undefined }) {
-  const environmentId = thread.environment?.id;
-  if (info?.model) {
-    return (
-      <span className="threaded-hover-agent" title={info.model}>
-        <ModelPicker
-          disabled
-          allowProviderChange={false}
-          value={{ providerId: thread.providerId, model: info.model, reasoningLevel: info.effort ?? "medium" }}
-          onChange={() => undefined}
-          routing={environmentId ? { kind: "environment", environmentId } : undefined}
-        />
-      </span>
-    );
-  }
-  return (
-    <span className="threaded-hover-chip" title="Agent">
-      <ProviderIcon providerKind="agent" provider={{ id: thread.providerId }} />
-      <span>{info ? agentName(thread.providerId) : LOADING}</span>
-    </span>
-  );
-}
-
-function CrumbGlyph({ thread }: { thread: Thread }) {
-  const rowStatus = useSidebarThreadRowStatus(thread.id);
-  return (
-    <span className="threaded-glyph">
-      <StatusGlyph indicator={thread.indicator} rowStatus={rowStatus} size="compact" />
-    </span>
-  );
-}
-
-/** A title in the crumbs opens its thread, the card's own included. */
-function Crumb({ thread, lit, go, current }: { thread: Thread; lit: boolean; go: (id: string) => void; current?: boolean }) {
-  return (
-    <button type="button" className="threaded-hover-crumb" data-current={current ? "" : undefined} data-lit={lit || undefined} title={`${thread.displayTitle}\nOpen thread`} onClick={() => go(thread.id)}>
-      <CrumbGlyph thread={thread} />
-      <span className="threaded-hover-crumb-title">{thread.displayTitle}</span>
-    </button>
-  );
-}
-
-/** Holds a value's line while it loads, so the card does not change height under the pointer. */
-const LOADING = "…";
 const MAX_PARENTS = 3;
-const DETAILS_WAIT = 120;
-const MAX_KEPT = 100;
-const details = new Map<string, ThreadDetails>();
-
-/** The model and usage of a thread, read once per update of it, and only once the card has rested on it. */
-function useDetails(rpc: Rpc, id: string, updatedAt: number) {
-  const key = `${id}:${updatedAt}`;
-  const [, repaint] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    if (details.has(key)) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      rpc.call("thread_details", { id }).then(
-        (result) => {
-          if (details.size >= MAX_KEPT) details.delete(details.keys().next().value as string);
-          details.set(key, result);
-          if (live) repaint();
-        },
-        () => undefined,
-      );
-    }, DETAILS_WAIT);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [rpc, id, key]);
-  const exact = details.get(key);
-  if (exact) return exact;
-  // While a working thread's newest numbers load, its last ones are close.
-  let previous: ThreadDetails | undefined;
-  for (const [saved, value] of details) if (saved.startsWith(`${id}:`)) previous = value;
-  return previous;
-}
-
-const works = new Map<string, ThreadWork>();
-
-/** Changes and pull requests, read once per update of a thread after the card has rested on it. */
-function useWork(rpc: Rpc, thread: Thread, stamp: number, environmentIds: readonly string[], on: boolean) {
-  const key = `${thread.id}:${stamp}`;
-  const ids = environmentIds.join(",");
-  const [, repaint] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    if (!on || works.has(key)) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      rpc.call("thread_work", { id: thread.id, environmentId: thread.environment?.id ?? null, environmentIds: ids ? ids.split(",") : [] }).then(
-        (result) => {
-          if (works.size >= MAX_KEPT) works.delete(works.keys().next().value as string);
-          works.set(key, result);
-          if (live) repaint();
-        },
-        () => undefined,
-      );
-    }, DETAILS_WAIT);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [rpc, key, ids, on, thread.id, thread.environment?.id]);
-  const exact = works.get(key);
-  if (exact) return exact;
-  let previous: ThreadWork | undefined;
-  for (const [saved, value] of works) if (saved.startsWith(`${thread.id}:`)) previous = value;
-  return previous;
-}
-
-const messages = new Map<string, ThreadMessage[]>();
-
-/** The latest messages, on their own request so they do not wait for git. */
-function useMessages(rpc: Rpc, id: string, updatedAt: number, limit: number, on: boolean) {
-  const key = `${id}:${updatedAt}:${limit}`;
-  const [, repaint] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    if (!on || messages.has(key)) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      rpc.call("thread_messages", { id, limit }).then(
-        (result) => {
-          if (messages.size >= MAX_KEPT) messages.delete(messages.keys().next().value as string);
-          messages.set(key, result);
-          if (live) repaint();
-        },
-        () => undefined,
-      );
-    }, DETAILS_WAIT);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [rpc, id, key, limit, on]);
-  const exact = messages.get(key);
-  if (exact) return exact;
-  let previous: ThreadMessage[] | undefined;
-  for (const [saved, value] of messages) if (saved.startsWith(`${id}:`)) previous = value;
-  // Newest last, so a smaller count shows at once from a longer read.
-  return previous?.slice(-limit);
-}
-
-/** BB's own pull request badge, opening the rows under it the way a row's pill opens its children. */
-function PrWidget({ thread, prs, open, toggle }: { thread: Thread; prs: readonly WorkPullRequest[]; open: boolean; toggle: () => void }) {
-  if (prs.length === 0) return null;
-  const own = prs.some((pr) => pr.environmentId === thread.environment?.id);
-  return (
-    <span
-      className="threaded-hover-pr"
-      data-open={open || undefined}
-      onClickCapture={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        toggle();
-      }}
-    >
-      {own ? <RowMetadata thread={thread} /> : null}
-      {!own || prs.length > 1 ? <span className="threaded-hover-pr-count">{own ? `+${prs.length - 1}` : `${prs.length} PR${prs.length === 1 ? "" : "s"}`}</span> : null}
-      <button type="button" aria-expanded={open} aria-label={open ? "Hide pull requests" : "Show pull requests"} title={open ? "Hide pull requests" : "Show pull requests"}>
-        <Icon name="ChevronDown" aria-hidden />
-      </button>
-    </span>
-  );
-}
-
-function PrRow({ pr, open }: { pr: WorkPullRequest; open: (url: string) => void }) {
-  const checks = checksWord(pr);
-  const review = reviewWord(pr.review);
-  return (
-    <button type="button" className="threaded-hover-prrow" title={`#${pr.number} ${pr.title}`} onClick={() => open(pr.url)}>
-      <i data-state={pr.state} />
-      <span className="threaded-hover-prnum">#{pr.number}</span>
-      <span className="threaded-hover-prtitle">{pr.title}</span>
-      {pr.files > 0 ? (
-        <span className="threaded-hover-diff" title={`${pr.files} file${pr.files === 1 ? "" : "s"} against its base`}>
-          <b>+{shortCount(pr.insertions)}</b> <u>−{shortCount(pr.deletions)}</u>
-        </span>
-      ) : null}
-      {checks ? <span className="threaded-hover-prcheck" data-checks={pr.checks} title="Checks">{checks}</span> : null}
-      {review ? <span className="threaded-hover-prmeta" title="Review">{review}</span> : null}
-      <span className="threaded-hover-prmeta" data-state={pr.state}>{prStateWord(pr.state)}</span>
-    </button>
-  );
-}
-
-function FamilyRow({ thread, now, go, apart }: { thread: Thread; now: number; go: (id: string) => void; apart: boolean }) {
-  const status = statusWord(thread, now);
-  return (
-    <button type="button" className="threaded-hover-family" onClick={() => go(thread.id)}>
-      <span className="threaded-hover-dot" data-tone={status.tone} />
-      <span className="threaded-hover-family-title">{thread.displayTitle}</span>
-      <span className="threaded-hover-family-status">{apart ? `In Settled · ${status.word}` : status.word}</span>
-    </button>
-  );
-}
-
 let linkCount = 0;
 
 /** Moves to one message through BB's own link. A counter makes each click a new address, so the same message scrolls again. */
@@ -612,9 +367,11 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
   const info = useDetails(rpc, id, stamp);
   const share = info ? contextShare(info) : null;
   const wantsWork = readBoolean(values, "hoverChanges");
-  const latest = useMessages(rpc, id, stamp, readNumber(values, "hoverMessages"), readBoolean(values, "hoverReply"));
+  const read = useMessages(rpc, id, `${thread.updatedAt}:${thread.status}:${thread.hasPendingInteraction}`, readNumber(values, "hoverMessages"), readBoolean(values, "hoverReply"));
+  // A question bb no longer has waiting is history, whatever its log says.
+  const latest = thread.hasPendingInteraction ? read : read?.filter((message) => message.role !== "question");
   const environmentIds = familyEnvironments(store.threads(), thread, MAX_WORK_ENVIRONMENTS);
-  const work = useWork(rpc, thread, stamp, environmentIds, wantsWork);
+  const work = useWork(rpc, thread, workStamp(thread.updatedAt, isWorking(thread)), environmentIds, wantsWork);
   const showPrs = prsOpen === id && (work?.prs.length ?? 0) > 0 && readBoolean(values, "hoverChanges");
   const go = (target: string) => {
     dismiss();
@@ -801,15 +558,15 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
               title={show("hoverMessageTip") ? undefined : message.text}
               data-message-seq={show("hoverMessageTip") && message.seq !== null ? message.seq : undefined}
               data-message-thread={id}
-              onClick={() => goToMessage(message.seq)}
+              onClick={() => goToMessage(message.role === "question" ? null : message.seq)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
                 event.preventDefault();
-                goToMessage(message.seq);
+                goToMessage(message.role === "question" ? null : message.seq);
               }}
             >
               <span>{message.text}</span>
-              {message.at === null ? null : (
+              {message.role === "question" ? <b className="threaded-hover-answer">Answer</b> : message.at === null ? null : (
                 <time className="threaded-hover-message-time" title={new Date(message.at).toLocaleString()}>
                   {ageLabel(message.at, Date.now())}
                 </time>

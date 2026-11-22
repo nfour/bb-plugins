@@ -286,7 +286,7 @@ export function MiniComposer({ id, title, details, working, onSent }: { id: stri
         ref={box}
         rows={1}
         value={text}
-        disabled={sending}
+        readOnly={sending}
         aria-label={`Message ${title}`}
         placeholder={failed ? "Not sent. Try again" : "Message this thread"}
         onChange={(event) => {

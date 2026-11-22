@@ -72,7 +72,8 @@ export function MessageTipHost({ active, hold, release }: { active: boolean; hol
         }
         return;
       }
-      letGo();
+      if (current?.card.contains(target)) holding = false;
+      else letGo();
       const row = target.closest?.<HTMLElement>("[data-message-seq]") ?? null;
       if (!row) {
         stopOpening();

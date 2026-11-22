@@ -65,6 +65,8 @@ const textInput = schema((value) => {
 });
 
 const MAX_TURNS_COUNTED = 500;
+const MAX_TURN_COUNTS = 500;
+const MESSAGE_EVENTS = ["item/completed", "client/turn/requested", "system/interaction/lifecycle"];
 const TURNS_PAGE = 100;
 /** A long tool run can hide the last messages; a few pages per message asked for is far enough for a preview. */
 const REPLY_PAGES = 3;
@@ -164,6 +166,13 @@ const portInput = schema((value) => {
 
 export type ImportPreview = { available: boolean; done: boolean; settled: number; ordered: number; skipped: number };
 
+const resetInput = schema<{ keys?: string[] }>((value) => {
+  const { keys } = record(value);
+  if (keys === undefined) return {};
+  if (!Array.isArray(keys) || keys.length > Object.keys(SETTINGS).length || keys.some((key) => typeof key !== "string" || !Object.hasOwn(SETTINGS, key))) throw new Error("Unknown setting");
+  return { keys: keys as string[] };
+});
+
 export const rpcContract = defineRpcContract({
   state: { input: empty, output: trusted<SavedState & { limits: Record<string, ThreadLimit>; ports: Record<string, RowPort[]> }>() },
   ports_refresh: { input: empty, output: nothing },
@@ -193,7 +202,7 @@ export const rpcContract = defineRpcContract({
   auto_settle: { input: empty, output: nothing },
   import_preview: { input: empty, output: trusted<ImportPreview>() },
   import_apply: { input: empty, output: trusted<ImportPreview>() },
-  reset: { input: empty, output: nothing },
+  reset: { input: resetInput, output: nothing },
 });
 
 const ORDER_PREFIX = "order:";
@@ -215,6 +224,8 @@ function keptWith(kept: Record<string, number>, id: string, at: number | null) {
 }
 
 export default async function plugin(bb: BbPluginApi) {
+  // What each thread's turn count stood at, so a refresh reads only the turns since.
+  const turnCounts = new Map<string, { seq: string; counted: number; more: boolean }>();
   // The ranges are ours, not part of BB's definition.
   const definitions = Object.fromEntries(
     Object.entries(SETTINGS).map(([key, { min: _min, max: _max, short: _short, hint: _hint, unit: _unit, ...definition }]: [string, Record<string, unknown>]) => [key, definition]),
@@ -636,15 +647,26 @@ export default async function plugin(bb: BbPluginApi) {
       };
       // bb serves at most 100 events a page, so a long thread takes a few.
       const countTurns = async () => {
+        const known = turnCounts.get(id);
         let counted = 0;
+        let newest = known?.seq;
         let before: string | undefined;
+        let more = known?.more ?? false;
         while (counted < MAX_TURNS_COUNTED) {
-          const page = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: String(TURNS_PAGE), types: ["turn/started"], ...(before ? { beforeSeq: before } : {}) } as never)) as unknown as { seq: number | string }[];
+          const page = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: String(TURNS_PAGE), types: ["turn/started"], ...(known ? { afterSeq: known.seq } : {}), ...(before ? { beforeSeq: before } : {}) } as never)) as unknown as { seq: number | string }[];
+          if (page[0] && before === undefined) newest = String(page[0].seq);
           counted += page.length;
-          if (page.length < TURNS_PAGE) return { counted, more: false };
+          if (page.length < TURNS_PAGE) break;
           before = String(page[page.length - 1]!.seq);
+          if (counted >= MAX_TURNS_COUNTED) more = true;
         }
-        return { counted, more: true };
+        const total = (known?.counted ?? 0) + counted;
+        if (newest !== undefined) {
+          turnCounts.delete(id);
+          turnCounts.set(id, { seq: newest, counted: total, more });
+          if (turnCounts.size > MAX_TURN_COUNTS) turnCounts.delete(turnCounts.keys().next().value as string);
+        }
+        return { counted: total, more };
       };
       const [request, usage, context, turns] = await Promise.all([
         latest("client/turn/requested"),
@@ -657,18 +679,19 @@ export default async function plugin(bb: BbPluginApi) {
     // Apart from the git and pull request read, which can take seconds, so the messages never wait on it.
     thread_messages: async ({ id, limit }) => {
       const found: ThreadMessage[] = [];
+      const asked = new Set<string>();
       let before: string | undefined;
       const pages = Math.min(MAX_REPLY_PAGES, Math.max(REPLY_PAGES, limit));
       for (let page = 0; page < pages && found.length < limit; page += 1) {
-        const events = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: String(TURNS_PAGE), types: ["item/completed", "client/turn/requested"], ...(before ? { beforeSeq: before } : {}) } as never)) as unknown as { seq: number; type: string; createdAt?: number; data?: unknown }[];
-        collectMessages(found, events, limit);
+        const events = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: String(TURNS_PAGE), types: MESSAGE_EVENTS, ...(before ? { beforeSeq: before } : {}) } as never)) as unknown as { seq: number; type: string; createdAt?: number; data?: unknown }[];
+        collectMessages(found, events, limit, asked);
         if (events.length < TURNS_PAGE) break;
         before = String(events[events.length - 1]!.seq);
       }
       return found.reverse();
     },
     thread_message: async ({ id, seq }) => {
-      const events = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: "1", types: ["item/completed", "client/turn/requested"], beforeSeq: String(seq + 1) } as never)) as unknown as { seq?: unknown; type?: unknown; data?: unknown }[];
+      const events = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: "1", types: MESSAGE_EVENTS, beforeSeq: String(seq + 1) } as never)) as unknown as { seq?: unknown; type?: unknown; data?: unknown }[];
       const event = events[0];
       return event?.seq === seq ? fullTextOf(event) : null;
     },
@@ -698,8 +721,9 @@ export default async function plugin(bb: BbPluginApi) {
       await settings.experimental_set({ [key]: value } as never);
       return null;
     },
-    reset: async () => {
-      await settings.experimental_set(Object.fromEntries(Object.entries(SETTINGS).map(([key, { default: value }]) => [key, value])) as never);
+    reset: async ({ keys }) => {
+      const chosen = keys ?? Object.keys(SETTINGS);
+      await settings.experimental_set(Object.fromEntries(chosen.map((key) => [key, SETTINGS[key as keyof typeof SETTINGS].default])) as never);
       return null;
     },
   });

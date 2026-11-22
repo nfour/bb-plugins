@@ -107,10 +107,6 @@
   background: color-mix(in srgb, currentColor 13%, transparent);
 }
 
-.threaded-row[data-unread] .threaded-label {
-  font-weight: 600;
-}
-
 .threaded-stub {
   cursor: pointer;
   opacity: 0.45;
@@ -747,10 +743,18 @@ button.threaded-fold {
   color: color-mix(in srgb, currentColor 50%, transparent);
 }
 
-.threaded-status[data-tone="work"] { color: var(--info, #4aa8ff); }
-.threaded-status[data-tone="ask"] { color: #e5a50a; }
-.threaded-status[data-tone="fail"] { color: var(--destructive); }
-.threaded-status[data-tone="new"] { color: var(--success, #3fcf8e); }
+.threaded-status[data-tone="work"] {
+  color: var(--info, #4aa8ff);
+}
+.threaded-status[data-tone="ask"] {
+  color: #e5a50a;
+}
+.threaded-status[data-tone="fail"] {
+  color: var(--destructive);
+}
+.threaded-status[data-tone="new"] {
+  color: var(--success, #3fcf8e);
+}
 
 .threaded-pill {
   display: inline-flex;
@@ -1073,7 +1077,6 @@ button.threaded-fold {
   opacity: 1;
 }
 
-
 /* A working thread holds the top of its scrolling box once scrolled past. */
 .threaded-item[data-stuck] {
   position: sticky;
@@ -1095,8 +1098,6 @@ button.threaded-fold {
 }
 
 .threaded-group > summary {
-  display: flex;
-  align-items: center;
   gap: 6px;
   padding: 7px 10px;
   border-radius: 8px;
@@ -1222,8 +1223,7 @@ button.threaded-fold {
   font-size: 12px;
   color: var(--foreground);
   background: var(--surface-raised-solid, var(--background));
-  box-shadow:
-    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
     0 8px 24px color-mix(in oklab, black 22%, transparent);
   clip-path: inset(-32px -32px -32px 0);
   translate: 0 var(--threaded-hover-y, 0);
@@ -1243,9 +1243,7 @@ button.threaded-fold {
   --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) 40%, var(--threaded-line-solid));
   display: flex;
   align-items: center;
-  gap: 3px;
   min-width: 0;
-  margin-inline-start: -3px;
   font-size: 13px;
 }
 
@@ -1278,10 +1276,6 @@ button.threaded-fold {
   margin: 0;
 }
 
-.threaded-hover-parent i {
-  line-height: 1;
-}
-
 .threaded-hover-parent {
   display: inline-flex;
   flex: 0 1 auto;
@@ -1294,6 +1288,7 @@ button.threaded-fold {
 }
 
 .threaded-hover-parent i {
+  line-height: 1;
   flex: none;
   font-style: normal;
   color: color-mix(in oklab, var(--foreground) 35%, transparent);
@@ -1303,7 +1298,6 @@ button.threaded-fold {
   display: inline-flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 5px;
   min-width: 0;
   padding: 2px 3px;
   border: 0;
@@ -1339,7 +1333,6 @@ button.threaded-fold {
   display: flex;
   flex-wrap: nowrap;
   gap: 1px;
-  margin-inline: -4px;
 }
 
 .threaded-hover-act {
@@ -1347,7 +1340,6 @@ button.threaded-fold {
   flex: none;
   align-items: center;
   gap: 3px;
-  height: 22px;
   padding: 0 5px;
   border: 0;
   border-radius: 4px;
@@ -1381,9 +1373,7 @@ button.threaded-fold {
 
 .threaded-hover-chips {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 3px 10px;
   min-width: 0;
   padding-block-start: 6px;
   border-block-start: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
@@ -1456,13 +1446,11 @@ button.threaded-fold {
 .threaded-hover-section {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   padding-block-start: 7px;
   border-block-start: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
 }
 
 .threaded-hover-section h4 {
-  margin: 0 0 2px;
   font-size: 10.5px;
   font-weight: 500;
   color: color-mix(in oklab, var(--foreground) 50%, transparent);
@@ -1471,7 +1459,6 @@ button.threaded-fold {
 .threaded-hover-children {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px 12px;
 }
 
 .threaded-hover-dot {
@@ -1482,10 +1469,18 @@ button.threaded-fold {
   background: color-mix(in oklab, var(--foreground) 35%, transparent);
 }
 
-.threaded-hover-dot[data-tone="work"] { background: var(--threaded-hover-color); }
-.threaded-hover-dot[data-tone="ask"] { background: #e0a030; }
-.threaded-hover-dot[data-tone="fail"] { background: var(--destructive); }
-.threaded-hover-dot[data-tone="new"] { background: var(--foreground); }
+.threaded-hover-dot[data-tone="work"] {
+  background: var(--threaded-hover-color);
+}
+.threaded-hover-dot[data-tone="ask"] {
+  background: #e0a030;
+}
+.threaded-hover-dot[data-tone="fail"] {
+  background: var(--destructive);
+}
+.threaded-hover-dot[data-tone="new"] {
+  background: var(--foreground);
+}
 
 .threaded-hover-family {
   display: flex;
@@ -1525,7 +1520,6 @@ button.threaded-fold {
 
 .threaded-hover-ports {
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
 }
 
@@ -1953,9 +1947,15 @@ button.threaded-fold {
   --threaded-pr: color-mix(in oklab, var(--foreground) 45%, transparent);
 }
 
-.threaded-hover-prrow > [data-state="open"] { --threaded-pr: var(--success, #3fcf8e); }
-.threaded-hover-prrow > [data-state="merged"] { --threaded-pr: #a371f7; }
-.threaded-hover-prrow > [data-state="closed"] { --threaded-pr: var(--destructive); }
+.threaded-hover-prrow > [data-state="open"] {
+  --threaded-pr: var(--success, #3fcf8e);
+}
+.threaded-hover-prrow > [data-state="merged"] {
+  --threaded-pr: #a371f7;
+}
+.threaded-hover-prrow > [data-state="closed"] {
+  --threaded-pr: var(--destructive);
+}
 
 .threaded-hover-prmeta[data-state] {
   color: var(--threaded-pr);
@@ -1983,9 +1983,15 @@ button.threaded-fold {
   color: color-mix(in oklab, var(--foreground) 55%, transparent);
 }
 
-.threaded-hover-prcheck[data-checks="passing"] { color: var(--success, #3fcf8e); }
-.threaded-hover-prcheck[data-checks="failing"] { color: var(--destructive); }
-.threaded-hover-prcheck[data-checks="pending"] { color: #e5a50a; }
+.threaded-hover-prcheck[data-checks="passing"] {
+  color: var(--success, #3fcf8e);
+}
+.threaded-hover-prcheck[data-checks="failing"] {
+  color: var(--destructive);
+}
+.threaded-hover-prcheck[data-checks="pending"] {
+  color: #e5a50a;
+}
 
 /* The latest messages, two lines each, people on the right as in the timeline. */
 .threaded-hover-messages {
@@ -2069,8 +2075,12 @@ button.threaded-fold {
 }
 
 /* The project title's hover card. */
-.threaded-project-stat[data-tone="work"] { color: var(--info, #4aa8ff); }
-.threaded-project-stat[data-tone="ask"] { color: #e5a50a; }
+.threaded-project-stat[data-tone="work"] {
+  color: var(--info, #4aa8ff);
+}
+.threaded-project-stat[data-tone="ask"] {
+  color: #e5a50a;
+}
 
 .threaded-project-card .threaded-hover-chips {
   flex-wrap: wrap;
@@ -2451,8 +2461,7 @@ button.threaded-fold {
   color: var(--foreground);
   font-size: 13px;
   line-height: 1.5;
-  box-shadow:
-    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
     0 8px 24px color-mix(in oklab, black 26%, transparent);
   opacity: 0;
   pointer-events: auto;
@@ -2466,4 +2475,133 @@ button.threaded-fold {
   .threaded-message-tip[data-ready] {
     transition: opacity 90ms ease-out;
   }
+}
+
+/* A question waiting on the reader: the one message in the list that asks for something. */
+.threaded-hover-message[data-role="question"] {
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 8px;
+  border-radius: 6px;
+  border-inline-start: 2px solid var(--threaded-hover-color);
+  background: color-mix(in oklab, var(--threaded-hover-color) 12%, transparent);
+  color: var(--foreground);
+}
+
+.threaded-hover-message[data-role="question"] > span {
+  flex: 1 1 0;
+}
+
+.threaded-hover-answer {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--threaded-hover-color);
+}
+
+.threaded-group > summary {
+  display: flex;
+  align-items: center;
+}
+
+.threaded-group > summary > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.threaded-group-reset {
+  flex: none;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: 11px;
+  font-weight: 400;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+  cursor: pointer;
+}
+
+.threaded-group-reset:hover {
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+}
+
+.threaded-panel-find {
+  flex: none;
+  padding: 6px 10px 2px;
+}
+
+.threaded-panel-find input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent);
+  border-radius: 5px;
+  outline: none;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.threaded-panel-find input:focus {
+  border-color: color-mix(in oklab, var(--foreground) 34%, transparent);
+}
+
+.threaded-panel-none {
+  margin: 0;
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-choice {
+  align-self: stretch;
+  margin-block-end: 2px;
+}
+
+.threaded-choice > button {
+  flex: 1 1 0;
+}
+
+.threaded-choice-title {
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+.threaded-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block: 2px;
+}
+
+.threaded-chips[data-dim] {
+  opacity: 0.5;
+}
+
+.threaded-chip {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent);
+  border-radius: 12px;
+  background: none;
+  font-size: 11px;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+  cursor: pointer;
+}
+
+.threaded-chip[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+  background: color-mix(in oklab, var(--foreground) 12%, transparent);
+  color: var(--foreground);
+}
+
+.threaded-reset-ask {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
 }

@@ -1,15 +1,24 @@
 // The settings, floating over the page from a thread action, and the same content as a section of bb's settings
 // page. Mounted only while open. Sliders write the list's custom properties while dragged and save once on release.
 import { titleColors } from "./layout";
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { experimental_useSidebarThreads, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import type { ImportPreview, rpcContract } from "../server";
 import { store } from "./List";
+import { PANEL, PANEL_TABS, matchGroup, type GroupId, type PanelGroup, type PanelTab, type SettingKey } from "./panelLayout";
 import { FADE_STOPS, fadeStopIndex, fadeStopLabel, ALL_PROJECTS, DEFAULT_SECTIONS, SECTIONS, SETTINGS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText, type TextKey, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey, type Section, type SectionConfig } from "./shared";
 
 const TITLES: Record<Section, string> = { pinned: "Pinned", working: "Working", active: "Active", settled: "Settled" };
-const TABS = ["Look", "Text", "Hover Card", "Scrolling", "Sections", "Behaviour"] as const;
-type Tab = (typeof TABS)[number];
+// The tab stays where it was when the panel is opened again.
+let lastTab: PanelTab = "Layout";
+
+/** Which settings the find box leaves showing in the group being drawn. */
+const Shown = createContext<(key: SettingKey) => boolean>(() => true);
+function found<P extends { name: SettingKey }>(Control: ComponentType<P>) {
+  return function FoundControl(props: P) {
+    return useContext(Shown)(props.name) ? <Control {...props} /> : null;
+  };
+}
 
 let open = false;
 const listeners = new Set<() => void>();
@@ -33,7 +42,8 @@ function Switch({ on, label, disabled, onChange }: { on: boolean; label: string;
   return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className="threaded-switch" onClick={onChange} />;
 }
 
-function Toggle({ name, indent, dim }: { name: BooleanKey; indent?: boolean; dim?: boolean }) {
+const Toggle = found(ToggleControl);
+function ToggleControl({ name, indent, dim }: { name: BooleanKey; indent?: boolean; dim?: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const on = readBoolean(values, name);
@@ -60,48 +70,170 @@ function SearchControls() {
   );
 }
 
-function HoverTab() {
+const CARD_PARTS = ["hoverActions", "hoverTimes", "hoverLocation", "hoverAgent", "hoverChanges", "hoverFamily", "hoverPorts"] as const;
+
+/** One on/off word for a part of the card, so seven switches take two lines. */
+const Chip = found(ChipControl);
+function ChipControl({ name, dim }: { name: BooleanKey; dim?: boolean }) {
+  const rpc = useRpc<typeof rpcContract>();
+  const { values } = useSettings();
+  const on = readBoolean(values, name);
+  const { short, hint } = SETTINGS[name];
+  return (
+    <button type="button" className="threaded-chip" aria-pressed={on} title={hint} disabled={dim} onClick={() => void rpc.call("set_setting", { key: name, value: !on }).catch(() => undefined)}>
+      {short}
+    </button>
+  );
+}
+
+function OpeningControls() {
   const { values } = useSettings();
   const off = !readBoolean(values, "hoverCard");
   return (
     <>
-      <Group title="Opening">
-        <Toggle name="hoverCard" />
-        <Toggle name="hoverProjects" indent dim={off} />
-        <Toggle name="hoverAbovePins" indent dim={off} />
-        <Slider name="hoverDelay" indent dim={off} />
-        <Slider name="hoverWidth" indent dim={off} />
-      </Group>
-      <Group title="On The Card">
-        <Toggle name="hoverActions" indent dim={off} />
-        <Toggle name="hoverTimes" indent dim={off} />
-        <Toggle name="hoverLocation" indent dim={off} />
-        <Toggle name="hoverAgent" indent dim={off} />
-        <Toggle name="hoverChanges" indent dim={off} />
-        <Toggle name="hoverReply" indent dim={off} />
-        <Slider name="hoverMessages" indent dim={off || !readBoolean(values, "hoverReply")} />
-        <Slider name="hoverMessagesHeight" indent dim={off || !readBoolean(values, "hoverReply")} />
-        <Slider name="hoverMessageLines" indent dim={off || !readBoolean(values, "hoverReply")} />
-        <Toggle name="hoverMessageTip" indent dim={off || !readBoolean(values, "hoverReply")} />
-        <Toggle name="hoverComposer" indent dim={off} />
-        <Toggle name="hoverFamily" indent dim={off} />
-        <Toggle name="hoverPorts" indent dim={off} />
-      </Group>
+      <Toggle name="hoverCard" />
+      <Toggle name="hoverProjects" indent dim={off} />
+      <Slider name="hoverDelay" indent dim={off} />
+      <Slider name="hoverWidth" indent dim={off} />
     </>
   );
 }
 
-/** A titled, foldable group of settings. */
-function Group({ title, closed, children }: { title: string; closed?: boolean; children: ReactNode }) {
+function CardContent() {
+  const { values } = useSettings();
+  const off = !readBoolean(values, "hoverCard");
   return (
-    <details className="threaded-group" open={!closed}>
-      <summary>{title}</summary>
-      <div className="threaded-group-body">{children}</div>
-    </details>
+    <div className="threaded-chips" data-dim={off || undefined}>
+      {CARD_PARTS.map((name) => <Chip key={name} name={name} dim={off} />)}
+    </div>
   );
 }
 
-function TextColor({ name, target, indent, dim }: { name: TextKey; target: TextTarget | "fade"; indent?: boolean; dim?: boolean }) {
+function TimelineControls() {
+  const { values } = useSettings();
+  const card = readBoolean(values, "hoverCard");
+  const off = !card || !readBoolean(values, "hoverReply");
+  return (
+    <>
+      <Toggle name="hoverReply" dim={!card} />
+      <Slider name="hoverMessages" indent dim={off} />
+      <Slider name="hoverMessagesHeight" indent dim={off} />
+      <Slider name="hoverMessageLines" indent dim={off} />
+      <Toggle name="hoverMessageTip" indent dim={off} />
+    </>
+  );
+}
+
+function KeptControls() {
+  const { values } = useSettings();
+  const off = !readBoolean(values, "hoverCard");
+  return (
+    <>
+      <Toggle name="hoverComposer" dim={off} />
+      <Toggle name="hoverAbovePins" dim={off} />
+    </>
+  );
+}
+
+/** A switch over one shared set of controls. While finding, every choice with a match is drawn under its name. */
+function Choice<T extends string>({ options, query, matches, children }: { options: readonly { id: T; label: string }[]; query: string; matches: (id: T) => boolean; children: (id: T) => ReactNode }) {
+  const [picked, setPicked] = useState<T>(options[0]!.id);
+  if (query.trim()) {
+    return (
+      <>
+        {options.filter((option) => matches(option.id)).map((option) => (
+          <Fragment key={option.id}>
+            <h5 className="threaded-choice-title">{option.label}</h5>
+            {children(option.id)}
+          </Fragment>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="threaded-segment threaded-choice" role="radiogroup">
+        {options.map((option) => (
+          <button key={option.id} type="button" role="radio" aria-checked={option.id === picked} onClick={() => setPicked(option.id)}>
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <Fragment key={picked}>{children(picked)}</Fragment>
+    </>
+  );
+}
+
+const TEXT_CHOICES = [{ id: "project", label: "Project" }, { id: "section", label: "Section" }, { id: "thread", label: "Thread" }] as const;
+const CAP_CHOICES = [{ id: "sections", label: "Sections" }, { id: "children", label: "Children" }] as const;
+const CAP_KEYS = {
+  sections: { on: "capSections", unit: "capUnit", view: "capView", pixels: "capPixels" },
+  children: { on: "capChildren", unit: "capChildUnit", view: "capChildView", pixels: "capChildPixels" },
+} as const;
+
+function TextChoice({ query }: { query: string }) {
+  const shown = useContext(Shown);
+  return (
+    <Choice options={TEXT_CHOICES} query={query} matches={(id) => Object.values(TEXT_TARGETS[id]).some((key) => shown(key as SettingKey))}>
+      {(id) => <TextControls target={id} />}
+    </Choice>
+  );
+}
+
+function LongLists({ query }: { query: string }) {
+  const shown = useContext(Shown);
+  return (
+    <>
+      <Choice options={CAP_CHOICES} query={query} matches={(id) => Object.values(CAP_KEYS[id]).some((key) => shown(key))}>
+        {(id) => <CapControls {...CAP_KEYS[id]} />}
+      </Choice>
+      <StickToggle />
+    </>
+  );
+}
+
+function GroupReset({ keys }: { keys: readonly SettingKey[] }) {
+  const rpc = useRpc<typeof rpcContract>();
+  const { values } = useSettings();
+  const bag = values as Record<string, unknown>;
+  if (!keys.some((key) => bag[key] !== undefined && bag[key] !== SETTINGS[key].default)) return null;
+  return (
+    <button
+      type="button"
+      className="threaded-group-reset"
+      title="Back to this group's defaults"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void rpc.call("reset", { keys: [...keys] }).catch(() => undefined);
+      }}
+    >
+      Reset
+    </button>
+  );
+}
+
+/** A titled, foldable group of settings; the find box opens it and leaves only what matched. */
+function Group({ group, tab, query, children }: { group: PanelGroup; tab: string; query: string; children: ReactNode }) {
+  const match = matchGroup(group, tab, query);
+  const shown = useMemo(() => (key: SettingKey) => match === "all" || match?.has(key) === true, [match]);
+  if (!match) return null;
+  const finding = query.trim() !== "";
+  return (
+    <Shown.Provider value={shown}>
+      <details className="threaded-group" open={finding || !group.closed}>
+        <summary>
+          <span>{finding ? `${tab} · ${group.title}` : group.title}</span>
+          <GroupReset keys={group.keys} />
+        </summary>
+        <div className="threaded-group-body">{children}</div>
+      </details>
+    </Shown.Provider>
+  );
+}
+
+const TextColor = found(TextColorControl);
+function TextColorControl({ name, target, indent, dim }: { name: TextKey; target: TextTarget | "fade"; indent?: boolean; dim?: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const saved = readText(values, name);
@@ -155,7 +287,8 @@ function FadeControls() {
   );
 }
 
-function FontName({ name, dim }: { name: TextKey; dim?: boolean }) {
+const FontName = found(FontNameControl);
+function FontNameControl({ name, dim }: { name: TextKey; dim?: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const saved = readText(values, name);
@@ -228,7 +361,8 @@ function PhaseToggle() {
   return <Toggle name="phaseLines" indent dim={!readBoolean(values, "guideLines")} />;
 }
 
-function Slider({ name, indent, dim, stops, label }: { name: NumberKey; indent?: boolean; dim?: boolean; stops?: readonly number[]; label?: (value: number) => string }) {
+const Slider = found(SliderControl);
+function SliderControl({ name, indent, dim, stops, label }: { name: NumberKey; indent?: boolean; dim?: boolean; stops?: readonly number[]; label?: (value: number) => string }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const saved = readNumber(values, name);
@@ -287,7 +421,8 @@ function Slider({ name, indent, dim, stops, label }: { name: NumberKey; indent?:
   );
 }
 
-function Segment({ name, indent, dim }: { name: ChoiceKey; indent?: boolean; dim?: boolean }) {
+const Segment = found(SegmentControl);
+function SegmentControl({ name, indent, dim }: { name: ChoiceKey; indent?: boolean; dim?: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const value = readChoice(values, name);
@@ -488,112 +623,128 @@ function ProjectsShown() {
   );
 }
 
+function GroupBody({ id, query }: { id: GroupId; query: string }) {
+  switch (id) {
+    case "rows":
+      return (
+        <>
+          <Segment name="density" />
+          <Slider name="rowHeight" />
+          <Slider name="indent" />
+        </>
+      );
+    case "sections":
+      return (
+        <>
+          <Segment name="activeSort" />
+          <SectionsTab />
+          <Toggle name="needsYou" />
+          <Toggle name="superStubs" />
+        </>
+      );
+    case "long":
+      return <LongLists query={query} />;
+    case "search":
+      return <SearchControls />;
+    case "row":
+      return (
+        <>
+          <Toggle name="projectIcons" />
+          <Toggle name="sectionNames" />
+          <Toggle name="showCounts" />
+          <Toggle name="rowButtons" />
+          <Toggle name="showPorts" />
+          <Toggle name="showMenu" />
+        </>
+      );
+    case "text":
+      return <TextChoice query={query} />;
+    case "fade":
+      return <FadeControls />;
+    case "guides":
+      return (
+        <>
+          <Toggle name="guideLines" />
+          <PhaseToggle />
+        </>
+      );
+    case "motion":
+      return <Toggle name="foldMotion" />;
+    case "opening":
+      return <OpeningControls />;
+    case "content":
+      return <CardContent />;
+    case "timeline":
+      return <TimelineControls />;
+    case "kept":
+      return <KeptControls />;
+    case "settling":
+      return (
+        <>
+          <Toggle name="cleanOnSettle" />
+          <Toggle name="autoSettleMerged" />
+          <Toggle name="autoSettleQuiet" />
+          <QuietDays />
+        </>
+      );
+    case "projects":
+      return <ProjectsShown />;
+    case "import":
+      return <ImportRow />;
+    case "reset":
+      return <ResetAll />;
+  }
+}
+
 function Content() {
   const rpc = useRpc<typeof rpcContract>();
-  const [tab, setTab] = useState<Tab>("Look");
+  const [tab, setTabState] = useState<PanelTab>(lastTab);
+  const [query, setQuery] = useState("");
+  const setTab = (next: PanelTab) => {
+    lastTab = next;
+    setTabState(next);
+    setQuery("");
+  };
   // The settings page can open with no list on the page, so the saved state may not be loaded.
   useEffect(() => {
     if (!store.listMounted()) rpc.call("state", {}).then(store.load, () => undefined);
   }, [rpc]);
+  const finding = query.trim() !== "";
+  const pages = finding ? PANEL : PANEL.filter((page) => page.tab === tab);
+  const anything = !finding || PANEL.some((page) => page.groups.some((group) => matchGroup(group, page.tab, query)));
   return (
     <>
       <div className="threaded-tabs" role="tablist">
-        {TABS.map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
+        {PANEL_TABS.map((name) => (
+          <button key={name} type="button" role="tab" aria-selected={!finding && tab === name} onClick={() => setTab(name)}>
             {name}
           </button>
         ))}
       </div>
+      <div className="threaded-panel-find">
+        <input
+          type="search"
+          aria-label="Find a setting"
+          placeholder="Find a setting"
+          spellCheck={false}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !query) return;
+            event.stopPropagation();
+            setQuery("");
+          }}
+        />
+      </div>
       <div className="threaded-page">
-        {tab === "Look" && (
-          <>
-            <Group title="Rows">
-              <Segment name="density" />
-              <Slider name="rowHeight" />
-              <Slider name="indent" />
+        {pages.flatMap((page) =>
+          page.groups.map((group) => (
+            <Group key={group.id} group={group} tab={page.tab} query={query}>
+              <GroupBody id={group.id} query={query} />
             </Group>
-            <Group title="Search">
-              <SearchControls />
-            </Group>
-            <Group title="Guide Lines">
-              <Toggle name="guideLines" />
-              <PhaseToggle />
-            </Group>
-            <Group title="On Each Row">
-              <Toggle name="projectIcons" />
-              <Toggle name="sectionNames" />
-              <Toggle name="showCounts" />
-              <Toggle name="rowButtons" />
-              <Toggle name="showPorts" />
-            </Group>
-            <Group title="Projects">
-              <ProjectsShown />
-            </Group>
-          </>
+          )),
         )}
-        {tab === "Text" && (
-          <>
-            <Group title="Activity Fade">
-              <FadeControls />
-            </Group>
-            <Group title="Project Titles">
-              <TextControls target="project" />
-            </Group>
-            <Group title="Section Names" closed>
-              <TextControls target="section" />
-            </Group>
-            <Group title="Thread Titles" closed>
-              <TextControls target="thread" />
-            </Group>
-          </>
-        )}
-        {tab === "Hover Card" && <HoverTab />}
-        {tab === "Scrolling" && (
-          <>
-            <Group title="Long Sections">
-              <CapControls on="capSections" unit="capUnit" view="capView" pixels="capPixels" />
-            </Group>
-            <Group title="Long Child Lists">
-              <CapControls on="capChildren" unit="capChildUnit" view="capChildView" pixels="capChildPixels" />
-            </Group>
-            <Group title="While Scrolling">
-              <StickToggle />
-            </Group>
-            <Group title="Motion">
-              <Toggle name="foldMotion" />
-            </Group>
-          </>
-        )}
-        {tab === "Sections" && (
-          <>
-            <Group title="Order">
-              <Segment name="activeSort" />
-            </Group>
-            <Group title="Per Project">
-              <SectionsTab />
-            </Group>
-            <Group title="Top Of The List">
-              <Toggle name="needsYou" />
-              <Toggle name="superStubs" />
-            </Group>
-          </>
-        )}
-        {tab === "Behaviour" && (
-          <>
-            <Group title="Settling">
-              <Toggle name="cleanOnSettle" />
-              <Toggle name="autoSettleMerged" />
-              <Toggle name="autoSettleQuiet" />
-              <QuietDays />
-            </Group>
-            <Group title="Interface">
-              <Toggle name="showMenu" />
-            </Group>
-            <Group title="Data">
-              <ImportRow />
-            </Group>
-          </>
-        )}
+        {anything ? null : <p className="threaded-panel-none">No setting matches</p>}
       </div>
     </>
   );
@@ -648,12 +799,35 @@ function QuietDays() {
   return <Slider name="autoSettleDays" indent dim={!readBoolean(values, "autoSettleQuiet")} />;
 }
 
+/** Asks once more, since it undoes every choice in this panel. */
 function ResetAll() {
   const rpc = useRpc<typeof rpcContract>();
+  const [asking, setAsking] = useState(false);
   return (
-    <button type="button" className="threaded-reset" onClick={() => void rpc.call("reset", {}).catch(() => undefined)}>
-      Reset
-    </button>
+    <div className="threaded-opt">
+      <div className="threaded-opt-text">
+        <b>All settings</b>
+        <span>Back to the defaults. Pins, Settled, order and project colours are kept</span>
+      </div>
+      {asking ? (
+        <span className="threaded-reset-ask">
+          <button type="button" className="threaded-reset" onClick={() => setAsking(false)}>Cancel</button>
+          <button
+            type="button"
+            className="threaded-reset"
+            data-danger=""
+            onClick={() => {
+              setAsking(false);
+              void rpc.call("reset", {}).catch(() => undefined);
+            }}
+          >
+            Reset All
+          </button>
+        </span>
+      ) : (
+        <button type="button" className="threaded-reset" onClick={() => setAsking(true)}>Reset</button>
+      )}
+    </div>
   );
 }
 
@@ -691,7 +865,6 @@ function Floating() {
     <div ref={box} className="threaded-panel" role="dialog" aria-label="Threaded settings" style={{ left: spot.x, top: spot.y, "--threaded-panel-top": `${spot.y}px` } as CSSProperties}>
       <div className="threaded-titlebar" title="Drag to move" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <b>Threaded settings</b>
-        <ResetAll />
         <button type="button" aria-label="Close" onClick={() => setPanelOpen(false)}>
           ✕
         </button>
@@ -713,7 +886,6 @@ export function SettingsPage() {
     <div className="threaded-panel" data-page="">
       <div className="threaded-titlebar" data-page="">
         <b>Settings</b>
-        <ResetAll />
       </div>
       <Content />
     </div>

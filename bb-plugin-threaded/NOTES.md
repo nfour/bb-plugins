@@ -20,6 +20,9 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 - `src/clean.ts`, `src/cleanServer.ts`: what a settle by hand closes. Rules and the import write `settled` themselves, so they never clean. Each step rereads the thread first. A terminal with typed input stays; only ports carrying this thread's `BB_THREAD_ID` are stopped, and not while another thread is working in the same checkout. Agent tools that inherit the marker (`isAgentTool`) are never listed or stopped.
 - Needs You: derived in `buildLayout` from bb's fields, no saved state. Its rows are links (`needsRow`), so a thread keeps one shortcut anchor.
 
+- `src/panelLayout.ts`: which tab and group holds each setting (a test keeps every setting in exactly one place) and what the find box matches. `src/Panel.tsx` draws it.
+- `src/messageFeed.ts`: keeps a card's messages current. Each thread change asks for a read: 700 ms after the last, 3 s at most during a stream, and one more 2 s after a burst, because bb can move a thread's time just before the event is readable. No timer while nothing changed. A waiting question comes from `system/interaction/lifecycle` (only an interaction's newest event counts) and shows only while bb says the thread has one pending.
+- `src/hoverData.ts`, `src/hoverParts.tsx`: what an open card reads, and the small pieces it is drawn from. Pointer logic and `Card` stay in `src/Hover.tsx`.
 - `src/ProjectMenu.tsx`: the right-click menu on a project title (Open Project, Remove From List, Threaded Settings). Its listeners exist only while it is open.
 
 ## Rules

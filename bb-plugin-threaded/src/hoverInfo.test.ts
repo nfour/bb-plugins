@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tipPlace, agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath, clampPin, messageHref } from "./hoverInfo.ts";
+import { WORK_STEP, workStamp, tipPlace, agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath, clampPin, messageHref } from "./hoverInfo.ts";
 
 test("the card touches the sidebar and stays on a narrow screen", () => {
   assert.equal(cardLeft(320, 440, 1400), 320);
@@ -159,4 +159,11 @@ test("the full message stays inside the window", () => {
   assert.equal(tipPlace({ left: 320, right: 780 }, 100, 540, 2000, 1400, 900).top, 8);
   const small = tipPlace({ left: 0, right: 390 }, 10, 540, 100, 390, 800);
   assert.ok(small.left >= 8 && small.left + small.width <= 382);
+});
+
+test("a working thread's git is read once a minute, and again when the turn ends", () => {
+  const start = WORK_STEP * 10;
+  assert.equal(workStamp(start, true), workStamp(start + WORK_STEP - 1, true));
+  assert.notEqual(workStamp(start, true), workStamp(start + WORK_STEP, true));
+  assert.notEqual(workStamp(start + 5, true), workStamp(start + 5, false));
 });

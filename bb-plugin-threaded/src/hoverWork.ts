@@ -26,6 +26,22 @@ export function replyPreview(reply: string) {
 
 type MessageEvent = { type?: unknown; data?: unknown; createdAt?: unknown; seq?: unknown };
 
+const INTERACTION = "system/interaction/lifecycle";
+
+/** What a waiting interaction asks, in full. */
+function askedBy(payload: Record<string, unknown>) {
+  if (payload.kind !== "user_question" || !Array.isArray(payload.questions)) return "Waiting for your approval";
+  return payload.questions.map((question) => text(obj(question).prompt)).filter(Boolean).join("\n\n") || "Waiting for your answer";
+}
+
+/** Its short form: the first question, and how many follow. */
+function askedShort(payload: Record<string, unknown>) {
+  const questions = payload.kind === "user_question" && Array.isArray(payload.questions) ? payload.questions : [];
+  const first = replyPreview(text(obj(questions[0]).prompt));
+  if (!first) return askedBy(payload);
+  return questions.length > 1 ? `${first} (+${questions.length - 1} more)` : first;
+}
+
 /** The message an event carries, if any: what a person sent, or what the agent said. */
 export function messageOf(event: MessageEvent): ThreadMessage | null {
   const data = obj(event.data);
@@ -38,6 +54,10 @@ export function messageOf(event: MessageEvent): ThreadMessage | null {
     const preview = replyPreview(said);
     return preview ? { role: "user", text: preview, at, seq } : null;
   }
+  if (event.type === INTERACTION) {
+    const interaction = obj(data.interaction);
+    return interaction.status === "pending" ? { role: "question", text: askedShort(obj(interaction.payload)), at, seq } : null;
+  }
   if (event.type !== "item/completed") return null;
   const item = obj(data.item);
   if (item.type !== "agentMessage") return null;
@@ -49,16 +69,25 @@ export function messageOf(event: MessageEvent): ThreadMessage | null {
 export function fullTextOf(event: MessageEvent): string | null {
   const data = obj(event.data);
   let said = "";
-  if (event.type === "client/turn/requested" && Array.isArray(data.input)) said = data.input.map((part) => (obj(part).type === "text" ? text(obj(part).text) : "")).filter(Boolean).join("\n\n");
+  if (event.type === INTERACTION) said = askedBy(obj(obj(data.interaction).payload));
+  else if (event.type === "client/turn/requested" && Array.isArray(data.input)) said = data.input.map((part) => (obj(part).type === "text" ? text(obj(part).text) : "")).filter(Boolean).join("\n\n");
   else if (event.type === "item/completed" && obj(data.item).type === "agentMessage") said = text(obj(data.item).text);
   if (!said.trim()) return null;
   return said.length <= FULL_LENGTH ? said : `${said.slice(0, FULL_LENGTH)}…`;
 }
 
-/** Adds a page of events, read newest first, to `found` until it holds `limit` messages. */
-export function collectMessages(found: ThreadMessage[], events: readonly MessageEvent[], limit: number) {
+/**
+ * Adds a page of events, read newest first, to `found` until it holds `limit` messages. An interaction logs each change
+ * of state, so only its newest event counts; `asked` carries which were seen across pages.
+ */
+export function collectMessages(found: ThreadMessage[], events: readonly MessageEvent[], limit: number, asked = new Set<string>()) {
   for (const event of events) {
     if (found.length >= limit) break;
+    if (event.type === INTERACTION) {
+      const id = text(obj(obj(event.data).interaction).id);
+      if (!id || asked.has(id)) continue;
+      asked.add(id);
+    }
     const message = messageOf(event);
     if (message) found.push(message);
   }
