@@ -160,7 +160,8 @@ export function MessageTipHost({ active, hold, release }: { active: boolean; hol
   if (!tip) return null;
   const text = fullTexts.get(key) ?? tip.preview;
   return createPortal(
-    <div ref={node} className="threaded-message-tip" role="tooltip">
+    // Marked as a timeline row so Reply Style draws this message as it does in the thread. The id starts with no thread's id.
+    <div ref={node} className="threaded-message-tip" role="tooltip" data-timeline-row-id="threaded-tip:0">
       {/* Its own boundary: BB's renderer may load late, and that wait must stop here rather than reach the list. */}
       <Suspense fallback={<p>{tip.preview}</p>}>
         <Markdown content={text} />

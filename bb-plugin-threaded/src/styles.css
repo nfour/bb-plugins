@@ -216,8 +216,8 @@ button.threaded-fold {
 
 .threaded-panel {
   position: fixed;
-  /* Above BB's phone drawer (45), under its toasts (49) and menus (50). */
-  z-index: 46;
+    /* Above kept cards (48), hover cards and tips (49), and BB's phone drawer (45); level with its menus (50). */
+  z-index: 50;
   display: flex;
   flex-direction: column;
   width: 460px;
