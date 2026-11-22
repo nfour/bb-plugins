@@ -1,6 +1,7 @@
 // The search box. Its text lives here, so typing renders the box and the layout and nothing else.
 import { useSyncExternalStore } from "react";
 import { useSettings } from "@get-bb/plugin-sdk/app";
+import { setPanelOpen } from "./Panel";
 import { readBoolean, readChoice } from "./shared";
 
 let query = "";
@@ -47,6 +48,13 @@ function SearchBox() {
           ✕
         </button>
       ) : null}
+      <button type="button" className="threaded-search-cog" aria-label="Threaded settings" title="Threaded settings" onClick={() => setPanelOpen(true)}>
+        <svg viewBox="0 0 16 16" role="presentation" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+          <path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14" />
+          <circle cx="10.5" cy="4.5" r="2" />
+          <circle cx="5.5" cy="11.5" r="2" />
+        </svg>
+      </button>
     </div>
   );
 }

@@ -38,5 +38,7 @@ export function textLook(values: Values): TextLook {
     if (letters !== "asis") attrs[`data-${target}-case`] = letters;
     if (readBoolean(values, keys.slant)) attrs[`data-${target}-slant`] = "";
   }
+  const faded = readText(values, "fadeColor");
+  if (faded) vars["--threaded-fade-color"] = faded;
   return { vars, attrs };
 }

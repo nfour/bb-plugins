@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksWord, collectMessages, familyEnvironments, messageOf, readWork, replyPreview, reviewWord } from "./hoverWork.ts";
+import { checksWord, collectMessages, familyEnvironments, fullTextOf, messageOf, readWork, replyPreview, reviewWord } from "./hoverWork.ts";
 
 test("a reply preview is one plain paragraph", () => {
   assert.equal(replyPreview("## Done\n\n- [x] **Fixed** the `row`\n  > see [notes](http://x)\n\n---\n\n🟡\n\n```ts\ncode()\n```\nEnd"), "Done Fixed the row see notes End");
   assert.equal(replyPreview("Open\n<details><summary>x</summary>\nproof\n</details>\nClose"), "Open Close");
-  const long = replyPreview("word ".repeat(200));
-  assert.ok(long.length <= 421 && long.endsWith("…"));
+  const long = replyPreview("word ".repeat(1000));
+  assert.ok(long.length <= 1201 && long.endsWith("…"));
 });
 
 const said = (text: string, initiator = "user") => ({ type: "client/turn/requested", data: { initiator, input: [{ type: "text", text }, { type: "image" }] } });
 const reply = (text: string) => ({ type: "item/completed", data: { item: { type: "agentMessage", text } } });
 
 test("messages come from people and the agent, and nothing else", () => {
-  assert.deepEqual(messageOf({ ...said("**Do** it"), createdAt: 42 }), { role: "user", text: "Do it", at: 42 });
-  assert.deepEqual(messageOf(reply("Done")), { role: "agent", text: "Done", at: null });
+  assert.deepEqual(messageOf({ ...said("**Do** it"), createdAt: 42, seq: 7 }), { role: "user", text: "Do it", at: 42, seq: 7 });
+  assert.deepEqual(messageOf(reply("Done")), { role: "agent", text: "Done", at: null, seq: null });
   assert.equal(messageOf(said("from the system", "system")), null);
   assert.equal(messageOf(reply("   ")), null);
   assert.equal(messageOf({ type: "item/completed", data: { item: { type: "commandExecution", text: "no" } } }), null);
@@ -69,4 +69,10 @@ test("check and review words", () => {
   assert.equal(checksWord({ ...base, checks: "no_checks" }), "");
   assert.equal(reviewWord("changes_requested"), "Changes");
   assert.equal(reviewWord("none"), "");
+});
+
+test("the full view keeps a message as written", () => {
+  assert.equal(fullTextOf({ type: "item/completed", data: { item: { type: "agentMessage", text: "# Title\n\n- **a**" } } }), "# Title\n\n- **a**");
+  assert.equal(fullTextOf({ type: "client/turn/requested", data: { input: [{ type: "text", text: "one" }, { type: "image" }, { type: "text", text: "two" }] } }), "one\n\ntwo");
+  assert.equal(fullTextOf({ type: "item/completed", data: { item: { type: "commandExecution", text: "no" } } }), null);
 });

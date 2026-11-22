@@ -16,6 +16,7 @@ import { changeOf, resolveDrop, stepDrop, type Drop, type DropContext } from "./
 import { ProjectMenu, openProjectMenu } from "./ProjectMenu";
 import { CleanNoteHost, HoverHost, attachHover, rowActions } from "./Hover";
 import { CountsOn, NamesOn, GuideLines, IconsOn, Header, Row, Stub, UNSEEN, sectionTitle, type Toggle } from "./Items";
+import { attachFade } from "./fade";
 import { derivePaint, guidePaint, livePaths } from "./guides";
 import { attachPhaseSync, syncPhase } from "./phase";
 import { textLook, type TextLook } from "./typography";
@@ -33,6 +34,34 @@ export const store = createStore<PluginSidebarThread>();
 // Automated pages only: the budget probes read the store from here.
 if (navigator.webdriver) (window as unknown as { __threaded: unknown }).__threaded = store;
 
+/** Moves the open thread's highlight by hand, so a switch renders no row. React's next render of a row agrees with it. */
+function attachActivePaint(list: HTMLElement) {
+  const paint = (id: string | null, on: boolean) => {
+    if (id === null) return;
+    const row = list.querySelector<HTMLElement>(`.threaded-row:not(.threaded-stub)[data-threaded-id="${CSS.escape(id)}"]`);
+    if (!row) return;
+    const link = row.querySelector(":scope > .threaded-link");
+    if (on) {
+      row.setAttribute("data-active", "true");
+      link?.setAttribute("aria-current", "page");
+    } else {
+      row.removeAttribute("data-active");
+      link?.removeAttribute("aria-current");
+    }
+  };
+  let shown = store.getActive();
+  return store.subscribeActive(() => {
+    const next = store.getActive();
+    paint(shown, false);
+    paint(next, true);
+    shown = next;
+  });
+}
+
+/** How long the first draw waits for the saved state and settings before drawing without them. */
+const FIRST_DRAW_WAIT = 1200;
+const NO_ITEMS: readonly Item[] = [];
+
 /** Loads the saved state once and follows other windows' changes. */
 function useSavedState() {
   const rpc = useRpc<typeof rpcContract>();
@@ -43,7 +72,7 @@ function useSavedState() {
       (state) => {
         if (live) store.load(state);
       },
-      () => undefined,
+      () => store.markLoaded(),
     );
     return () => {
       live = false;
@@ -151,7 +180,7 @@ function Interactions({ children }: { children: ReactNode }) {
 }
 
 /** The mounted rows. Holds the scroll range, so scrolling renders this and the rows entering, nothing above it. */
-const Windowed = memo(function Windowed({ items, itemHeight, indent, guides, phase, motion, stick, text, searching, capView, capPixels, childView, childPixels, sort, full, hover, toggle: saveToggle, onNavigate }: { items: readonly Item[]; itemHeight: number; indent: number; guides: boolean; phase: boolean; motion: boolean; stick: boolean; text: TextLook; searching: boolean; capView: number; capPixels: number; childView: number; childPixels: number; sort: ActiveSort; full: boolean; hover: boolean; toggle: Toggle; onNavigate: () => void }) {
+const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, indent, guides, phase, motion, stick, text, searching, capView, capPixels, childView, childPixels, sort, full, hover, toggle: saveToggle, onNavigate }: { rowButtons: boolean; fade: number; items: readonly Item[]; itemHeight: number; indent: number; guides: boolean; phase: boolean; motion: boolean; stick: boolean; text: TextLook; searching: boolean; capView: number; capPixels: number; childView: number; childPixels: number; sort: ActiveSort; full: boolean; hover: boolean; toggle: Toggle; onNavigate: () => void }) {
   const rpc = useRpc<typeof rpcContract>();
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const [screen, setScreen] = useState(() => window.innerHeight);
@@ -175,6 +204,8 @@ const Windowed = memo(function Windowed({ items, itemHeight, indent, guides, pha
   }, [items]);
   // Null while the open thread is inside the range, so a switch between mounted rows does not render the window.
   useEffect(() => attachPhaseSync(document), []);
+  useLayoutEffect(() => (fade > 0 ? attachFade(store, fade) : undefined), [fade]);
+  useLayoutEffect(() => (scroller ? attachActivePaint(scroller) : undefined), [scroller]);
   const keptActive = useSyncExternalStore(store.subscribeActive, () => {
     const id = store.getActive();
     const index = id === null ? undefined : indexOf.get(id);
@@ -298,7 +329,7 @@ const Windowed = memo(function Windowed({ items, itemHeight, indent, guides, pha
     scroller.addEventListener("click", onFoldClick, true);
     scroller.addEventListener("click", onAct);
     scroller.addEventListener("keydown", onKey);
-    const detachHover = attachHover(scroller, () => (latest.current.hover ? readNumber(latest.current.values, "hoverDelay") : null));
+    const detachHover = attachHover(scroller, () => (latest.current.hover ? readNumber(latest.current.values, "hoverDelay") : null), () => readBoolean(latest.current.values, "hoverProjects"));
     return () => {
       detach();
       detachHover();
@@ -370,7 +401,7 @@ const Windowed = memo(function Windowed({ items, itemHeight, indent, guides, pha
 
   return (
     <>
-    <div className="threaded-list" {...text.attrs} data-searching={searching ? "" : undefined} data-phase={(guides && phase) || undefined} style={style} ref={setScroller}>
+    <div className="threaded-list" {...text.attrs} data-searching={searching ? "" : undefined} data-phase={(guides && phase) || undefined} data-fade={fade > 0 ? "" : undefined} data-plain-rows={rowButtons ? undefined : ""} style={style} ref={setScroller}>
       {parts.map((part) =>
         part.kind === "gap" ? (
           <div
@@ -412,25 +443,39 @@ const Projects = createContext<ReturnType<typeof experimental_useSidebarThreads>
 /** Renders when the layout, the saved state or a setting changes: not on a status change or a thread switch. */
 const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   const projects = useContext(Projects);
-  const { values } = useSettings();
+  const { values, isLoading } = useSettings();
   const toggle = useSavedState();
   const version = useSyncExternalStore(store.subscribeLayout, store.getLayoutVersion);
   const saved = useSyncExternalStore(store.subscribeSaved, store.getSaved);
+  const hasSaved = useSyncExternalStore(store.subscribeSaved, store.isLoaded);
+  const [gaveUp, setGaveUp] = useState(false);
+  const arrived = hasSaved && !isLoading;
+  useEffect(() => {
+    if (arrived) return;
+    const timer = setTimeout(() => setGaveUp(true), FIRST_DRAW_WAIT);
+    return () => clearTimeout(timer);
+  }, [arrived]);
+  // Drawn once with what was saved: drawn before it, every row mounted again when the folds and settings landed.
+  const ready = arrived || gaveUp;
   const stubs = readBoolean(values, "superStubs");
   const sort = readChoice(values, "activeSort") as ActiveSort;
   useEffect(() => store.setAttentionSort(sort === "recent" || sort === "waiting"), [sort]);
   const needs = readBoolean(values, "needsYou");
   const query = useSearch();
   const only = useMemo(() => searchIds(store.threads(), projects, query), [version, projects, query]);
-  const items = useMemo(() => buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only }), [version, projects, saved, stubs, sort, needs, only]);
+  const items = useMemo(() => (ready ? buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only }) : NO_ITEMS), [ready, version, projects, saved, stubs, sort, needs, only]);
   const full = readChoice(values, "density") === "full";
-  const text = useMemo(() => textLook(values), [values]);
+  // By value: a settings refetch hands over a new object with the same numbers, and the window must not render for it.
+  const look = textLook(values);
+  const lookKey = JSON.stringify(look);
+  const text = useMemo(() => look, [lookKey]);
   const capped = readBoolean(values, "capSections");
   const capUnit = readChoice(values, "capUnit");
   const childCapped = readBoolean(values, "capChildren");
   const childUnit = readChoice(values, "capChildUnit");
+  if (!ready) return null;
   if (only && items.length === 0) return <div className="threaded-search-empty">No threads match</div>;
-  return <IconsOn.Provider value={readBoolean(values, "projectIcons")}><NamesOn.Provider value={readBoolean(values, "sectionNames")}><CountsOn.Provider value={readBoolean(values, "showCounts")}><Windowed items={items} full={full} hover={readBoolean(values, "hoverCard")} itemHeight={readNumber(values, "rowHeight") + (full ? FULL_EXTRA : 0)} indent={readNumber(values, "indent")} guides={readBoolean(values, "guideLines")} phase={readBoolean(values, "phaseLines")} motion={readBoolean(values, "foldMotion")} stick={readBoolean(values, "stickWorking")} text={text} searching={only !== null} capView={capped && capUnit === "view" ? readNumber(values, "capView") : 0} capPixels={capped && capUnit === "pixels" ? readNumber(values, "capPixels") : 0} childView={childCapped && childUnit === "view" ? readNumber(values, "capChildView") : 0} childPixels={childCapped && childUnit === "pixels" ? readNumber(values, "capChildPixels") : 0} sort={sort} toggle={toggle} onNavigate={onNavigate} /></CountsOn.Provider></NamesOn.Provider></IconsOn.Provider>;
+  return <IconsOn.Provider value={readBoolean(values, "projectIcons")}><NamesOn.Provider value={readBoolean(values, "sectionNames")}><CountsOn.Provider value={readBoolean(values, "showCounts")}><Windowed rowButtons={readBoolean(values, "rowButtons")} fade={readBoolean(values, "activityFade") ? readNumber(values, "fadeHours") : 0} items={items} full={full} hover={readBoolean(values, "hoverCard")} itemHeight={readNumber(values, "rowHeight") + (full ? FULL_EXTRA : 0)} indent={readNumber(values, "indent")} guides={readBoolean(values, "guideLines")} phase={readBoolean(values, "phaseLines")} motion={readBoolean(values, "foldMotion")} stick={readBoolean(values, "stickWorking")} text={text} searching={only !== null} capView={capped && capUnit === "view" ? readNumber(values, "capView") : 0} capPixels={capped && capUnit === "pixels" ? readNumber(values, "capPixels") : 0} childView={childCapped && childUnit === "view" ? readNumber(values, "capChildView") : 0} childPixels={childCapped && childUnit === "pixels" ? readNumber(values, "capChildPixels") : 0} sort={sort} toggle={toggle} onNavigate={onNavigate} /></CountsOn.Provider></NamesOn.Provider></IconsOn.Provider>;
 });
 
 type BodyProps = { onNavigate: () => void };

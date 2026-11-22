@@ -57,6 +57,9 @@ export const SETTINGS = {
   capChildView: { type: "number", label: "Child cap (% of window)", short: "Child cap", hint: "10 to 90 percent of the window", unit: "vh", default: 20, min: 10, max: 90 },
   capChildPixels: { type: "number", label: "Child cap (px)", short: "Child cap", hint: "120 to 1200 pixels", unit: "px", default: 240, min: 120, max: 1200 },
   stickWorking: { type: "boolean", label: "Keep working threads in view", short: "Keep working threads in view", hint: "In a scrolling box, a working thread stays at the top once you scroll past it", default: true },
+  activityFade: { type: "boolean", label: "Activity Fade", short: "Activity Fade", hint: "Thread and project titles drift to one colour the longer they sit quiet", default: false },
+  fadeColor: { type: "string", label: "Activity Fade colour", short: "Faded colour", hint: "Where quiet titles end up; dims with the theme until you pick one", default: "" },
+  fadeHours: { type: "number", label: "Activity Fade duration (hours)", short: "Fully faded after", hint: "1 to 24 hours, then 2 to 30 days, without activity", unit: "h", default: 72, min: 1, max: 720 },
   projectColor: { type: "string", label: "Project text colour", short: "Colour", hint: "Follows the theme until you pick one", default: "" },
   projectFont: { type: "select", label: "Project font", short: "Font", hint: "Default follows bb", default: "default", options: ["default", "sans", "serif", "mono", "soft", "custom"], experimental_optionLabels: { default: "Default", sans: "Sans", serif: "Serif", mono: "Mono", soft: "Rounded", custom: "Custom" } },
   projectFontName: { type: "string", label: "Project custom font", short: "Font name", hint: "Any font installed on this device", default: "" },
@@ -79,6 +82,7 @@ export const SETTINGS = {
   threadCase: { type: "select", label: "Thread letter case", short: "Letter case", hint: "Changes how it shows, not the name", default: "asis", options: ["asis", "words", "caps", "lower"], experimental_optionLabels: { asis: "As written", words: "Capitalize", caps: "Upper", lower: "Lower" } },
   threadSlant: { type: "boolean", label: "Thread Italic", short: "Italic", hint: "Slanted letters", default: false },
   projectIcons: { type: "boolean", label: "Project icons", short: "Project icons", hint: "The icon from each project's files, or its first letter", default: true },
+  rowButtons: { type: "boolean", label: "Pin and Settle on row hover", short: "Pin and Settle on hover", hint: "Off, a row keeps its status on hover and the hover card has these actions", default: true },
   showPorts: { type: "boolean", label: "Open ports", short: "Open ports", hint: "Dev servers each thread has listening, read when a thread starts or stops", default: true },
   cleanOnSettle: { type: "boolean", label: "Clean on settle", short: "Clean on settle", hint: "Settling by hand closes the thread's terminals and stops the ports it started", default: true },
   guideLines: { type: "boolean", label: "Guide lines", short: "Guide lines", hint: "Lines from a thread to its children; a working thread's line takes its project colour", default: true },
@@ -90,13 +94,20 @@ export const SETTINGS = {
   searchBox: { type: "boolean", label: "Search box", short: "Search box", hint: "Narrow the list by title, branch or project", default: true },
   searchPlace: { type: "select", label: "Search box position", short: "Position", hint: "Which end of the sidebar it sits at", default: "bottom", options: ["bottom", "top"], experimental_optionLabels: { bottom: "Bottom", top: "Top" } },
   hoverCard: { type: "boolean", label: "Hover card", short: "Hover card", hint: "A thread's details and actions when you rest on its row", default: true },
+  hoverProjects: { type: "boolean", label: "Hover card on project titles", short: "On project titles", hint: "Actions, activity and the project's own colour and sections", default: true },
+  hoverAbovePins: { type: "boolean", label: "Hover cards above kept cards", short: "Above Kept Cards", hint: "A card from the sidebar opens over cards kept on top", default: true },
+  hoverComposer: { type: "boolean", label: "Hover card composer", short: "Composer", hint: "A small box that sends a message to the thread", default: true },
   hoverDelay: { type: "number", label: "Hover card delay (ms)", short: "Delay", hint: "How long to rest on a row before it opens", unit: "ms", default: 150, min: 0, max: 800 },
   hoverWidth: { type: "number", label: "Hover card width (px)", short: "Width", hint: "320 to 640 pixels", unit: "px", default: 460, min: 320, max: 640 },
   hoverActions: { type: "boolean", label: "Hover card actions", short: "Actions", hint: "Pin, Super Pin, Settle, Split, Copy and the full menu", default: true },
   hoverLocation: { type: "boolean", label: "Hover card location", short: "Location", hint: "Project, branch, folder and host", default: true },
   hoverAgent: { type: "boolean", label: "Hover card agent", short: "Agent", hint: "Agent, model, effort and mode", default: true },
   hoverChanges: { type: "boolean", label: "Hover card changes and PRs", short: "Changes and PRs", hint: "Uncommitted changes, and pull requests you can expand", default: true },
-  hoverReply: { type: "boolean", label: "Hover card last messages", short: "Last messages", hint: "The latest three messages, two lines each", default: true },
+  hoverReply: { type: "boolean", label: "Hover card last messages", short: "Last messages", hint: "The latest messages, two lines each", default: true },
+  hoverMessages: { type: "number", label: "Hover card messages", short: "Messages shown", hint: "1 to 20 of the latest messages", unit: "", default: 3, min: 1, max: 20 },
+  hoverMessageLines: { type: "number", label: "Hover card message lines", short: "Lines per message", hint: "How much of each message the timeline shows, 1 to 12 lines", unit: "", default: 2, min: 1, max: 12 },
+  hoverMessageTip: { type: "boolean", label: "Hover card full messages", short: "Full message on hover", hint: "Resting on a message shows all of it, formatted, beside the card", default: true },
+  hoverMessagesHeight: { type: "number", label: "Hover card messages height (px)", short: "Messages max height", hint: "Taller lists scroll inside the card, 80 to 640 pixels", unit: "px", default: 240, min: 80, max: 640 },
   hoverFamily: { type: "boolean", label: "Hover card children", short: "Children", hint: "Jump to a child thread", default: true },
   hoverPorts: { type: "boolean", label: "Hover card ports", short: "Ports", hint: "Open or stop a thread's ports", default: true },
   hoverTimes: { type: "boolean", label: "Hover card activity", short: "Activity", hint: "Updated, created, turns, context and tokens", default: true },
@@ -170,7 +181,9 @@ export type Change =
   /** `color` is null when a project goes back to no colour. */
   | { kind: "color"; projectId: string; color: string | null }
   /** What an auto-settle pass left. */
-  | { kind: "policy"; settled: Record<string, number>; auto: string[] };
+  | { kind: "policy"; settled: Record<string, number>; auto: string[] }
+  /** The hover cards kept on screen. */
+  | { kind: "pins"; pins: PinnedSpot[] };
 
 /** A thread a provider limit stopped, pushed by the backend on its own channel. */
 export const LIMITS_CHANNEL = "threaded-limits";
@@ -187,10 +200,12 @@ export type ThreadDetails = {
   tokens: number | null;
 };
 
-export type ThreadMessage = { role: "user" | "agent"; text: string; at: number | null };
+export type ThreadMessage = { role: "user" | "agent"; text: string; at: number | null; seq: number | null };
+
+/** The longest message the card's composer sends. */
+export const MAX_SEND_LENGTH = 20_000;
 
 /** How many of a thread's latest messages the card shows. */
-export const MAX_CARD_MESSAGES = 3;
 
 export type WorkPullRequest = {
   environmentId: string;
@@ -248,7 +263,20 @@ export const DEFAULT_SECTIONS: SectionConfig = { order: [...SECTIONS], off: [], 
 export const ALL_PROJECTS = "__all";
 
 /** Everything Threaded saves, synced across devices. */
+/** A hover card kept on screen: a thread's id or `project:<id>`, and where it stands. */
+export type PinnedSpot = { key: string; x: number; y: number };
+export const MAX_PINS = 12;
+const PIN_KEY = /^(project:)?[\w-]{1,80}$/;
+const PIN_RANGE = 100_000;
+export const isPinnedSpot = (value: unknown): value is PinnedSpot => {
+  if (typeof value !== "object" || value === null) return false;
+  const { key, x, y } = value as Record<string, unknown>;
+  return typeof key === "string" && PIN_KEY.test(key) && Number.isInteger(x) && Number.isInteger(y) && Math.abs(x as number) <= PIN_RANGE && Math.abs(y as number) <= PIN_RANGE;
+};
+
 export type SavedState = {
+  /** The hover cards kept on screen. */
+  pins: PinnedSpot[];
   /** Keys of the groups that differ from their default fold: `p:<project>`, `s:<project>:<section>`, `t:<thread>`. */
   folds: string[];
   /** Super-pinned thread ids, in order. */
@@ -263,7 +291,7 @@ export type SavedState = {
   projects: { order: string[]; omitted: string[]; sections: Record<string, SectionConfig>; colors: Record<string, string> };
 };
 
-export const EMPTY_STATE: SavedState = { folds: [], superPins: [], settled: {}, auto: [], order: {}, projects: { order: [], omitted: [], sections: {}, colors: {} } };
+export const EMPTY_STATE: SavedState = { pins: [], folds: [], superPins: [], settled: {}, auto: [], order: {}, projects: { order: [], omitted: [], sections: {}, colors: {} } };
 
 /** The most groups that can differ from their default, and the longest key: saved values are bounded. */
 /** The extra height of a row in Full density, for its second line. */
@@ -281,3 +309,9 @@ export const isId = (value: unknown): value is string => typeof value === "strin
 
 /** The statuses bb gives a thread while it works. */
 export const BUSY_STATUSES: ReadonlySet<string> = new Set(["starting", "active", "stopping"]);
+
+/** The Activity Fade slider's stops, in hours: each hour up to a day, then each day. */
+export const FADE_STOPS: readonly number[] = [...Array.from({ length: 24 }, (_, index) => index + 1), ...Array.from({ length: 29 }, (_, index) => (index + 2) * 24)];
+/** The stop nearest a saved value. */
+export const fadeStopIndex = (hours: number) => FADE_STOPS.reduce((best, stop, index) => (Math.abs(stop - hours) < Math.abs(FADE_STOPS[best]! - hours) ? index : best), 0);
+export const fadeStopLabel = (hours: number) => (hours <= 24 ? `${hours}h` : `${Math.round(hours / 24)}d`);

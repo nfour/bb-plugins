@@ -17,11 +17,14 @@ import {
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, contextLabel, contextShare, modelName, refreshStamp, shortCount, shortPath, workingPath } from "./hoverInfo";
+import { agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, contextLabel, contextShare, messageHref, modelName, refreshStamp, shortCount, shortPath, workingPath } from "./hoverInfo";
 import { ageLabel, standsAlone, statusWord, titleColors, sectionOf } from "./layout";
 import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice, type ThreadDetails, type ThreadMessage, type ThreadWork, type WorkPullRequest } from "./shared";
 import { checksWord, familyEnvironments, prStateWord, reviewWord } from "./hoverWork";
 import { IconsOn, ProjectIcon } from "./Items";
+import { addPin, clearPinLayer, getPins, isPinnedKey, MiniComposer, PinBar, PinButton, pinLayer, pinStyle, raisePin, removePin, setPinWriter, subscribePins, syncPins, type Pinned } from "./PinnedCard";
+import { MessageTipHost } from "./MessageTip";
+import { ProjectCard } from "./ProjectCard";
 import { isWorking, type Store, restsSettled } from "./store";
 import { syncPhase } from "./phase";
 
@@ -35,6 +38,17 @@ const CLOSE_DELAY = 160;
 const MENU_WAIT = 400;
 
 type Open = { id: string; edge: number; rowTop: number };
+
+const HOVER_TARGET = "[data-threaded-id], .threaded-header[data-threaded-project]";
+const PROJECT_KEY = "project:";
+const HOVER_ONLY = ".threaded-hover:not([data-pinned])";
+/** What the card is for: a thread's id, or a project's with a prefix no thread id has. */
+const hoverKey = (element: Element | null | undefined) => {
+  const thread = element?.getAttribute("data-threaded-id");
+  if (thread) return thread;
+  const project = element?.getAttribute("data-threaded-project");
+  return project ? PROJECT_KEY + project : null;
+};
 
 /** The one place the card's height is read. Written as a variable, so moving it renders nothing. */
 function placeCard(node: HTMLElement, rowTop: number) {
@@ -59,7 +73,11 @@ let holdForMenu = (_x: number, _y: number) => {};
 let menuHeld = false;
 
 /** Follows the pointer over the list's rows; `delay` is read each time, so a setting change needs no reattach. */
-export function attachHover(list: HTMLElement, delay: () => number | null) {
+export function attachHover(list: HTMLElement, delay: () => number | null, projectsOn: () => boolean = () => true) {
+  const targetOf = (element: Element | null | undefined) => {
+    const found = element?.closest?.(HOVER_TARGET) ?? null;
+    return found && !found.hasAttribute("data-threaded-id") && !projectsOn() ? null : found;
+  };
   let timer = 0;
   let waiting: "show" | "close" | null = null;
   let over: Element | null = null;
@@ -93,10 +111,12 @@ export function attachHover(list: HTMLElement, delay: () => number | null) {
   const show = () => {
     clear();
     // A list update can replace the row while the pointer rests on it.
-    if (over && !over.isConnected && pointer) over = document.elementFromPoint(pointer.x, pointer.y)?.closest("[data-threaded-id]") ?? null;
+    if (over && !over.isConnected && pointer) over = targetOf(document.elementFromPoint(pointer.x, pointer.y));
     const row = over;
-    const id = row?.getAttribute("data-threaded-id");
+    const id = hoverKey(row);
     if (!row || !id || !row.isConnected || open?.id === id) return;
+    // Already on screen as a kept card.
+    if (isPinnedKey(id)) return set(null);
     set({ id, edge: edgeOf(), rowTop: row.getBoundingClientRect().top });
   };
   const showSoon = (wait: number) => {
@@ -111,7 +131,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null) {
     const still = pointer?.x === to.x && pointer.y === to.y;
     last = to;
     pointer = to;
-    const row = (event.target as Element).closest?.("[data-threaded-id]") ?? null;
+    const row = targetOf(event.target as Element);
     if (row === over) {
       if (open && waiting === "close") clear();
       return;
@@ -126,8 +146,8 @@ export function attachHover(list: HTMLElement, delay: () => number | null) {
       return;
     }
     if (!open) return showSoon(wait);
-    if (row.getAttribute("data-threaded-id") === open.id) return clear();
-    const card = document.querySelector(".threaded-hover")?.getBoundingClientRect();
+    if (hoverKey(row) === open.id) return clear();
+    const card = document.querySelector(HOVER_ONLY)?.getBoundingClientRect();
     if (from && card && aimsAtCard(from, to, card)) {
       // Not restarted by the next row, so a long move still switches.
       if (waiting !== "show") showSoon(SWITCH_DELAY);
@@ -149,15 +169,15 @@ export function attachHover(list: HTMLElement, delay: () => number | null) {
   const follow = () => {
     frame = 0;
     if (!open || !pointer || onCard || menuHeld) return;
-    const row = document.elementFromPoint(pointer.x, pointer.y)?.closest("[data-threaded-id]");
-    const id = row?.getAttribute("data-threaded-id");
-    if (!row || !id || !list.contains(row)) return;
+    const row = targetOf(document.elementFromPoint(pointer.x, pointer.y));
+    const id = hoverKey(row);
+    if (!row || !id || !list.contains(row) || isPinnedKey(id)) return;
     over = row;
     if (waiting === "show") clear();
     const rowTop = row.getBoundingClientRect().top;
     if (id !== open.id) return set({ id, edge: edgeOf(), rowTop });
     open.rowTop = rowTop;
-    const node = document.querySelector<HTMLElement>(".threaded-hover");
+    const node = document.querySelector<HTMLElement>(HOVER_ONLY);
     if (node) placeCard(node, rowTop);
   };
   const onScroll = () => {
@@ -169,6 +189,8 @@ export function attachHover(list: HTMLElement, delay: () => number | null) {
     clear();
   };
   leaveCard = () => {
+    // A colour picker's popup is outside the card; losing focus calls this again.
+    if (document.activeElement?.matches?.(".threaded-hover input[type=color], .threaded-hover textarea")) return;
     onCard = false;
     over = null;
     closeSoon();
@@ -185,7 +207,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null) {
     };
     const finish = () => {
       endHold();
-      const card = document.querySelector(".threaded-hover")?.getBoundingClientRect();
+      const card = document.querySelector(HOVER_ONLY)?.getBoundingClientRect();
       onCard = !!card && at.x >= card.left && at.x <= card.right && at.y >= card.top && at.y <= card.bottom;
       if (open && !onCard) closeSoon();
     };
@@ -358,24 +380,12 @@ function CrumbGlyph({ thread }: { thread: Thread }) {
   );
 }
 
-/** A parent opens its thread. The card's own thread is already the one in question, so a click copies its ID. */
-function Crumb({ thread, lit, go }: { thread: Thread; lit: boolean; go: (id: string) => void }) {
+/** A title in the crumbs opens its thread, the card's own included. */
+function Crumb({ thread, lit, go, current }: { thread: Thread; lit: boolean; go: (id: string) => void; current?: boolean }) {
   return (
-    <button type="button" className="threaded-hover-crumb" data-lit={lit || undefined} title={thread.displayTitle} onClick={() => go(thread.id)}>
+    <button type="button" className="threaded-hover-crumb" data-current={current ? "" : undefined} data-lit={lit || undefined} title={`${thread.displayTitle}\nOpen thread`} onClick={() => go(thread.id)}>
       <CrumbGlyph thread={thread} />
       <span className="threaded-hover-crumb-title">{thread.displayTitle}</span>
-    </button>
-  );
-}
-
-function CurrentCrumb({ thread, lit, copied, copy }: { thread: Thread; lit: boolean; copied: boolean; copy: () => void }) {
-  return (
-    <button type="button" className="threaded-hover-crumb" data-current="" data-copied={copied || undefined} data-lit={lit || undefined} title={`${thread.displayTitle}\nCopy thread ID`} aria-label={`Copy thread ID of ${thread.displayTitle}`} onClick={copy}>
-      <CrumbGlyph thread={thread} />
-      <span className="threaded-hover-crumb-title">{thread.displayTitle}</span>
-      <span className="threaded-hover-crumb-copy">
-        <Icon name={copied ? "Check" : "Copy"} aria-hidden />
-      </span>
     </button>
   );
 }
@@ -452,14 +462,14 @@ function useWork(rpc: Rpc, thread: Thread, stamp: number, environmentIds: readon
 const messages = new Map<string, ThreadMessage[]>();
 
 /** The latest messages, on their own request so they do not wait for git. */
-function useMessages(rpc: Rpc, id: string, updatedAt: number, on: boolean) {
-  const key = `${id}:${updatedAt}`;
+function useMessages(rpc: Rpc, id: string, updatedAt: number, limit: number, on: boolean) {
+  const key = `${id}:${updatedAt}:${limit}`;
   const [, repaint] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     if (!on || messages.has(key)) return;
     let live = true;
     const timer = setTimeout(() => {
-      rpc.call("thread_messages", { id }).then(
+      rpc.call("thread_messages", { id, limit }).then(
         (result) => {
           if (messages.size >= MAX_KEPT) messages.delete(messages.keys().next().value as string);
           messages.set(key, result);
@@ -472,12 +482,13 @@ function useMessages(rpc: Rpc, id: string, updatedAt: number, on: boolean) {
       live = false;
       clearTimeout(timer);
     };
-  }, [rpc, id, key, on]);
+  }, [rpc, id, key, limit, on]);
   const exact = messages.get(key);
   if (exact) return exact;
   let previous: ThreadMessage[] | undefined;
   for (const [saved, value] of messages) if (saved.startsWith(`${id}:`)) previous = value;
-  return previous;
+  // Newest last, so a smaller count shows at once from a longer read.
+  return previous?.slice(-limit);
 }
 
 /** BB's own pull request badge, opening the rows under it the way a row's pill opens its children. */
@@ -534,10 +545,25 @@ function FamilyRow({ thread, now, go, apart }: { thread: Thread; now: number; go
   );
 }
 
-function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>; thread: Thread; projects: readonly PluginSidebarProject[]; spot: Open }) {
+let linkCount = 0;
+
+/** Moves to one message through BB's own link. A counter makes each click a new address, so the same message scrolls again. */
+function openMessage(href: string) {
+  linkCount += 1;
+  history.pushState(null, "", `${href}&go=${linkCount}`);
+  dispatchEvent(new PopStateEvent("popstate"));
+}
+
+function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thread>; thread: Thread; projects: readonly PluginSidebarProject[]; spot: Open; pin?: Pinned }) {
+  // A kept card stays through whatever it opens; only its close button or the thread's deletion ends it.
+  const dismiss = () => {
+    if (!pin) closeCard();
+  };
   useEffect(() => store.subscribeThread(opened.id, () => {
-    if (!store.getThread(opened.id)) closeCard();
-  }), [store, opened.id]);
+    if (store.getThread(opened.id)) return;
+    if (pin) removePin(pin.key);
+    else closeCard();
+  }), [store, opened.id, pin]);
   // The host only re-renders when the card opens or moves, so read the thread here to follow its changes.
   const thread = store.getThread(opened.id) ?? opened;
   const rpc = useRpc<typeof rpcContract>();
@@ -557,11 +583,11 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
   }, [copied]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !menuHeld) closeCard();
+      if (event.key === "Escape" && !menuHeld && !pin) closeCard();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [pin]);
 
   const now = Date.now();
   const saved = store.getSaved();
@@ -586,13 +612,20 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
   const info = useDetails(rpc, id, stamp);
   const share = info ? contextShare(info) : null;
   const wantsWork = readBoolean(values, "hoverChanges");
-  const latest = useMessages(rpc, id, stamp, readBoolean(values, "hoverReply"));
+  const latest = useMessages(rpc, id, stamp, readNumber(values, "hoverMessages"), readBoolean(values, "hoverReply"));
   const environmentIds = familyEnvironments(store.threads(), thread, MAX_WORK_ENVIRONMENTS);
   const work = useWork(rpc, thread, stamp, environmentIds, wantsWork);
   const showPrs = prsOpen === id && (work?.prs.length ?? 0) > 0 && readBoolean(values, "hoverChanges");
   const go = (target: string) => {
-    closeCard();
+    dismiss();
     navigate.toThread(target);
+  };
+  const goToMessage = (seq: number | null) => {
+    if (seq === null) return go(id);
+    // Selecting text in a message is not a click on it.
+    if (getSelection()?.toString()) return;
+    dismiss();
+    openMessage(messageHref(thread.projectId, id, seq, project?.isPersonal ?? false));
   };
   const copy = (name: string, text: string) => {
     void navigator.clipboard.writeText(text).then(() => setCopied(name), () => undefined);
@@ -602,10 +635,36 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
   // The sidebar's own row height, so the card's lines sit level with the rows beside it.
   const rowHeight = readNumber(values, "rowHeight") + (readChoice(values, "density") === "full" ? FULL_EXTRA : 0);
   const marks = [isSuper && "Super Pin", thread.isPinned && "Pinned", isSettled && "Settled", env?.isWorktree && "Worktree"].filter(Boolean).join(", ");
+  // In the composer's second line, or on its own line when the composer is off.
+  const agentDetails = show("hoverAgent") ? (
+    <>
+      <AgentChip thread={thread} info={info} />
+      <Chip icon="UserRound" title="Permission mode">{info?.mode ? words(info.mode) : null}</Chip>
+      {share !== null && info ? (
+        <span className="threaded-hover-chip threaded-hover-context" title={`Context ${contextLabel(info)}`} role="img" aria-label={`Context ${contextLabel(info)}`}>
+          <ContextRing share={share} />
+        </span>
+      ) : null}
+    </>
+  ) : null;
+  const nowWord = status.tone === "quiet" ? null : status.tone === "work" ? <span className="animate-shine">Working...</span> : status.word;
+  const messageBox = useRef<HTMLDivElement>(null);
+  // Follows the newest message unless the reader has scrolled up.
+  const followsEnd = useRef(true);
+  const followsFor = useRef(id);
+  if (followsFor.current !== id) {
+    followsFor.current = id;
+    followsEnd.current = true;
+  }
+  useLayoutEffect(() => {
+    const box = messageBox.current;
+    if (box && followsEnd.current) box.scrollTop = box.scrollHeight;
+  }, [id, latest]);
   const node = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const card = node.current;
     if (!card) return;
+    if (pin) return;
     placeCard(card, spot.rowTop);
     // The first place is not a move: the glide starts after it.
     if ("placed" in card.dataset) return;
@@ -620,10 +679,25 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
       className="threaded-hover"
       role="dialog"
       aria-label={thread.displayTitle}
-      style={{ left: cardLeft(spot.edge, width, innerWidth), width, "--threaded-hover-row": `${rowHeight}px`, "--threaded-hover-color": color ?? "var(--foreground)" } as CSSProperties}
-      onPointerEnter={enterCard}
-      onPointerLeave={leaveCard}
+      data-pinned={pin ? "" : undefined}
+      data-over-pins={!pin && readBoolean(values, "hoverAbovePins") ? "" : undefined}
+      style={{ ...(pin ? pinStyle(pin) : { left: cardLeft(spot.edge, width, innerWidth) }), width, "--threaded-hover-row": `${rowHeight}px`, "--threaded-hover-color": color ?? "var(--foreground)" } as CSSProperties}
+      onPointerEnter={pin ? undefined : enterCard}
+      onPointerLeave={pin ? undefined : leaveCard}
+      onPointerDownCapture={pin ? raisePin : undefined}
+      onFocusCapture={pin ? raisePin : undefined}
+      onBlurCapture={
+        pin
+          ? undefined
+          : () => {
+              // Left the composer with the pointer already elsewhere: the card goes now.
+              requestAnimationFrame(() => {
+                if (node.current && !node.current.matches(":hover")) leaveCard();
+              });
+            }
+      }
     >
+      {pin ? <PinBar pin={pin} title={thread.displayTitle} /> : <PinButton onPin={(card) => keepCard(id, card)} />}
       {show("hoverActions") ? (
         <div className="threaded-hover-actions">
           <Act icon="MoreHorizontal" title="All of bb's thread actions" disabled={!rowOf(id)} onClick={(event) => openFullMenu(id, event.clientX, event.clientY)} />
@@ -635,7 +709,7 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
             label="Split"
             title="Open in a split"
             onClick={() => {
-              closeCard();
+              dismiss();
               navigate.toThread(id, { split: true });
             }}
           />
@@ -659,7 +733,7 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
             <i data-lit={lit.has((parents[index + 1] ?? thread).id) || undefined} aria-label="contains">—</i>
           </span>
         ))}
-        <CurrentCrumb thread={thread} lit={lit.has(id)} copied={copied === "id"} copy={() => copy("id", id)} />
+        <Crumb thread={thread} lit={lit.has(id)} go={go} current />
       </div>
       {show("hoverTimes") ? (
         <div className="threaded-hover-chips">
@@ -670,19 +744,7 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
           <Chip icon="Zap" title={limit?.message ?? "Limit"}>{limit ? (limit.resetsAt ? `Resets ${clock(limit.resetsAt)}` : "Rate limited") : null}</Chip>
         </div>
       ) : null}
-      {show("hoverAgent") ? (
-        <div className="threaded-hover-chips">
-          <AgentChip thread={thread} info={info} />
-          <Chip icon="UserRound" title="Permission mode">{info?.mode ? words(info.mode) : null}</Chip>
-          {share !== null && info ? (
-            <span className="threaded-hover-chip" title={`Context ${contextLabel(info)}`}>
-              <ContextRing share={share} />
-              <span>{Math.round(share * 100)}%</span>
-            </span>
-          ) : null}
-          <Chip icon="ChartColumn" title="Tokens">{info ? (info.tokens !== null ? shortCount(info.tokens) : null) : LOADING}</Chip>
-        </div>
-      ) : null}
+      {agentDetails && !show("hoverComposer") ? <div className="threaded-hover-chips">{agentDetails}</div> : null}
       {show("hoverLocation") || show("hoverChanges") ? (
         <div className="threaded-hover-chips">
           {show("hoverLocation") ? (
@@ -717,11 +779,35 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
         </div>
       ) : null}
       {show("hoverReply") ? (
-        <div className="threaded-hover-messages">
+        <div
+          ref={messageBox}
+          className="threaded-hover-messages"
+          style={{ "--threaded-hover-messages": `${readNumber(values, "hoverMessagesHeight")}px`, "--threaded-message-lines": readNumber(values, "hoverMessageLines") } as CSSProperties}
+          onScroll={(event) => {
+            const box = event.currentTarget;
+            followsEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+          }}
+        >
           {latest === undefined ? <p className="threaded-hover-message" data-role="agent">{LOADING}</p> : null}
           {latest?.length === 0 ? <p className="threaded-hover-message" data-role="agent">No messages yet</p> : null}
           {latest?.map((message, index) => (
-            <p key={index} className="threaded-hover-message" data-role={message.role} title={message.text}>
+            <p
+              key={message.seq ?? index}
+              className="threaded-hover-message"
+              data-role={message.role}
+              data-link=""
+              role="link"
+              tabIndex={0}
+              title={show("hoverMessageTip") ? undefined : message.text}
+              data-message-seq={show("hoverMessageTip") && message.seq !== null ? message.seq : undefined}
+              data-message-thread={id}
+              onClick={() => goToMessage(message.seq)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                goToMessage(message.seq);
+              }}
+            >
               <span>{message.text}</span>
               {message.at === null ? null : (
                 <time className="threaded-hover-message-time" title={new Date(message.at).toLocaleString()}>
@@ -732,11 +818,24 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
           ))}
         </div>
       ) : null}
-      {status.tone === "quiet" ? null : (
-        <div className="threaded-hover-now threaded-status" data-tone={status.tone}>
-          {status.tone === "work" ? <span className="animate-shine">Working...</span> : status.word}
-        </div>
-      )}
+      {nowWord && !show("hoverComposer") ? <div className="threaded-hover-now threaded-status" data-tone={status.tone}>{nowWord}</div> : null}
+      {show("hoverComposer") ? (
+        <MiniComposer
+          key={id}
+          id={id}
+          title={thread.displayTitle}
+          details={
+            <>
+              {agentDetails}
+              <span className="threaded-mini-now threaded-status" data-tone={status.tone}>{nowWord ?? "Idle"}</span>
+            </>
+          }
+          working={isWorking(thread)}
+          onSent={() => {
+            followsEnd.current = true;
+          }}
+        />
+      ) : null}
       {show("hoverPorts") && ports.length > 0 ? (
         <section className="threaded-hover-section">
           <h4>Ports</h4>
@@ -768,14 +867,73 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
         </section>
       ) : null}
     </div>,
-    document.body,
+    pin ? pinLayer() : document.body,
   );
 }
+
+/** The hover card becomes a kept one where it stands. */
+function keepCard(key: string, card: HTMLElement) {
+  addPin(key, card);
+  closeCard();
+}
+
+const noPlace = () => {};
+const enterProjectCard = () => enterCard();
+const leaveProjectCard = () => leaveCard();
+const closeProjectCard = () => closeCard();
 
 export function HoverHost({ store, projects }: { store: Store<Thread>; projects: Context<readonly PluginSidebarProject[]> }) {
   const spot = useSyncExternalStore(subscribe, () => open);
   const list = useContext(projects);
+  const { values } = useSettings();
+  const pinned = useSyncExternalStore(subscribePins, getPins);
+  const rpc = useRpc<typeof rpcContract>();
+  const savedPins = useSyncExternalStore(store.subscribeSaved, () => store.getSaved().pins);
+  useEffect(() => syncPins(savedPins), [savedPins]);
+  useEffect(
+    () =>
+      setPinWriter((next) => {
+        store.apply({ kind: "pins", pins: next });
+        void rpc.call("pins", { value: next }).catch(() => undefined);
+      }),
+    [store, rpc],
+  );
+  // A thread deleted while the app was closed leaves no card behind.
+  useEffect(() => {
+    if (store.size === 0) return;
+    for (const pin of pinned) if (!pin.key.startsWith(PROJECT_KEY) && !store.getThread(pin.key)) removePin(pin.key);
+  }, [store, pinned]);
+  // Touch screens have no hover cards, and a card placed on a wide screen would cover a phone.
+  const canHover = matchMedia("(hover: hover)").matches;
+  useEffect(() => () => queueMicrotask(clearPinLayer), []);
+  // By key, so a change of front card does not reorder React's children; the order on screen is each card's z-index.
+  const keptCards = (canHover ? [...pinned].sort((a, b) => (a.key < b.key ? -1 : 1)) : []).map((pin) => {
+    if (pin.key.startsWith(PROJECT_KEY)) {
+      const project = list.find((item) => item.id === pin.key.slice(PROJECT_KEY.length));
+      return project ? <ProjectCard key={pin.key} project={project} left={0} rowTop={0} place={noPlace} onEnter={noPlace} onLeave={noPlace} close={noPlace} pin={pin} /> : null;
+    }
+    const held = store.getThread(pin.key);
+    return held ? <Card key={pin.key} store={store} thread={held} projects={list} spot={{ id: pin.key, edge: 0, rowTop: 0 }} pin={pin} /> : null;
+  });
+  const tipsOn = canHover && readBoolean(values, "hoverCard") && readBoolean(values, "hoverReply") && readBoolean(values, "hoverMessageTip") && (spot !== null || pinned.length > 0);
+  const kept = [<MessageTipHost key="message-tip" active={tipsOn} hold={enterProjectCard} release={leaveProjectCard} />, ...keptCards];
+  if (spot?.id.startsWith(PROJECT_KEY)) {
+    const projectId = spot.id.slice(PROJECT_KEY.length);
+    const project = list.find((item) => item.id === projectId);
+    if (!project) return kept;
+    return (
+      <>
+        {kept}
+        <ProjectCard key={project.id} project={project} left={cardLeft(spot.edge, readNumber(values, "hoverWidth"), innerWidth)} rowTop={spot.rowTop} place={placeCard} onEnter={enterProjectCard} onLeave={leaveProjectCard} close={closeProjectCard} onPin={(card) => keepCard(spot.id, card)} />
+      </>
+    );
+  }
   const thread = spot ? store.getThread(spot.id) : undefined;
-  if (!spot || !thread) return null;
-  return <Card store={store} thread={thread} projects={list} spot={spot} />;
+  if (!spot || !thread) return kept;
+  return (
+    <>
+      {kept}
+      <Card store={store} thread={thread} projects={list} spot={spot} />
+    </>
+  );
 }

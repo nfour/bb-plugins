@@ -123,3 +123,49 @@ export function readDetails(request: unknown, usage: unknown, context: unknown, 
     tokens: count(obj(obj(obj(usage).tokenUsage).total).totalTokens),
   };
 }
+
+/** A kept card's title bar. */
+export const PIN_BAR = 28;
+const PIN_MARGIN = 40;
+
+/** Keeps a kept card's title bar reachable: never above the screen, never fully off a side or the bottom. */
+export function clampPin(x: number, y: number, width: number, screenWidth: number, screenHeight: number) {
+  return {
+    x: Math.round(Math.max(PIN_MARGIN - width, Math.min(x, screenWidth - PIN_MARGIN))),
+    y: Math.round(Math.max(0, Math.min(y, screenHeight - PIN_BAR))),
+  };
+}
+
+/** The style of a kept card; the `min` holds it on screen when the window shrinks, with no listener. */
+export const pinPlace = (x: number, y: number) => ({
+  left: `min(${x}px, calc(100vw - ${PIN_MARGIN}px))`,
+  top: `min(${y}px, calc(100vh - ${PIN_BAR}px))`,
+});
+
+/** The address of one message in a thread, BB's own message link. */
+export function messageHref(projectId: string, threadId: string, seq: number, isPersonal: boolean) {
+  const thread = encodeURIComponent(threadId);
+  const path = isPersonal ? `/threads/${thread}` : `/projects/${encodeURIComponent(projectId)}/threads/${thread}`;
+  return `${path}#msg=${seq}`;
+}
+
+type Box = { left: number; right: number };
+const TIP_GAP = 4;
+const TIP_MARGIN = 8;
+const TIP_MIN = 240;
+
+/** Where the full message goes: the side of the card with room for it, else the roomier one, never off the window. */
+export function tipPlace(card: Box, anchorTop: number, wanted: number, height: number, screenWidth: number, screenHeight: number) {
+  const right = screenWidth - card.right - TIP_GAP - TIP_MARGIN;
+  const left = card.left - TIP_GAP - TIP_MARGIN;
+  const side: "right" | "left" = right >= wanted || right >= left ? "right" : "left";
+  const room = side === "right" ? right : left;
+  const width = Math.min(wanted, Math.max(TIP_MIN, room), screenWidth - TIP_MARGIN * 2);
+  const x = side === "right" ? card.right + TIP_GAP : card.left - TIP_GAP - width;
+  return {
+    side,
+    width,
+    left: Math.round(Math.max(TIP_MARGIN, Math.min(x, screenWidth - width - TIP_MARGIN))),
+    top: Math.round(Math.max(TIP_MARGIN, Math.min(anchorTop, screenHeight - height - TIP_MARGIN))),
+  };
+}

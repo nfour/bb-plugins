@@ -45,6 +45,16 @@ Threaded is the user's live list since 2026-11-22, so a reload shows on their sc
 
 `ThreadedList` (reads bb, feeds the store) > `Body` > `Interactions` (one menu, one split handle) > `Layout` (items) > `Windowed` (scroll range) > rows. Each boundary exists so a change stops there: a status change wakes one row, a thread switch two, a scroll only `Windowed` and the rows entering. The menu's trigger hands its handlers to its child, so that child must be a DOM element. React collects an event's handlers before dispatch, so a `disabled` set in a capture handler applies one click late.
 
+A thread switch renders no row: `attachActivePaint` (`src/List.tsx`) moves `data-active` and `aria-current`, and a row reads the open thread only when it renders. The first draw waits for the saved state and settings (at most 1.2 s), because drawing before them mounted every row again.
+
+Activity Fade (`src/fade.ts`): titles register with `fadePaint`, which writes `--threaded-age` only when a value changes, so a row never renders for it. A parent counts its children's activity and a project all of its threads'. Off, it runs nothing; on, one clock at a hundredth of the duration, stopped in a background tab.
+
+A project title has its own hover card (`src/ProjectCard.tsx`, pure counts in `src/projectStats.ts`) on the same hover logic, keyed `project:<id>`: actions, activity, its colour and its own sections. It holds while its colour picker is open.
+
+A hover card can be kept on screen (`src/PinnedCard.tsx`): an overlay with a title bar, one per thread or project, saved in kv key `pins` so a reload brings it back (not drawn on touch screens). Composer drafts stay in `sessionStorage`. Kept cards live in one `.threaded-pin-layer`; the saved order is back to front, and pressing, dragging or focusing a card raises it by z-index only (moving it in the page would reset its scroll). Dragging writes its style and renders nothing. Messages link through BB's `#msg=<seq>` address; the card's composer sends through `thread_send`.
+
+The card's timeline shows `hoverMessageLines` of each message. Resting on one opens `src/MessageTip.tsx` (one host for the page, listening only while a card is open): BB's `Markdown` with the whole message, read on demand through `thread_message`, on the side of the card with room (`tipPlace`).
+
 ## Guide lines
 
 `markGuides` (`src/layout.ts`) records per row which levels run past it; `derivePaint` (`src/guides.ts`) walks the list upward and marks the pieces on a working thread's path: the trunk runs to the lowest working child, a sibling it passes keeps a quiet elbow, a folded parent with work under it lights its own line. Both read the item list, so windowing cannot break a line. `GuideLines` subscribes to its own row key, so only rows whose paint string changed render. One background per row, no two pieces on one pixel. Live pieces read `--threaded-guide-live`, the place to animate them.

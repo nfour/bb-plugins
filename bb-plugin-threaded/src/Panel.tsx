@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, t
 import { experimental_useSidebarThreads, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import type { ImportPreview, rpcContract } from "../server";
 import { store } from "./List";
-import { ALL_PROJECTS, DEFAULT_SECTIONS, SECTIONS, SETTINGS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText, type TextKey, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey, type Section, type SectionConfig } from "./shared";
+import { FADE_STOPS, fadeStopIndex, fadeStopLabel, ALL_PROJECTS, DEFAULT_SECTIONS, SECTIONS, SETTINGS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText, type TextKey, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey, type Section, type SectionConfig } from "./shared";
 
 const TITLES: Record<Section, string> = { pinned: "Pinned", working: "Working", active: "Active", settled: "Settled" };
 const TABS = ["Look", "Text", "Hover Card", "Scrolling", "Sections", "Behaviour"] as const;
@@ -67,6 +67,8 @@ function HoverTab() {
     <>
       <Group title="Opening">
         <Toggle name="hoverCard" />
+        <Toggle name="hoverProjects" indent dim={off} />
+        <Toggle name="hoverAbovePins" indent dim={off} />
         <Slider name="hoverDelay" indent dim={off} />
         <Slider name="hoverWidth" indent dim={off} />
       </Group>
@@ -77,6 +79,11 @@ function HoverTab() {
         <Toggle name="hoverAgent" indent dim={off} />
         <Toggle name="hoverChanges" indent dim={off} />
         <Toggle name="hoverReply" indent dim={off} />
+        <Slider name="hoverMessages" indent dim={off || !readBoolean(values, "hoverReply")} />
+        <Slider name="hoverMessagesHeight" indent dim={off || !readBoolean(values, "hoverReply")} />
+        <Slider name="hoverMessageLines" indent dim={off || !readBoolean(values, "hoverReply")} />
+        <Toggle name="hoverMessageTip" indent dim={off || !readBoolean(values, "hoverReply")} />
+        <Toggle name="hoverComposer" indent dim={off} />
         <Toggle name="hoverFamily" indent dim={off} />
         <Toggle name="hoverPorts" indent dim={off} />
       </Group>
@@ -94,7 +101,7 @@ function Group({ title, closed, children }: { title: string; closed?: boolean; c
   );
 }
 
-function TextColor({ name, target }: { name: TextKey; target: TextTarget }) {
+function TextColor({ name, target, indent, dim }: { name: TextKey; target: TextTarget | "fade"; indent?: boolean; dim?: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const saved = readText(values, name);
@@ -116,7 +123,7 @@ function TextColor({ name, target }: { name: TextKey; target: TextTarget }) {
     return () => element?.removeEventListener("change", commit);
   }, []);
   return (
-    <div className="threaded-opt">
+    <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined}>
       <div className="threaded-opt-text">
         <b>{SETTINGS[name].short}</b>
         <span>{SETTINGS[name].hint}</span>
@@ -132,6 +139,19 @@ function TextColor({ name, target }: { name: TextKey; target: TextTarget }) {
         <input ref={input} type="color" aria-label={SETTINGS[name].label} key={saved || "theme"} defaultValue={saved || "#808080"} onInput={(event) => paint(event.currentTarget.value)} />
       </span>
     </div>
+  );
+}
+
+/** The fade's switch with its colour and duration nested under it. */
+function FadeControls() {
+  const { values } = useSettings();
+  const off = !readBoolean(values, "activityFade");
+  return (
+    <>
+      <Toggle name="activityFade" />
+      <TextColor name="fadeColor" target="fade" indent dim={off} />
+      <Slider name="fadeHours" stops={FADE_STOPS} label={fadeStopLabel} indent dim={off} />
+    </>
   );
 }
 
@@ -208,7 +228,7 @@ function PhaseToggle() {
   return <Toggle name="phaseLines" indent dim={!readBoolean(values, "guideLines")} />;
 }
 
-function Slider({ name, indent, dim }: { name: NumberKey; indent?: boolean; dim?: boolean }) {
+function Slider({ name, indent, dim, stops, label }: { name: NumberKey; indent?: boolean; dim?: boolean; stops?: readonly number[]; label?: (value: number) => string }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const saved = readNumber(values, name);
@@ -248,18 +268,19 @@ function Slider({ name, indent, dim }: { name: NumberKey; indent?: boolean; dim?
           type="range"
           aria-label={short}
           disabled={dim}
-          min={min}
-          max={max}
-          value={shown}
+          min={stops ? 0 : min}
+          max={stops ? stops.length - 1 : max}
+          value={stops ? fadeStopIndex(shown) : shown}
           onChange={(event) => {
-            const value = Number(event.target.value);
+            const position = Number(event.target.value);
+            const value = stops ? stops[position]! : position;
             setDraft(value);
             previewVar(name, value);
           }}
         />
         <output>
-          {shown}
-          {unit}
+          {label ? label(shown) : shown}
+          {label ? null : unit}
         </output>
       </div>
     </div>
@@ -361,7 +382,7 @@ function SectionsTab() {
 }
 
 /** A project's colour: the native picker, saved when it closes, with a clear button once one is set. */
-function ColorPick({ projectId, name, color, seeded }: { projectId: string; name: string; color: string | undefined; seeded: string | undefined }) {
+export function ColorPick({ projectId, name, color, seeded }: { projectId: string; name: string; color: string | undefined; seeded: string | undefined }) {
   const rpc = useRpc<typeof rpcContract>();
   const input = useRef<HTMLInputElement>(null);
   const save = (next: string | null) => {
@@ -502,6 +523,7 @@ function Content() {
               <Toggle name="projectIcons" />
               <Toggle name="sectionNames" />
               <Toggle name="showCounts" />
+              <Toggle name="rowButtons" />
               <Toggle name="showPorts" />
             </Group>
             <Group title="Projects">
@@ -511,6 +533,9 @@ function Content() {
         )}
         {tab === "Text" && (
           <>
+            <Group title="Activity Fade">
+              <FadeControls />
+            </Group>
             <Group title="Project Titles">
               <TextControls target="project" />
             </Group>

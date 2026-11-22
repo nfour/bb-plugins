@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeFold, readFolds, readProjects, readSettled, applyChange, mergeSettled, readSectionConfig } from "./saved.ts";
+import { mergeFold, readFolds, readProjects, readSettled, applyChange, mergeSettled, readSectionConfig, readPins } from "./saved.ts";
 import { EMPTY_STATE, MAX_FOLDS, MAX_SETTLED, NUMBER_KEYS, SETTINGS, isFoldKey, readNumber } from "./shared.ts";
 
 test("fold keys", () => {
@@ -72,4 +72,20 @@ test("the settled map keeps the newest past its limit", () => {
 test("project colours are read defensively", () => {
   const colors = { a: "#e0559a", b: "red", "": "#000000", c: 4 };
   assert.deepEqual(readProjects({ colors }).colors, { a: "#e0559a" });
+});
+
+test("saved kept cards are valid, one per key and bounded", () => {
+  assert.deepEqual(readPins("nope"), []);
+  assert.deepEqual(
+    readPins([{ key: "thr_a", x: 10, y: 20 }, { key: "thr_a", x: 1, y: 1 }, { key: "project:p_b", x: -5, y: 0 }, { key: "bad key", x: 1, y: 1 }, { key: "thr_c", x: 1.5, y: 1 }]),
+    [{ key: "thr_a", x: 10, y: 20 }, { key: "project:p_b", x: -5, y: 0 }],
+  );
+  assert.equal(readPins(Array.from({ length: 40 }, (_, index) => ({ key: `t${index}`, x: 0, y: 0 }))).length, 12);
+});
+
+test("kept cards change only when they differ", () => {
+  const pins = [{ key: "a", x: 1, y: 2 }];
+  const state = { ...EMPTY_STATE, pins };
+  assert.equal(applyChange(state, { kind: "pins", pins: [{ key: "a", x: 1, y: 2 }] }), state);
+  assert.deepEqual(applyChange(state, { kind: "pins", pins: [{ key: "a", x: 3, y: 2 }] }).pins, [{ key: "a", x: 3, y: 2 }]);
 });

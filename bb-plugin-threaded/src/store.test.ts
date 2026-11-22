@@ -73,14 +73,14 @@ test("a swap of one thread for another of the same count is seen", () => {
   assert.equal(store.size, 2);
 });
 
-test("the active row change wakes the old and the new row only", () => {
+test("a thread switch wakes no row: the painter moves the highlight", () => {
   const store = createStore();
   store.ingest([thread("a"), thread("b"), thread("c")]);
   const wakes = counted(store, ["a", "b", "c"]);
   store.setActive("a");
   store.setActive("b");
   store.setActive("b");
-  assert.deepEqual(wakes, { a: 2, b: 1, c: 0 });
+  assert.deepEqual(wakes, { a: 0, b: 0, c: 0 });
   assert.equal(store.isActive("b"), true);
 });
 
@@ -152,4 +152,15 @@ test("a woken settled thread no longer rests", () => {
   assert.equal(restsSettled(thread("a", { hasPendingInteraction: true }), settled), false);
   assert.equal(restsSettled(thread("a", { queuedWork: "queued" }), settled), false);
   assert.equal(restsSettled(thread("b"), settled), false);
+});
+
+test("the list is told once when the saved state will not arrive", () => {
+  const store = createStore();
+  let heard = 0;
+  store.subscribeSaved(() => (heard += 1));
+  assert.equal(store.isLoaded(), false);
+  store.markLoaded();
+  store.markLoaded();
+  assert.equal(store.isLoaded(), true);
+  assert.equal(heard, 1);
 });

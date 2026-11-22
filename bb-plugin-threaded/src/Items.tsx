@@ -10,9 +10,10 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { monogram } from "./icons";
 import type { ThreadLimit } from "./shared";
+import { fadePaint, projectFadeKey, threadFadeKey } from "./fade";
 import { guideBackground, guidePaint, onPath, QUIET } from "./guides";
 import { syncPhase } from "./phase";
-import { SECTION_TITLES, ageLabel, autoColor, statusWord, type Section, type Urgency } from "./layout";
+import { SECTION_TITLES, ageLabel, statusWord, type Section, type Urgency } from "./layout";
 import type { Store } from "./store";
 
 type ListStore = Store<PluginSidebarThread>;
@@ -21,13 +22,13 @@ export type Toggle = (key: string, foldedByDefault: boolean, folded: boolean) =>
 // Written in two parts: the build reads the bare word as a utility class and makes it a page-wide rule.
 export const UNSEEN = { ["aria-" + "hid" + "den"]: "true" };
 
-function Chevron({ folded }: { folded: boolean }) {
+const Chevron = memo(function Chevron({ folded }: { folded: boolean }) {
   return (
     <svg className="threaded-chevron" data-folded={folded || undefined} viewBox="0 0 16 16" {...UNSEEN}>
       <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
-}
+});
 
 const SECTION_PATHS: Record<Section, string> = {
   pinned: "M9.5 2.5l4 4-2.5 1-2 3-1 1-5-5 1-1 3-2zM5.5 10.5L2.5 13.5",
@@ -72,21 +73,27 @@ export const Header = memo(function Header(props: {
   const counts = useContext(CountsOn);
   const names = useContext(NamesOn);
   const iconOnly = Boolean(section) && !names;
+  const element = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => (projectId && level === "top" && element.current ? fadePaint.register(projectFadeKey(projectId), element.current) : undefined), [projectId, level]);
   return (
-    <button type="button" className="threaded-header" data-level={level} data-threaded-project={projectId} aria-label={iconOnly ? title : undefined} aria-expanded={!folded} onClick={() => toggle(foldKey, foldedByDefault, folded)}>
+    <button ref={element} type="button" className="threaded-header" data-level={level} data-threaded-project={projectId} aria-label={iconOnly ? title : undefined} aria-expanded={!folded} onClick={() => toggle(foldKey, foldedByDefault, folded)}>
       {projectId ? <ProjectIcon projectId={projectId} title={title} /> : null}
       {section ? <span className="threaded-section-mark" data-name={iconOnly ? title : undefined}><SectionIcon section={section} /></span> : null}
       {iconOnly ? null : <span className="threaded-label">{title}</span>}
       {section ? (
         <>
-          <span className="threaded-section-sep" />
-          <span className="threaded-section-count">{count}</span>
           <span className="threaded-rule" />
+          <span className="threaded-pill">
+            <span className="threaded-pill-count">{count}</span>
+            <Chevron folded={folded} />
+          </span>
         </>
-      ) : counts ? (
-        <span className="threaded-count">{count}</span>
-      ) : null}
-      <span className="threaded-header-fold"><Chevron folded={folded} /></span>
+      ) : (
+        <>
+          {counts ? <span className="threaded-count">{count}</span> : null}
+          <span className="threaded-header-fold"><Chevron folded={folded} /></span>
+        </>
+      )}
     </button>
   );
 });
@@ -143,14 +150,18 @@ export const Row = memo(function Row(props: {
   const { store, id, depth, foldKey, folded, urgent, settled, kids, kidProviders, jump, full, toggle, onNavigate } = props;
   const subscribe = useCallback((listener: () => void) => store.subscribeThread(id, listener), [store, id]);
   const thread = useSyncExternalStore(subscribe, () => store.getThread(id));
-  const active = useSyncExternalStore(subscribe, () => store.isActive(id));
+  // Read, not subscribed: `attachActivePaint` moves the highlight on a switch without rendering a row.
+  const active = store.isActive(id);
   const limit = useSyncExternalStore(subscribe, () => store.getLimit(id));
   const ports = useSyncExternalStore(subscribe, () => store.getPorts(id));
   const rowStatus = useSidebarThreadRowStatus(id);
+  const element = useRef<HTMLDivElement>(null);
+  const shown = thread !== undefined;
+  useLayoutEffect(() => (shown && element.current ? fadePaint.register(threadFadeKey(id), element.current) : undefined), [id, shown]);
   if (!thread) return null;
   const status = statusWord(thread, Date.now());
   return (
-      <div className="threaded-row" data-threaded-id={id} data-active={active || undefined} data-unread={thread.isUnread || undefined} data-working={status.tone === "work" || undefined} style={{ "--threaded-depth": depth } as CSSProperties}>
+      <div ref={element} className="threaded-row" data-threaded-id={id} data-active={active || undefined} data-unread={thread.isUnread || undefined} data-working={status.tone === "work" || undefined} style={{ "--threaded-depth": depth } as CSSProperties}>
         <a
           className="threaded-link"
           href={thread.href}
@@ -195,13 +206,7 @@ export const Row = memo(function Row(props: {
             aria-label={`${folded ? "Show" : "Fold"} ${kids} child threads${urgent === "pending" ? ", one needs you" : urgent === "working" ? ", some working" : ""}`}
             onClick={() => toggle(foldKey, true, folded)}
           >
-            {kidProviders ? (
-              <span className="threaded-pill-dots">
-                {kidProviders.split(",").map((provider) => (
-                  <span key={provider} style={{ background: autoColor(provider) }} />
-                ))}
-              </span>
-            ) : null}
+            {kidProviders ? <span className="threaded-pill-ring" /> : null}
             <span className="threaded-pill-count">{kids}</span>
             <Chevron folded={folded} />
           </button>

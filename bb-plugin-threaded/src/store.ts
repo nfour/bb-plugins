@@ -63,10 +63,12 @@ export function createStore<T extends StoreThread>() {
   const threads = new Map<string, T>();
   const threadListeners = new Map<string, Set<Listener>>();
   const layoutListeners = new Set<Listener>();
+  const changeListeners = new Set<(ids: readonly string[]) => void>();
   const savedListeners = new Set<Listener>();
   let layoutVersion = 0;
   let activeId: string | null = null;
   let mountedLists = 0;
+  let hasLoaded = false;
   /** Set while the Active sort reads attention times. */
   let attentionSort = false;
   const activeListeners = new Set<Listener>();
@@ -110,6 +112,7 @@ export function createStore<T extends StoreThread>() {
         }
       }
       changed.forEach(wake);
+      if (changed.length > 0) changeListeners.forEach((listener) => listener(changed));
       if (layout) bumpLayout();
       return { changed, layout };
     },
@@ -130,6 +133,11 @@ export function createStore<T extends StoreThread>() {
         if (set.size === 0 && threadListeners.get(id) === set) threadListeners.delete(id);
       };
     },
+    /** Every ingest that changed a thread, with their ids. */
+    subscribeChanges(listener: (ids: readonly string[]) => void) {
+      changeListeners.add(listener);
+      return () => void changeListeners.delete(listener);
+    },
     subscribeLayout(listener: Listener) {
       layoutListeners.add(listener);
       return () => void layoutListeners.delete(listener);
@@ -139,15 +147,12 @@ export function createStore<T extends StoreThread>() {
     /** The open thread: wakes the row it left and the row it reached, no others. */
     setActive(id: string | null) {
       if (id === activeId) return;
-      const previous = activeId;
       activeId = id;
-      if (previous) wake(previous);
-      if (id) wake(id);
       activeListeners.forEach((listener) => listener());
     },
     isActive: (id: string) => activeId === id,
     getActive: () => activeId,
-    /** For the window, whose snapshot changes only when the open thread leaves or enters the mounted range. */
+    /** For the row painter, and the window, whose snapshot changes only when the open thread leaves or enters the mounted range. */
     subscribeActive(listener: Listener) {
       activeListeners.add(listener);
       return () => void activeListeners.delete(listener);
@@ -173,8 +178,16 @@ export function createStore<T extends StoreThread>() {
       let folds: readonly string[] = state.folds;
       for (const key of pendingFolds.keys()) folds = mergeFold(folds, key, saved.folds.includes(key));
       saved = { ...state, folds: folds as string[] };
+      hasLoaded = true;
       savedListeners.forEach((listener) => listener());
       bumpLayout();
+    },
+    /** The saved state has arrived, or will not: the list can draw once instead of redrawing when it lands. */
+    isLoaded: () => hasLoaded,
+    markLoaded() {
+      if (hasLoaded) return;
+      hasLoaded = true;
+      savedListeners.forEach((listener) => listener());
     },
     /** A fold from this window: shown now, then `write` saves it. A failed write puts it back. */
     async fold(key: string, on: boolean, write: (key: string, on: boolean) => Promise<unknown>) {

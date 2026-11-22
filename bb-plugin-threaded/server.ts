@@ -11,13 +11,13 @@ import { createClean } from "./src/cleanServer";
 import { createLimits } from "./src/limitsServer";
 import { createPorts } from "./src/portsServer";
 import { planImport, type ImportPlan, type SidebarRow } from "./src/importer";
-import { collectMessages, readWork } from "./src/hoverWork";
+import { collectMessages, fullTextOf, readWork } from "./src/hoverWork";
 import { decidePolicy, readPullRequest, type PolicyPullRequest, type PolicyRules, type PolicyThread } from "./src/policy";
-import { mergeFold, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
+import { readPins, mergeFold, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
 import { empty, nothing, record, schema, trusted } from "./src/schema";
-import { BUSY_STATUSES, MAX_CARD_MESSAGES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
+import { BUSY_STATUSES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
 import { readDetails } from "./src/hoverInfo";
-import { BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_SUPER_PINS, isColor, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
+import { BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_PINS, MAX_SEND_LENGTH, MAX_SUPER_PINS, isColor, isPinnedSpot, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
 
 const foldInput = schema((value) => {
   const { key, on } = record(value);
@@ -66,10 +66,44 @@ const textInput = schema((value) => {
 
 const MAX_TURNS_COUNTED = 500;
 const TURNS_PAGE = 100;
-/** A long tool run can hide the last messages; a few pages back is far enough for a preview. */
+/** A long tool run can hide the last messages; a few pages per message asked for is far enough for a preview. */
 const REPLY_PAGES = 3;
+const MAX_REPLY_PAGES = 8;
 const WORK_TIMEOUT = 8000;
 
+const stopInput = schema((value) => {
+  const { id } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  return { id };
+});
+
+const sendInput = schema((value) => {
+  const { id, text } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  if (typeof text !== "string" || !text.trim() || text.length > MAX_SEND_LENGTH) throw new Error("Expected a message");
+  return { id, text: text.trim() };
+});
+
+const pinsInput = schema((value) => {
+  const { value: pins } = record(value);
+  if (!Array.isArray(pins) || pins.length > MAX_PINS || !pins.every(isPinnedSpot)) throw new Error("Expected kept cards");
+  return { value: readPins(pins) };
+});
+
+const messageInput = schema((value) => {
+  const { id, seq } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) throw new Error("Expected a message");
+  return { id, seq };
+});
+
+const messagesInput = schema((value) => {
+  const { id, limit } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  const { min, max } = SETTINGS.hoverMessages;
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < min || limit > max) throw new Error("Expected a message count");
+  return { id, limit };
+});
 const detailsInput = schema((value) => {
   const { id } = record(value);
   if (!isId(id)) throw new Error("Expected a thread id");
@@ -146,7 +180,11 @@ export const rpcContract = defineRpcContract({
   set_text: { input: textInput, output: nothing },
   thread_details: { input: detailsInput, output: trusted<ThreadDetails>() },
   thread_work: { input: workInput, output: trusted<ThreadWork>() },
-  thread_messages: { input: detailsInput, output: trusted<ThreadMessage[]>() },
+  thread_messages: { input: messagesInput, output: trusted<ThreadMessage[]>() },
+  thread_message: { input: messageInput, output: trusted<string | null>() },
+  thread_send: { input: sendInput, output: nothing },
+  thread_stop: { input: stopInput, output: nothing },
+  pins: { input: pinsInput, output: nothing },
   move: { input: moveInput, output: nothing },
   omit: { input: omitInput, output: nothing },
   project_color: { input: colorInput, output: nothing },
@@ -429,7 +467,8 @@ export default async function plugin(bb: BbPluginApi) {
   bb.rpc.register(rpcContract, {
     state: async () => {
       ports.request();
-      const [folds, superPins, settled, auto, projects, orderKeys] = await Promise.all([
+      const [pins, folds, superPins, settled, auto, projects, orderKeys] = await Promise.all([
+        kv.get("pins"),
         kv.get("folds"),
         kv.get("super"),
         kv.get("settled"),
@@ -439,6 +478,7 @@ export default async function plugin(bb: BbPluginApi) {
       ]);
       const orders = await Promise.all(orderKeys.map(async (key) => [key.slice(ORDER_PREFIX.length), readOrder(await kv.get(key))] as const));
       return {
+        pins: readPins(pins),
         folds: readFolds(folds),
         superPins: readOrder(superPins),
         settled: readSettled(settled),
@@ -615,16 +655,36 @@ export default async function plugin(bb: BbPluginApi) {
       return readDetails(request, usage, context, turns.counted, turns.more);
     },
     // Apart from the git and pull request read, which can take seconds, so the messages never wait on it.
-    thread_messages: async ({ id }) => {
+    thread_messages: async ({ id, limit }) => {
       const found: ThreadMessage[] = [];
       let before: string | undefined;
-      for (let page = 0; page < REPLY_PAGES && found.length < MAX_CARD_MESSAGES; page += 1) {
+      const pages = Math.min(MAX_REPLY_PAGES, Math.max(REPLY_PAGES, limit));
+      for (let page = 0; page < pages && found.length < limit; page += 1) {
         const events = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: String(TURNS_PAGE), types: ["item/completed", "client/turn/requested"], ...(before ? { beforeSeq: before } : {}) } as never)) as unknown as { seq: number; type: string; createdAt?: number; data?: unknown }[];
-        collectMessages(found, events, MAX_CARD_MESSAGES);
+        collectMessages(found, events, limit);
         if (events.length < TURNS_PAGE) break;
         before = String(events[events.length - 1]!.seq);
       }
       return found.reverse();
+    },
+    thread_message: async ({ id, seq }) => {
+      const events = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: "1", types: ["item/completed", "client/turn/requested"], beforeSeq: String(seq + 1) } as never)) as unknown as { seq?: unknown; type?: unknown; data?: unknown }[];
+      const event = events[0];
+      return event?.seq === seq ? fullTextOf(event) : null;
+    },
+    thread_stop: async ({ id }) => {
+      await bb.sdk.threads.stop({ threadId: id });
+      return null;
+    },
+    pins: ({ value }) =>
+      serial(async () => {
+        await kv.set("pins", value);
+        publish({ kind: "pins", pins: value });
+        return null;
+      }),
+    thread_send: async ({ id, text }) => {
+      await bb.sdk.threads.send({ threadId: id, input: [{ type: "text", text, mentions: [] }], mode: "queue-if-active", originPluginId: bb.pluginId });
+      return null;
     },
     thread_work: async ({ environmentId, environmentIds }) => {
       const rows = (pluginId: string, method: string) =>

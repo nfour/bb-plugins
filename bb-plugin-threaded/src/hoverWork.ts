@@ -1,7 +1,9 @@
 // What the hover card says about a thread's work: its last reply, changes and pull requests. Pure.
 import type { ThreadMessage, ThreadWork, WorkPullRequest } from "./shared";
 
-const REPLY_LENGTH = 420;
+// Enough for the most lines a message can show.
+const REPLY_LENGTH = 1200;
+const FULL_LENGTH = 100_000;
 
 const obj = (value: unknown) => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
@@ -22,23 +24,35 @@ export function replyPreview(reply: string) {
   return plain.length <= REPLY_LENGTH ? plain : `${plain.slice(0, REPLY_LENGTH).trimEnd()}…`;
 }
 
-type MessageEvent = { type?: unknown; data?: unknown; createdAt?: unknown };
+type MessageEvent = { type?: unknown; data?: unknown; createdAt?: unknown; seq?: unknown };
 
 /** The message an event carries, if any: what a person sent, or what the agent said. */
 export function messageOf(event: MessageEvent): ThreadMessage | null {
   const data = obj(event.data);
   const at = typeof event.createdAt === "number" ? event.createdAt : null;
+  const seq = typeof event.seq === "number" ? event.seq : null;
   if (event.type === "client/turn/requested") {
-    if (data.initiator !== "user" || !Array.isArray(data.input)) return null;
+    // What the card's own composer sent is the person's message too, however bb labels a plugin's send.
+    if ((data.initiator !== "user" && data.originPluginId !== "threaded") || !Array.isArray(data.input)) return null;
     const said = data.input.map((part) => (obj(part).type === "text" ? text(obj(part).text) : "")).join(" ");
     const preview = replyPreview(said);
-    return preview ? { role: "user", text: preview, at } : null;
+    return preview ? { role: "user", text: preview, at, seq } : null;
   }
   if (event.type !== "item/completed") return null;
   const item = obj(data.item);
   if (item.type !== "agentMessage") return null;
   const preview = replyPreview(text(item.text));
-  return preview ? { role: "agent", text: preview, at } : null;
+  return preview ? { role: "agent", text: preview, at, seq } : null;
+}
+
+/** The whole message an event carries, as written, for the full view. */
+export function fullTextOf(event: MessageEvent): string | null {
+  const data = obj(event.data);
+  let said = "";
+  if (event.type === "client/turn/requested" && Array.isArray(data.input)) said = data.input.map((part) => (obj(part).type === "text" ? text(obj(part).text) : "")).filter(Boolean).join("\n\n");
+  else if (event.type === "item/completed" && obj(data.item).type === "agentMessage") said = text(obj(data.item).text);
+  if (!said.trim()) return null;
+  return said.length <= FULL_LENGTH ? said : `${said.slice(0, FULL_LENGTH)}…`;
 }
 
 /** Adds a page of events, read newest first, to `found` until it holds `limit` messages. */

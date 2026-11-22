@@ -1,5 +1,5 @@
 // Reading saved values, which are untrusted, and the one merge the backend does. Pure.
-import { MAX_FOLDS, MAX_SETTLED, MAX_SUPER_PINS, SECTIONS, isColor, isFoldKey, isId, type Change, type SavedState, type Section, type SectionConfig } from "./shared.ts";
+import { MAX_FOLDS, MAX_PINS, MAX_SETTLED, MAX_SUPER_PINS, SECTIONS, isColor, isFoldKey, isId, isPinnedSpot, type Change, type PinnedSpot, type SavedState, type Section, type SectionConfig } from "./shared.ts";
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string"))] : []);
 
@@ -67,8 +67,27 @@ export function mergeSettled(settled: Readonly<Record<string, number>>, id: stri
 }
 
 /** One change applied to the saved state; the same object when it changes nothing. */
+/** Saved kept cards: valid ones, one per key, at most `MAX_PINS`. */
+export function readPins(value: unknown): PinnedSpot[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const pins: PinnedSpot[] = [];
+  for (const item of value) {
+    if (!isPinnedSpot(item) || seen.has(item.key)) continue;
+    seen.add(item.key);
+    pins.push({ key: item.key, x: item.x, y: item.y });
+    if (pins.length === MAX_PINS) break;
+  }
+  return pins;
+}
+
+export const samePins = (a: readonly PinnedSpot[], b: readonly PinnedSpot[]) =>
+  a.length === b.length && a.every((pin, index) => pin.key === b[index]!.key && pin.x === b[index]!.x && pin.y === b[index]!.y);
+
 export function applyChange(state: SavedState, change: Change): SavedState {
   switch (change.kind) {
+    case "pins":
+      return samePins(state.pins, change.pins) ? state : { ...state, pins: change.pins };
     case "fold": {
       const folds = mergeFold(state.folds, change.key, change.on);
       return folds === state.folds ? state : { ...state, folds: folds as string[] };
