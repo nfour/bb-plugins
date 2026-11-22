@@ -9,9 +9,31 @@ const asking = (id: string, status: string, seq: number) => ({
   data: { interaction: { id, status, payload: { kind: "user_question", questions: [{ prompt: "1. Which way?" }, { prompt: "2. And then?" }] } } },
 });
 
-test("a waiting question is a short message, and an answered one is not", () => {
+const answered = (seq: number, given: unknown) => ({
+  type: "system/interaction/lifecycle",
+  seq,
+  createdAt: seq,
+  data: {
+    interaction: {
+      id: "a",
+      status: "resolved",
+      payload: { kind: "user_question", questions: [{ id: "q", prompt: "1. Which way?", options: [{ value: "o1", label: "1.1 Left (Recommended)" }, { value: "o2", label: "1.2 Right" }] }] },
+      resolution: { kind: "user_answer", answers: { q: given } },
+    },
+  },
+});
+
+test("an answered question stays, with what was picked or typed", () => {
+  const picked = collectMessages([], [answered(6, { selected: ["o1"] }), asking("a", "resolving", 5), asking("a", "pending", 4)], 3);
+  assert.deepEqual(picked, [{ role: "answered", text: "Which way?", answer: "1.1 Left", at: 6, seq: 6 }]);
+  assert.equal(messageOf(answered(6, { selected: [], freeText: " my own " }))?.answer, "my own");
+  assert.equal(messageOf(answered(6, {}))?.answer, "Answered");
+  assert.equal(fullTextOf(answered(6, { selected: ["o2"] })), "**1. Which way?**\n\n1.2 Right");
+});
+
+test("a waiting question is a short message", () => {
   assert.deepEqual(collectMessages([], [asking("a", "pending", 5)], 3), [{ role: "question", text: "Which way? (+1 more)", at: 5, seq: 5 }]);
-  assert.deepEqual(collectMessages([], [asking("a", "resolved", 6), asking("a", "resolving", 5), asking("a", "pending", 4)], 3), []);
+  assert.deepEqual(collectMessages([], [asking("a", "resolving", 5), asking("a", "pending", 4)], 3), []);
   const asked = new Set<string>();
   collectMessages([], [asking("a", "resolved", 6)], 3, asked);
   assert.deepEqual(collectMessages([], [asking("a", "pending", 4)], 3, asked), []);

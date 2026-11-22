@@ -558,14 +558,17 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
               title={show("hoverMessageTip") ? undefined : message.text}
               data-message-seq={show("hoverMessageTip") && message.seq !== null ? message.seq : undefined}
               data-message-thread={id}
-              onClick={() => goToMessage(message.role === "question" ? null : message.seq)}
+              onClick={() => goToMessage(message.role === "question" || message.role === "answered" ? null : message.seq)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
                 event.preventDefault();
-                goToMessage(message.role === "question" ? null : message.seq);
+                goToMessage(message.role === "question" || message.role === "answered" ? null : message.seq);
               }}
             >
-              <span>{message.text}</span>
+              <span>
+                {message.text}
+                {message.answer ? <b className="threaded-hover-answered"> → {message.answer}</b> : null}
+              </span>
               {message.role === "question" ? <b className="threaded-hover-answer">Answer</b> : message.at === null ? null : (
                 <time className="threaded-hover-message-time" title={new Date(message.at).toLocaleString()}>
                   {ageLabel(message.at, Date.now())}

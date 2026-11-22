@@ -2605,3 +2605,19 @@ button.threaded-fold {
   flex: none;
   gap: 4px;
 }
+
+/* A question already answered: kept in the list so the conversation still reads, quieter than one that is waiting. */
+.threaded-hover-message[data-role="answered"] {
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid color-mix(in oklab, var(--foreground) 22%, transparent);
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-hover-message[data-role="answered"] > span {
+  flex: 1 1 0;
+}
+
+.threaded-hover-answered {
+  font-weight: 500;
+  color: var(--foreground);
+}

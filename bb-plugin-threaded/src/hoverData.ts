@@ -79,7 +79,7 @@ const feeds = new Map<string, Feed<ThreadMessage[]>>();
 /** The latest messages, on their own request so they do not wait for git. */
 const FEED_TIMES = { first: DETAILS_WAIT, wait: 700, most: 3000, settle: 2000 };
 const sameMessages = (a: readonly ThreadMessage[], b: readonly ThreadMessage[]) =>
-  a.length === b.length && a.every((message, index) => message.seq === b[index]!.seq && message.text === b[index]!.text && message.role === b[index]!.role);
+  a.length === b.length && a.every((message, index) => message.seq === b[index]!.seq && message.text === b[index]!.text && message.role === b[index]!.role && message.answer === b[index]!.answer);
 
 function feedFor(rpc: Rpc, id: string, limit: number) {
   const key = `${id}:${limit}`;

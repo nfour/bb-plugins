@@ -200,7 +200,8 @@ export type ThreadDetails = {
   tokens: number | null;
 };
 
-export type ThreadMessage = { role: "user" | "agent" | "question"; text: string; at: number | null; seq: number | null };
+/** `answer` is what the reader picked, on a question that has been answered. */
+export type ThreadMessage = { role: "user" | "agent" | "question" | "answered"; text: string; answer?: string; at: number | null; seq: number | null };
 
 /** The longest message the card's composer sends. */
 export const MAX_SEND_LENGTH = 20_000;

@@ -42,6 +42,35 @@ function askedShort(payload: Record<string, unknown>) {
   return questions.length > 1 ? `${first} (+${questions.length - 1} more)` : first;
 }
 
+/** What the reader gave for one question: the labels picked, and anything typed. */
+function answerTo(question: Record<string, unknown>, answers: Record<string, unknown>) {
+  const given = obj(answers[text(question.id)]);
+  const options = Array.isArray(question.options) ? question.options.map(obj) : [];
+  const picked = (Array.isArray(given.selected) ? given.selected : []).map((value) => {
+    const label = text(options.find((option) => option.value === value)?.label);
+    return label.replace(/\s*\(Recommended\)\s*$/, "");
+  });
+  return [...picked, text(given.freeText).trim()].filter(Boolean).join(", ");
+}
+
+const questionsOf = (payload: Record<string, unknown>) =>
+  payload.kind === "user_question" && Array.isArray(payload.questions) ? payload.questions.map(obj) : [];
+
+/** The answers in one line, one per question. */
+function answeredShort(interaction: Record<string, unknown>) {
+  const answers = obj(obj(interaction.resolution).answers);
+  const given = questionsOf(obj(interaction.payload)).map((question) => answerTo(question, answers)).filter(Boolean);
+  return replyPreview(given.join(" · ")) || "Answered";
+}
+
+/** Each question with its answer, for the full view. */
+function answeredFull(interaction: Record<string, unknown>) {
+  const answers = obj(obj(interaction.resolution).answers);
+  const questions = questionsOf(obj(interaction.payload));
+  if (questions.length === 0) return "Answered";
+  return questions.map((question) => `**${text(question.prompt)}**\n\n${answerTo(question, answers) || "No answer"}`).join("\n\n");
+}
+
 /** The message an event carries, if any: what a person sent, or what the agent said. */
 export function messageOf(event: MessageEvent): ThreadMessage | null {
   const data = obj(event.data);
@@ -56,7 +85,9 @@ export function messageOf(event: MessageEvent): ThreadMessage | null {
   }
   if (event.type === INTERACTION) {
     const interaction = obj(data.interaction);
-    return interaction.status === "pending" ? { role: "question", text: askedShort(obj(interaction.payload)), at, seq } : null;
+    if (interaction.status === "pending") return { role: "question", text: askedShort(obj(interaction.payload)), at, seq };
+    if (interaction.status !== "resolved") return null;
+    return { role: "answered", text: askedShort(obj(interaction.payload)), answer: answeredShort(interaction), at, seq };
   }
   if (event.type !== "item/completed") return null;
   const item = obj(data.item);
@@ -69,7 +100,10 @@ export function messageOf(event: MessageEvent): ThreadMessage | null {
 export function fullTextOf(event: MessageEvent): string | null {
   const data = obj(event.data);
   let said = "";
-  if (event.type === INTERACTION) said = askedBy(obj(obj(data.interaction).payload));
+  if (event.type === INTERACTION) {
+    const interaction = obj(data.interaction);
+    said = interaction.status === "resolved" ? answeredFull(interaction) : askedBy(obj(interaction.payload));
+  }
   else if (event.type === "client/turn/requested" && Array.isArray(data.input)) said = data.input.map((part) => (obj(part).type === "text" ? text(obj(part).text) : "")).filter(Boolean).join("\n\n");
   else if (event.type === "item/completed" && obj(data.item).type === "agentMessage") said = text(obj(data.item).text);
   if (!said.trim()) return null;
