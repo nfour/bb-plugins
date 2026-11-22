@@ -1,0 +1,134 @@
+// What the hover card says about a thread's work: its last reply, changes and pull requests. Pure.
+import type { ThreadMessage, ThreadWork, WorkPullRequest } from "./shared";
+
+const REPLY_LENGTH = 420;
+
+const obj = (value: unknown) => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
+const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** A reply as one plain paragraph: no code, markup or line breaks, short enough for three lines. */
+export function replyPreview(reply: string) {
+  const plain = reply
+    .replace(/<details[\s\S]*?<\/details>/gi, " ")
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/gm, "")
+    .replace(/^\s*(---+|🟢|🟡|🟠|🔴)\s*$/gm, " ")
+    .replace(/(\*\*|__|`|~~)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length <= REPLY_LENGTH ? plain : `${plain.slice(0, REPLY_LENGTH).trimEnd()}…`;
+}
+
+type MessageEvent = { type?: unknown; data?: unknown; createdAt?: unknown };
+
+/** The message an event carries, if any: what a person sent, or what the agent said. */
+export function messageOf(event: MessageEvent): ThreadMessage | null {
+  const data = obj(event.data);
+  const at = typeof event.createdAt === "number" ? event.createdAt : null;
+  if (event.type === "client/turn/requested") {
+    if (data.initiator !== "user" || !Array.isArray(data.input)) return null;
+    const said = data.input.map((part) => (obj(part).type === "text" ? text(obj(part).text) : "")).join(" ");
+    const preview = replyPreview(said);
+    return preview ? { role: "user", text: preview, at } : null;
+  }
+  if (event.type !== "item/completed") return null;
+  const item = obj(data.item);
+  if (item.type !== "agentMessage") return null;
+  const preview = replyPreview(text(item.text));
+  return preview ? { role: "agent", text: preview, at } : null;
+}
+
+/** Adds a page of events, read newest first, to `found` until it holds `limit` messages. */
+export function collectMessages(found: ThreadMessage[], events: readonly MessageEvent[], limit: number) {
+  for (const event of events) {
+    if (found.length >= limit) break;
+    const message = messageOf(event);
+    if (message) found.push(message);
+  }
+  return found;
+}
+
+type Member = { id: string; parentThreadId: string | null; isArchived?: boolean; environment?: { id: string | null } | null };
+
+/** The environments of a thread and everything under it, its own first, nearest next. */
+export function familyEnvironments<T extends Member>(threads: Iterable<T>, thread: T, limit: number) {
+  const children = new Map<string, T[]>();
+  for (const other of threads) {
+    if (other.isArchived || !other.parentThreadId) continue;
+    const list = children.get(other.parentThreadId);
+    if (list) list.push(other);
+    else children.set(other.parentThreadId, [other]);
+  }
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const queue = [thread];
+  for (let index = 0; index < queue.length && found.size < limit; index += 1) {
+    const at = queue[index]!;
+    if (seen.has(at.id)) continue;
+    seen.add(at.id);
+    if (at.environment?.id) found.add(at.environment.id);
+    queue.push(...(children.get(at.id) ?? []));
+  }
+  return [...found];
+}
+
+function readPr(value: unknown): Omit<WorkPullRequest, "environmentId" | "files" | "insertions" | "deletions"> | null {
+  const row = obj(value);
+  if (row.outcome !== "available") return null;
+  const pr = obj(row.pullRequest);
+  const state = pr.state;
+  if (state !== "draft" && state !== "open" && state !== "merged" && state !== "closed") return null;
+  if (typeof pr.number !== "number" || typeof pr.url !== "string" || !/^https:\/\//.test(pr.url)) return null;
+  const checks = obj(pr.checks);
+  return {
+    number: pr.number,
+    title: text(pr.title),
+    state,
+    url: pr.url,
+    checks: text(checks.state) || "unknown",
+    checksPassed: count(checks.passedCount),
+    checksFailed: count(checks.failedCount),
+    checksTotal: count(checks.totalCount),
+    review: text(obj(pr.review).state) || "none",
+  };
+}
+
+/** Joins bb's git and pull request rows. `environmentIds[0]` is the thread's own environment. */
+export function readWork(environmentIds: readonly string[], git: Record<string, unknown>, pulls: Record<string, unknown>, ownEnvironment: string | null): ThreadWork {
+  const workspace = (id: string) => {
+    const row = obj(git[id]);
+    return row.outcome === "available" ? obj(row.workspace) : null;
+  };
+  const tree = ownEnvironment ? obj(workspace(ownEnvironment)?.workingTree) : {};
+  const files = count(tree.fileCount);
+  const seen = new Set<number>();
+  const prs: WorkPullRequest[] = [];
+  for (const environmentId of environmentIds) {
+    const pr = readPr(pulls[environmentId]);
+    if (!pr || seen.has(pr.number)) continue;
+    seen.add(pr.number);
+    const base = obj(workspace(environmentId)?.mergeBase);
+    prs.push({ ...pr, environmentId, files: count(base.fileCount), insertions: count(base.insertions), deletions: count(base.deletions) });
+  }
+  return {
+    changes: files > 0 ? { files, insertions: count(tree.insertions), deletions: count(tree.deletions) } : null,
+    prs,
+  };
+}
+
+const REVIEWS: Record<string, string> = { approved: "Approved", changes_requested: "Changes", review_required: "Review", review_requested: "Review" };
+export const reviewWord = (review: string) => REVIEWS[review] ?? "";
+
+const STATES: Record<WorkPullRequest["state"], string> = { draft: "Draft", open: "Open", merged: "Merged", closed: "Closed" };
+export const prStateWord = (state: WorkPullRequest["state"]) => STATES[state];
+
+/** Checks in a few characters; nothing when a pull request has none. */
+export function checksWord(pr: Pick<WorkPullRequest, "checks" | "checksPassed" | "checksFailed" | "checksTotal">) {
+  if (pr.checksTotal === 0 || pr.checks === "no_checks" || pr.checks === "unknown") return "";
+  if (pr.checks === "failing") return `✕ ${pr.checksFailed}/${pr.checksTotal}`;
+  if (pr.checks === "pending") return `… ${pr.checksPassed}/${pr.checksTotal}`;
+  return `✓ ${pr.checksPassed}/${pr.checksTotal}`;
+}

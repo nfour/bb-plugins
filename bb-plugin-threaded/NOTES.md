@@ -1,0 +1,63 @@
+# Threaded: working notes
+
+Local only: never tag or release it (decided 2026-11-21). The full plan and every decision live in the owner thread's `PLAN.md`.
+
+## Where things are
+
+- `src/shared.ts`: import-free. `SETTINGS`, the saved state's type, the realtime channel, fold keys. A setting is added when the feature reading it is built.
+- `src/saved.ts`: pure. Reads saved (untrusted) values, merges a fold.
+- `src/schema.ts`: a few lines of Standard Schema, so the backend carries no validation library. Backend only.
+- `src/store.ts`: the one store, outside React. `ingest` compares threads by identity and wakes only the changed ids; the layout version moves only when `movesLayout` says a change can move a row.
+- `src/List.tsx`: the list slot. The only component that reads `experimental_useSidebarThreads`.
+- `src/layout.ts`: pure. The flat item list, `sectionOf` (the wake rule) and `placedIn` (a section switched off).
+- `src/actions.ts`: Super Pin and Settle in bb's thread menus, offered only while this list is mounted.
+- `src/window.ts`: pure. Which items are mounted; the range can be one render behind a shorter list, so `segments` clamps it.
+- `src/Panel.tsx`: the settings, floating from a thread action and as the settings page section. Sliders write the list's custom properties while dragged and save on release. The key `__all` in `projects.sections` is what every project follows until it has its own.
+- `server.ts`: settings, key-value rows, one realtime channel. Read-merge-writes go through `serial`, so two folds at once cannot lose one.
+
+- `src/limits.ts`, `src/limitsServer.ts`: pure limit detection, and the backend's map of stopped threads with their scheduled Continue. Event driven, one scan at start.
+- `src/portScan.ts`, `src/portsHost.ts`, `src/portsServer.ts`: pure parsing; the host entry (`lsof`, `/proc`, docker); the backend's snapshot. A scan follows a thread event, a list opening or Look Again, never a clock, so a server started by hand shows after the next of those.
+- `src/clean.ts`, `src/cleanServer.ts`: what a settle by hand closes. Rules and the import write `settled` themselves, so they never clean. Each step rereads the thread first. A terminal with typed input stays; only ports carrying this thread's `BB_THREAD_ID` are stopped, and not while another thread is working in the same checkout. Agent tools that inherit the marker (`isAgentTool`) are never listed or stopped.
+- Needs You: derived in `buildLayout` from bb's fields, no saved state. Its rows are links (`needsRow`), so a thread keeps one shortcut anchor.
+
+- `src/ProjectMenu.tsx`: the right-click menu on a project title (Open Project, Remove From List, Threaded Settings). Its listeners exist only while it is open.
+
+## Rules
+
+- No utility words anywhere in this folder, docs included: `dist/app.css` must have 0 `:where([data-bb-plugin=` rules.
+- No timers while idle, on the page or the backend.
+- The page never polls. `state` is read once per mount; other windows' changes arrive on the channel.
+- Pure modules import with the `.ts` extension, so `node --test` runs them.
+
+## Never in a probe
+
+With Clean On Settle on, settling a real thread closes its terminals and stops its processes. Probes must not settle a thread that has either.
+
+- A probe that moves a settings slider saves the user's real setting. Stop only after it has put the value back (a shortened panel probe left Row height at 40 on 2026-11-22; restored to 30).
+
+## Checking it
+
+Threaded is the user's live list since 2026-11-22, so a reload shows on their screen. A headless page still rewrites its own `/api/v1/preferences/ui` response from `bb-sidebar/inbox` to `threaded/list` in case the preference changes back. On automated pages only, `window.__threaded` is the store, for the budget probes.
+
+## Render structure
+
+`ThreadedList` (reads bb, feeds the store) > `Body` > `Interactions` (one menu, one split handle) > `Layout` (items) > `Windowed` (scroll range) > rows. Each boundary exists so a change stops there: a status change wakes one row, a thread switch two, a scroll only `Windowed` and the rows entering. The menu's trigger hands its handlers to its child, so that child must be a DOM element. React collects an event's handlers before dispatch, so a `disabled` set in a capture handler applies one click late.
+
+## Guide lines
+
+`markGuides` (`src/layout.ts`) records per row which levels run past it; `derivePaint` (`src/guides.ts`) walks the list upward and marks the pieces on a working thread's path: the trunk runs to the lowest working child, a sibling it passes keeps a quiet elbow, a folded parent with work under it lights its own line. Both read the item list, so windowing cannot break a line. `GuideLines` subscribes to its own row key, so only rows whose paint string changed render. One background per row, no two pieces on one pixel. Live pieces read `--threaded-guide-live`, the place to animate them.
+
+## Project colour
+
+From Project Title (`titleColors`): an RGB colour seeded from the title, unique across projects; a clash steps round the wheel, and a colour the reader chose is not reused. Renaming a project changes its seeded colour.
+
+## Drag
+
+`src/drop.ts` is pure: from the items and a pointer position to a list of effects, which the page applies at once where they are saved state and the backend's `move` RPC performs in order. `src/drag.ts` holds the pointer work and finds the item by hit test, because a stuck header sits over the row scrolled under it. Past the list's sides the drag ends and bb's split drag takes over. Real pin, pin-order and parent writes were only checked as the effects sent, with the request stubbed, so no real thread changed.
+
+## Capped sections and folds
+
+- `src/flow.ts` (pure) is where items sit once long sections are capped: the outer list counts a capped section as one piece of the cap's height, and `CappedRun` (`src/Capped.tsx`) windows its rows on its own. A long child list is capped the same way, and a section's box can hold child boxes (`Cap.inner`, `subFlow`). Caps are worked out from the deepest list up: a parent gets a box only if its own rows, not counting those already boxed under it, exceed the cap.
+- Both the list and capped boxes use Threaded's thin scrollbar (`CapThumb`), so no scrollbar takes width from the rows. bb's wrapper keeps an empty scrollbar lane; `Windowed` turns it off while mounted and puts it back on unmount.
+- `src/foldMotion.ts` shrinks mounted rows and then commits the fold; opening commits first and grows them. Both respect reduced motion.
+- The event name for a window size change is a utility word: it is split as `WINDOW_SIZE` in `src/List.tsx`.

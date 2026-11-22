@@ -1,0 +1,125 @@
+// What the hover card works out: where it sits, its names and numbers, and a thread's family. Pure.
+import type { ThreadDetails } from "./shared.ts";
+
+/** Against the sidebar's edge, kept on a narrow screen. */
+export const cardLeft = (edge: number, width: number, screenWidth: number) => Math.max(0, Math.min(edge, screenWidth - width));
+
+/** Level with its row, moved up only as far as it takes to stay on screen. */
+export const cardTop = (rowTop: number, height: number, screenHeight: number, margin = 8) => Math.max(margin, Math.min(rowTop, screenHeight - height - margin));
+
+/** The last two folders of a path, which is the part that tells checkouts apart. */
+export function shortPath(path: string | null | undefined) {
+  if (!path) return null;
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
+}
+
+type Member = { id: string; parentThreadId: string | null; isArchived?: boolean; updatedAt?: number };
+
+/** A thread's open children, newest first, cut to `limit`, with how many there are in all. */
+export function childrenOf<T extends Member>(threads: Iterable<T>, id: string, limit: number, isApart: (child: T) => boolean = () => false) {
+  const all: T[] = [];
+  for (const thread of threads) if (thread.parentThreadId === id && !thread.isArchived) all.push(thread);
+  all.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  return { shown: all.slice(0, limit), total: all.length, apart: all.filter(isApart).length };
+}
+
+/**
+ * When the card's slower reads are due again. A working thread's time moves on every event, so it counts in steps of
+ * `REFRESH_STEP`; a turn starting or ending always counts, so the final message is never missed.
+ */
+export const REFRESH_STEP = 10_000;
+export const refreshStamp = (updatedAt: number, working: boolean) =>
+  Math.floor(updatedAt / REFRESH_STEP) * 2 + (working ? 1 : 0);
+
+/** The nearest `limit` parents, outermost first. A loop in the data ends the walk. */
+export function ancestorsOf<T extends Member>(get: (id: string) => T | undefined, thread: T, limit: number) {
+  const found: T[] = [];
+  const seen = new Set([thread.id]);
+  let at = thread.parentThreadId;
+  while (at && found.length < limit && !seen.has(at)) {
+    seen.add(at);
+    const parent = get(at);
+    if (!parent) break;
+    found.unshift(parent);
+    at = parent.parentThreadId;
+  }
+  return found;
+}
+
+type Point = { x: number; y: number };
+
+/** Whether a move from one point to the next, carried on, lands on the card's near edge. */
+export function aimsAtCard(from: Point, to: Point, card: { left: number; top: number; bottom: number }, slack = 8) {
+  if (to.x <= from.x || to.x >= card.left) return false;
+  const y = to.y + ((to.y - from.y) / (to.x - from.x)) * (card.left - to.x);
+  return y >= card.top - slack && y <= card.bottom + slack;
+}
+
+const words = (text: string) => text.split(/[-_ ]+/).filter(Boolean).map((word) => word[0]!.toUpperCase() + word.slice(1)).join(" ");
+
+/** `claude-code` as Claude Code. */
+export const agentName = (id: string) => words(id);
+
+/** `claude-opus-5-5` as Opus 5.5; a name of any other shape stays as it is. */
+export function modelName(model: string | null) {
+  if (!model) return null;
+  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{6,})?$/.exec(model);
+  if (!match) return model;
+  return `${words(match[1]!)} ${match[2]}${match[3] ? `.${match[3]}` : ""}`;
+}
+
+/** 14356250 as 14.4M. */
+export function shortCount(value: number) {
+  if (value < 1000) return String(value);
+  const [size, unit] = value < 1_000_000 ? [value / 1000, "k"] : [value / 1_000_000, "M"];
+  return `${size < 100 ? String(Math.round(size * 10) / 10) : Math.round(size)}${unit}`;
+}
+
+export function contextLabel(details: Pick<ThreadDetails, "contextUsed" | "contextWindow">) {
+  const { contextUsed: used, contextWindow: size } = details;
+  if (used === null) return null;
+  return size ? `${shortCount(used)} of ${shortCount(size)} · ${Math.round((used / size) * 100)}%` : shortCount(used);
+}
+
+/** How full the context window is, 0 to 1, or null when it is not known. */
+export function contextShare(details: Pick<ThreadDetails, "contextUsed" | "contextWindow">) {
+  const { contextUsed: used, contextWindow: size } = details;
+  return used === null || !size ? null : Math.min(1, Math.max(0, used / size));
+}
+
+/** Every thread that works or has something working under it: the sidebar's lit path. */
+export function workingPath<T extends { id: string; parentThreadId: string | null }>(threads: Iterable<T>, works: (thread: T) => boolean) {
+  const byId = new Map<string, T>();
+  for (const thread of threads) byId.set(thread.id, thread);
+  const lit = new Set<string>();
+  for (const thread of byId.values()) {
+    if (!works(thread)) continue;
+    let at: T | undefined = thread;
+    while (at && !lit.has(at.id)) {
+      lit.add(at.id);
+      at = at.parentThreadId ? byId.get(at.parentThreadId) : undefined;
+    }
+  }
+  return lit;
+}
+
+const obj = (value: unknown) => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
+const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+/** What the latest turn request and usage events say about a thread. Each event's data may be missing. */
+export function readDetails(request: unknown, usage: unknown, context: unknown, turns: number, turnsCapped: boolean): ThreadDetails {
+  const execution = obj(obj(request).execution);
+  const window = obj(obj(context).contextWindowUsage);
+  return {
+    model: text(execution.model),
+    effort: text(execution.reasoningLevel),
+    mode: text(execution.permissionMode),
+    turns,
+    turnsCapped,
+    contextUsed: count(window.usedTokens),
+    contextWindow: count(window.modelContextWindow),
+    tokens: count(obj(obj(obj(usage).tokenUsage).total).totalTokens),
+  };
+}

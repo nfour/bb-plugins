@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath } from "./hoverInfo.ts";
+
+test("the card touches the sidebar and stays on a narrow screen", () => {
+  assert.equal(cardLeft(320, 440, 1400), 320);
+  assert.equal(cardLeft(320, 440, 600), 160);
+  assert.equal(cardLeft(320, 440, 300), 0);
+});
+
+test("the card lines up with its row and moves up only to fit", () => {
+  assert.equal(cardTop(100, 300, 900), 100);
+  assert.equal(cardTop(800, 300, 900), 592);
+  assert.equal(cardTop(2, 300, 900), 8);
+  assert.equal(cardTop(100, 1000, 900), 8);
+});
+
+test("a path keeps its last two folders", () => {
+  assert.equal(shortPath("/home/user/Work/BBPlugins"), "…/Work/BBPlugins");
+  assert.equal(shortPath("/tmp"), "/tmp");
+  assert.equal(shortPath(null), null);
+});
+
+test("children are open ones, newest first, cut to the limit", () => {
+  const threads = [
+    { id: "a", parentThreadId: "p", updatedAt: 1 },
+    { id: "b", parentThreadId: "p", updatedAt: 3 },
+    { id: "c", parentThreadId: "p", updatedAt: 2 },
+    { id: "d", parentThreadId: "p", updatedAt: 9, isArchived: true },
+    { id: "e", parentThreadId: "x", updatedAt: 9 },
+  ];
+  const { shown, total } = childrenOf(threads, "p", 2);
+  assert.deepEqual(shown.map((thread) => thread.id), ["b", "c"]);
+  assert.equal(total, 3);
+});
+
+const family = (links: Record<string, string | null>) => {
+  const all = new Map(Object.entries(links).map(([id, parentThreadId]) => [id, { id, parentThreadId }]));
+  return (id: string) => all.get(id);
+};
+
+test("parents run outermost first, cut to the nearest ones", () => {
+  const get = family({ a: null, b: "a", c: "b", d: "c", e: "d" });
+  assert.deepEqual(ancestorsOf(get, get("c")!, 3).map((item) => item.id), ["a", "b"]);
+  assert.deepEqual(ancestorsOf(get, get("e")!, 3).map((item) => item.id), ["b", "c", "d"]);
+  assert.deepEqual(ancestorsOf(get, get("a")!, 3), []);
+});
+
+test("a parent loop or a missing parent ends the walk", () => {
+  const loop = family({ a: "b", b: "a" });
+  assert.deepEqual(ancestorsOf(loop, loop("a")!, 3).map((item) => item.id), ["b"]);
+  const gap = family({ a: "gone" });
+  assert.deepEqual(ancestorsOf(gap, gap("a")!, 3), []);
+});
+
+const card = { left: 320, top: 100, bottom: 400 };
+
+test("a move heading for the card counts as aiming at it", () => {
+  assert.equal(aimsAtCard({ x: 100, y: 200 }, { x: 150, y: 225 }, card), true);
+});
+
+test("straight up or down the list does not", () => {
+  assert.equal(aimsAtCard({ x: 100, y: 200 }, { x: 100, y: 225 }, card), false);
+  assert.equal(aimsAtCard({ x: 100, y: 200 }, { x: 99, y: 225 }, card), false);
+});
+
+test("a steep move that would miss the card does not", () => {
+  assert.equal(aimsAtCard({ x: 100, y: 300 }, { x: 102, y: 340 }, card), false);
+});
+
+test("names read as people say them", () => {
+  assert.equal(agentName("claude-code"), "Claude Code");
+  assert.equal(modelName("claude-opus-5-5"), "Opus 5.5");
+  assert.equal(modelName("claude-fable-5-2"), "Fable 5.2");
+  assert.equal(modelName("claude-sonnet-4-20250514"), "Sonnet 4");
+  assert.equal(modelName("gpt-5"), "gpt-5");
+  assert.equal(modelName(null), null);
+});
+
+test("counts are short", () => {
+  assert.equal(shortCount(950), "950");
+  assert.equal(shortCount(160116), "160k");
+  assert.equal(shortCount(14356250), "14.4M");
+  assert.equal(shortCount(1000000), "1M");
+});
+
+test("context shows its share when the window is known", () => {
+  assert.equal(contextLabel({ contextUsed: 160116, contextWindow: 1000000 }), "160k of 1M · 16%");
+  assert.equal(contextLabel({ contextUsed: 500, contextWindow: null }), "500");
+  assert.equal(contextLabel({ contextUsed: null, contextWindow: 10 }), null);
+});
+
+test("details come from the events, and missing data stays empty", () => {
+  const details = readDetails(
+    { execution: { model: "claude-opus-5-5", reasoningLevel: "medium", permissionMode: "auto" } },
+    { tokenUsage: { total: { totalTokens: 42 } } },
+    { contextWindowUsage: { usedTokens: 10, modelContextWindow: 100 } },
+    7,
+    false,
+  );
+  assert.deepEqual(details, { model: "claude-opus-5-5", effort: "medium", mode: "auto", turns: 7, turnsCapped: false, contextUsed: 10, contextWindow: 100, tokens: 42 });
+  assert.deepEqual(readDetails(undefined, null, "x", 0, false), { model: null, effort: null, mode: null, turns: 0, turnsCapped: false, contextUsed: null, contextWindow: null, tokens: null });
+});
+
+test("context share is clamped and unknown without a window", () => {
+  assert.equal(contextShare({ contextUsed: 50, contextWindow: 200 }), 0.25);
+  assert.equal(contextShare({ contextUsed: 300, contextWindow: 200 }), 1);
+  assert.equal(contextShare({ contextUsed: 50, contextWindow: null }), null);
+  assert.equal(contextShare({ contextUsed: null, contextWindow: 200 }), null);
+});
+
+test("the working path runs from a working thread up through its parents", () => {
+  const rows = [
+    { id: "a", parentThreadId: null, on: false },
+    { id: "b", parentThreadId: "a", on: true },
+    { id: "c", parentThreadId: "b", on: false },
+    { id: "d", parentThreadId: "a", on: false },
+    { id: "x", parentThreadId: "y", on: true },
+    { id: "y", parentThreadId: "x", on: false },
+  ];
+  assert.deepEqual([...workingPath(rows, (row) => row.on)].sort(), ["a", "b", "x", "y"]);
+});
+
+test("children listed elsewhere are counted, past the limit too", () => {
+  const kids = ["a", "b", "c"].map((id, index) => ({ id, parentThreadId: "p", isArchived: false, updatedAt: index }));
+  const family = childrenOf(kids, "p", 1, (child) => child.id !== "c");
+  assert.deepEqual([family.shown.map((child) => child.id), family.total, family.apart], [["c"], 3, 2]);
+  assert.equal(childrenOf(kids, "p", 1).apart, 0);
+});
+
+test("slow reads repeat once a step while working, and whenever a turn starts or ends", () => {
+  assert.equal(refreshStamp(REFRESH_STEP + 1, true), refreshStamp(REFRESH_STEP + 9000, true));
+  assert.notEqual(refreshStamp(REFRESH_STEP, true), refreshStamp(REFRESH_STEP * 2, true));
+  assert.notEqual(refreshStamp(REFRESH_STEP, true), refreshStamp(REFRESH_STEP, false));
+});

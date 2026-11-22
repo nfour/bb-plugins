@@ -11,6 +11,7 @@ Plugins for [BB](https://getbb.app), one folder each.
 | [Guest View](bb-plugin-guest-view) | Shares one thread with someone who has no BB account through a public link: they follow it live and suggest prompts you approve. | Released |
 | [Performance](bb-plugin-performance) | A nav tab measuring how far BB is from feeling native in your real sessions (frames, typing, thread switches, start, idle, memory) and which plugin is behind a slowdown. | Local only |
 | [Minimap](bb-plugin-minimap) | A scrollbar replacement: a strip along the edge of each thread, one rectangle per row sized and coloured by kind, with a slider you drag to scrub. | Released |
+| [Threaded](bb-plugin-threaded) | A fast thread list by project: separate sections per project, Super Pins across them, a Needs You section, open ports and rate-limit Continue. | Local only |
 | [Open Thinking](bb-plugin-open-thinking) | Opens the agent's thinking blocks by itself, with options to close the earlier one when a new one arrives or when the turn finishes. | Local only |
 | [Reply Style](bb-plugin-reply-style) | Styles quotes, spoilers, tables and nested lists in thread replies: grey quote bars, a chevron and a smooth open for spoilers, and guide lines down each nesting level. | Local only |
 

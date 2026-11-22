@@ -1,0 +1,646 @@
+// bb-plugin-threaded — backend entry. Owns the settings and the saved state (key-value rows, synced across
+// devices), and tells other windows what changed. Nothing runs here until something is called.
+import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
+
+import { readEffects, type Effect } from "./src/drop";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { ICON_PATHS, iconMime } from "./src/icons";
+import { createClean } from "./src/cleanServer";
+import { createLimits } from "./src/limitsServer";
+import { createPorts } from "./src/portsServer";
+import { planImport, type ImportPlan, type SidebarRow } from "./src/importer";
+import { collectMessages, readWork } from "./src/hoverWork";
+import { decidePolicy, readPullRequest, type PolicyPullRequest, type PolicyRules, type PolicyThread } from "./src/policy";
+import { mergeFold, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
+import { empty, nothing, record, schema, trusted } from "./src/schema";
+import { MAX_CARD_MESSAGES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
+import { readDetails } from "./src/hoverInfo";
+import { BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_SUPER_PINS, isColor, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
+
+const foldInput = schema((value) => {
+  const { key, on } = record(value);
+  if (!isFoldKey(key) || typeof on !== "boolean") throw new Error("Expected a fold key and a boolean");
+  return { key, on };
+});
+
+const toggleInput = schema((value) => {
+  const { id, on } = record(value);
+  if (!isId(id) || typeof on !== "boolean") throw new Error("Expected a thread id and a boolean");
+  return { id, on };
+});
+
+const sectionsInput = schema((value) => {
+  const { projectId, value: config } = record(value);
+  if (!isId(projectId)) throw new Error("Expected a project id");
+  if (config === null) return { projectId, value: null as SectionConfig | null };
+  const read = readSectionConfig(config);
+  if (!read) throw new Error("Expected a section config or null");
+  return { projectId, value: read as SectionConfig | null };
+});
+
+const numberInput = schema((value) => {
+  const { key, value: number } = record(value);
+  if (!NUMBER_KEYS.includes(key as NumberKey) || typeof number !== "number" || !Number.isFinite(number)) throw new Error("Expected a number setting");
+  return { key: key as NumberKey, value: number };
+});
+
+const settingInput = schema((value) => {
+  const { key, value: on } = record(value);
+  if (!BOOLEAN_KEYS.includes(key as BooleanKey) || typeof on !== "boolean") throw new Error("Expected a switch setting");
+  return { key: key as BooleanKey, value: on };
+});
+
+const choiceInput = schema((value) => {
+  const { key, value: choice } = record(value);
+  if (!CHOICE_KEYS.includes(key as ChoiceKey) || typeof choice !== "string" || !SETTINGS[key as ChoiceKey].options.includes(choice)) throw new Error("Expected a choice setting");
+  return { key: key as ChoiceKey, value: choice as string };
+});
+
+const textInput = schema((value) => {
+  const { key, value: text } = record(value);
+  if (!STRING_KEYS.includes(key as TextKey) || !isTextValue(key as TextKey, text)) throw new Error("Expected a colour or a font name");
+  return { key: key as TextKey, value: text };
+});
+
+const MAX_TURNS_COUNTED = 500;
+const TURNS_PAGE = 100;
+/** A long tool run can hide the last messages; a few pages back is far enough for a preview. */
+const REPLY_PAGES = 3;
+const WORK_TIMEOUT = 8000;
+
+const detailsInput = schema((value) => {
+  const { id } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  return { id };
+});
+
+const workInput = schema((value) => {
+  const { id, environmentId, environmentIds } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  if (environmentId !== null && !isId(environmentId)) throw new Error("Expected an environment id");
+  if (!Array.isArray(environmentIds) || environmentIds.length > MAX_WORK_ENVIRONMENTS || !environmentIds.every(isId)) throw new Error("Expected environment ids");
+  return { id, environmentId, environmentIds: environmentIds as string[] };
+});
+
+const moveInput = schema((value) => ({ effects: readEffects(record(value).effects) }));
+
+const omitInput = schema((value) => {
+  const { projectId, on } = record(value);
+  if (!isId(projectId) || typeof on !== "boolean") throw new Error("Expected a project id and a boolean");
+  return { projectId, on };
+});
+
+const colorInput = schema((value) => {
+  const { projectId, color } = record(value);
+  if (!isId(projectId) || (color !== null && !isColor(color))) throw new Error("Expected a project id and a colour or null");
+  return { projectId, color: color as string | null };
+});
+
+const renameInput = schema((value) => {
+  const { projectId, name } = record(value);
+  if (!isId(projectId) || typeof name !== "string" || !name.trim() || name.length > 200) throw new Error("Expected a project id and a name");
+  return { projectId, name: name.trim() };
+});
+
+const removeInput = schema((value) => {
+  const { projectId, confirmation } = record(value);
+  if (!isId(projectId) || typeof confirmation !== "string") throw new Error("Expected a project id and its name");
+  return { projectId, confirmation };
+});
+
+const limitInput = schema((value) => {
+  const { id, at } = record(value);
+  if (!isId(id) || !(at === null || (typeof at === "number" && Number.isFinite(at)))) throw new Error("Expected a thread id and a time");
+  return { id, at: at as number | null };
+});
+
+const limitIdInput = schema((value) => {
+  const { id } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  return { id };
+});
+
+const portInput = schema((value) => {
+  const { id, port } = record(value);
+  if (!isId(id) || !Number.isInteger(port)) throw new Error("Expected a thread id and a port");
+  return { id, port: port as number };
+});
+
+export type ImportPreview = { available: boolean; done: boolean; settled: number; ordered: number; skipped: number };
+
+export const rpcContract = defineRpcContract({
+  state: { input: empty, output: trusted<SavedState & { limits: Record<string, ThreadLimit>; ports: Record<string, RowPort[]> }>() },
+  ports_refresh: { input: empty, output: nothing },
+  port_stop: { input: portInput, output: nothing },
+  limit_continue: { input: limitInput, output: nothing },
+  limit_cancel: { input: limitIdInput, output: nothing },
+  fold: { input: foldInput, output: nothing },
+  super_pin: { input: toggleInput, output: nothing },
+  settle: { input: toggleInput, output: nothing },
+  sections: { input: sectionsInput, output: nothing },
+  set_setting: { input: settingInput, output: nothing },
+  set_choice: { input: choiceInput, output: nothing },
+  set_number: { input: numberInput, output: nothing },
+  set_text: { input: textInput, output: nothing },
+  thread_details: { input: detailsInput, output: trusted<ThreadDetails>() },
+  thread_work: { input: workInput, output: trusted<ThreadWork>() },
+  thread_messages: { input: detailsInput, output: trusted<ThreadMessage[]>() },
+  move: { input: moveInput, output: nothing },
+  omit: { input: omitInput, output: nothing },
+  project_color: { input: colorInput, output: nothing },
+  project_rename: { input: renameInput, output: nothing },
+  project_remove: { input: removeInput, output: nothing },
+  auto_settle: { input: empty, output: nothing },
+  import_preview: { input: empty, output: trusted<ImportPreview>() },
+  import_apply: { input: empty, output: trusted<ImportPreview>() },
+  reset: { input: empty, output: nothing },
+});
+
+const ORDER_PREFIX = "order:";
+const PR_PLUGIN = "bb--github-pr-status";
+const PR_BATCH = 200;
+const PR_TIMEOUT = 60_000;
+const THREAD_PAGE = 500;
+const MAX_KEPT = 5000;
+const BUSY = new Set(["starting", "active", "stopping"]);
+// bb calls only `.parse` on this (checked on 0.50.1); its type asks for a zod schema, which this backend does not carry.
+const anyRows = { parse: (value: unknown) => record(value) } as never;
+
+const readKept = readSettled;
+function keptWith(kept: Record<string, number>, id: string, at: number | null) {
+  const next = { ...kept };
+  if (at === null) delete next[id];
+  else next[id] = at;
+  const entries = Object.entries(next);
+  return entries.length <= MAX_KEPT ? next : Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, MAX_KEPT));
+}
+
+export default async function plugin(bb: BbPluginApi) {
+  // The ranges are ours, not part of BB's definition.
+  const definitions = Object.fromEntries(
+    Object.entries(SETTINGS).map(([key, { min: _min, max: _max, short: _short, hint: _hint, unit: _unit, ...definition }]: [string, Record<string, unknown>]) => [key, definition]),
+  );
+  const settings = bb.settings.define(definitions as unknown as typeof SETTINGS);
+  const { kv } = bb.storage;
+
+  // One write at a time: a read-merge-write of a key must not interleave with another.
+  let writes: Promise<unknown> = Promise.resolve();
+  function serial<T>(work: () => Promise<T>): Promise<T> {
+    const run = writes.then(work, work);
+    writes = run.catch(() => undefined);
+    return run;
+  }
+  const publish = (change: Change) => bb.realtime.publish(CHANNEL, change);
+  const limits = createLimits(bb);
+  const ports = createPorts(bb, async () => (await settings.get() as Record<string, unknown>).showPorts !== false);
+
+  const clean = createClean(bb, ports, {
+    enabled: async () => ((await settings.get()) as Record<string, unknown>).cleanOnSettle !== false,
+    settled: async () => readSettled(await kv.get("settled")),
+  });
+
+  const settle = async (id: string, on: boolean) => {
+    const settled = readSettled(await kv.get("settled"));
+    if ((settled[id] !== undefined) === on) return;
+    const at = on ? Date.now() : null;
+    await kv.set("settled", mergeSettled(settled, id, at));
+    // By hand: a rule no longer owns it, and one that would settle it again waits for something newer.
+    const auto = readOrder(await kv.get("auto"));
+    if (auto.includes(id)) await kv.set("auto", auto.filter((item) => item !== id));
+    await kv.set("kept", keptWith(readKept(await kv.get("kept")), id, on ? null : Date.now()));
+    if (on) {
+      const ids = readOrder(await kv.get("super"));
+      const next = mergeSuper(ids, id, false);
+      if (next !== ids) await kv.set("super", next);
+    }
+    publish({ kind: "settle", id, at });
+    // Only here: rules and the import write `settled` themselves, and neither may close anything.
+    if (on) clean.after(id);
+  };
+
+  const perform = async (effect: Effect) => {
+    switch (effect.do) {
+      case "super":
+        await kv.set("super", effect.ids.slice(0, MAX_SUPER_PINS));
+        publish({ kind: "super", ids: effect.ids.slice(0, MAX_SUPER_PINS) });
+        return;
+      case "order":
+        if (effect.ids.length > 0) await kv.set(ORDER_PREFIX + effect.projectId, effect.ids);
+        else await kv.delete(ORDER_PREFIX + effect.projectId);
+        publish({ kind: "order", projectId: effect.projectId, ids: effect.ids });
+        return;
+      case "projects": {
+        const projects = readProjects(await kv.get("projects"));
+        await kv.set("projects", { ...projects, order: effect.ids });
+        publish({ kind: "projectOrder", ids: effect.ids });
+        return;
+      }
+      case "settle":
+        return settle(effect.id, effect.on);
+      case "pin":
+        await (effect.on ? bb.sdk.threads.pin({ threadId: effect.id }) : bb.sdk.threads.unpin({ threadId: effect.id }));
+        return;
+      case "pinOrder":
+        await bb.sdk.threads.reorderPinned({ threadId: effect.id, previousThreadId: effect.previous, nextThreadId: effect.next });
+        return;
+      case "parent":
+        await bb.sdk.threads.update({ threadId: effect.id, parentThreadId: effect.parent });
+    }
+  };
+
+  const rulesNow = async (): Promise<PolicyRules> => {
+    const values = (await settings.get()) as Record<string, unknown>;
+    return { onMerge: settingOn(values, "autoSettleMerged"), afterDays: settingOn(values, "autoSettleQuiet") ? settingNumber(values, "autoSettleDays") : null };
+  };
+
+  const liveThreads = async (): Promise<(PolicyThread & { projectId: string })[]> => {
+    const rows: (PolicyThread & { projectId: string })[] = [];
+    for (let offset = 0; ; offset += THREAD_PAGE) {
+      const page = await bb.sdk.threads.list({ archived: false, limit: THREAD_PAGE, offset });
+      for (const thread of page) {
+        if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
+        const { activity } = thread;
+        rows.push({
+          id: thread.id,
+          projectId: thread.projectId,
+          parentThreadId: thread.parentThreadId,
+          isPinned: thread.pinnedAt !== null,
+          live:
+            BUSY.has(thread.status) ||
+            thread.hasPendingInteraction ||
+            thread.queuedWork !== "none" ||
+            activity.activeWorkflowCount + activity.activeBackgroundAgentCount + activity.activeBackgroundCommandCount + activity.activePlanModeCount > 0,
+          createdAt: thread.createdAt,
+          updatedAt: thread.updatedAt,
+          latestAttentionAt: thread.latestAttentionAt,
+          environmentId: thread.environmentId,
+        });
+      }
+      if (page.length < THREAD_PAGE) return rows;
+    }
+  };
+
+  /** A failed lookup leaves its rows out, which reads as unknown: those threads stay where they are. */
+  const pullRequestsFor = async (threads: readonly PolicyThread[]) => {
+    const found = new Map<string, PolicyPullRequest>();
+    const keys = [...new Set(threads.flatMap((thread) => (thread.environmentId ? [thread.environmentId] : [])))];
+    for (let start = 0; start < keys.length; start += PR_BATCH) {
+      const batch = keys.slice(start, start + PR_BATCH);
+      try {
+        const rows = await bb.sdk.plugins.callRpc<Record<string, unknown>>({ pluginId: PR_PLUGIN, method: "pullRequests", input: { keys: batch }, outputSchema: anyRows, signal: AbortSignal.timeout(PR_TIMEOUT) });
+        for (const key of batch) found.set(key, readPullRequest(rows[key]));
+      } catch (error) {
+        bb.log.warn(`Pull request lookup failed; those threads keep their place: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return found;
+  };
+
+  /** BB Sidebar's database, opened read-only and closed again. Null when it is not there. */
+  const readSidebar = async (): Promise<{ rows: SidebarRow[]; orderedIds: string[] } | null> => {
+    const path = join(process.env.BB_DATA_DIR ?? join(homedir(), ".bb"), "plugins", "bb-sidebar", "data.db");
+    try {
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        const rows = db.prepare("SELECT thread_id, settled_at, settled_override FROM thread_lifecycle").all() as { thread_id: string; settled_at: number | null; settled_override: string | null }[];
+        const ordered = db.prepare("SELECT thread_id FROM inbox_order ORDER BY sort_index ASC, thread_id ASC").all() as { thread_id: string }[];
+        return { rows: rows.map((row) => ({ threadId: row.thread_id, settledAt: row.settled_at, override: row.settled_override })), orderedIds: ordered.map((row) => row.thread_id) };
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      bb.log.info(`BB Sidebar's data could not be read: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  };
+
+  const savedForImport = async () => {
+    const [settled, keys] = await Promise.all([kv.get("settled"), kv.list(ORDER_PREFIX)]);
+    const orders = await Promise.all(keys.map(async (key) => [key.slice(ORDER_PREFIX.length), readOrder(await kv.get(key))] as const));
+    return { settled: readSettled(settled), order: Object.fromEntries(orders) };
+  };
+
+  const previewOf = (plan: ImportPlan, done: boolean): ImportPreview => ({
+    available: true,
+    done,
+    settled: Object.keys(plan.settled).length,
+    ordered: Object.values(plan.order).reduce((total, ids) => total + ids.length, 0),
+    skipped: plan.skipped,
+  });
+  const NOTHING_TO_IMPORT: ImportPreview = { available: false, done: false, settled: 0, ordered: 0, skipped: 0 };
+
+  type Icon = { body: Uint8Array<ArrayBuffer>; mime: string };
+  const ICON_MAX_BYTES = 1_000_000;
+  const ICON_KEEP_MS = 5 * 60_000;
+  const icons = new Map<string, { until: number; icon: Icon | null }>();
+  const iconReads = new Map<string, Promise<Icon | null>>();
+
+  const readIcon = async (projectId: string): Promise<Icon | null> => {
+    const project = await bb.sdk.projects.get({ projectId });
+    const hostId = (project.sources.find((source) => source.isDefault) ?? project.sources[0])?.hostId;
+    for (const path of ICON_PATHS) {
+      try {
+        const file = await bb.sdk.projects.fileContent(hostId ? { projectId, hostId, path } : { projectId, path });
+        if (file.sizeBytes > ICON_MAX_BYTES) continue;
+        const bytes = Buffer.from(file.content, file.contentEncoding === "base64" ? "base64" : "utf8");
+        return { body: new Uint8Array(bytes), mime: iconMime(path) };
+      } catch (error) {
+        const { status, code, message } = (error ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
+        const missing = status === 404 || code === "ENOENT" || (typeof message === "string" && /ENOENT|not found|does not exist/i.test(message));
+        if (!missing) throw error;
+      }
+    }
+    return null;
+  };
+
+  const iconOf = (projectId: string): Promise<Icon | null> => {
+    const kept = icons.get(projectId);
+    if (kept && kept.until > Date.now()) return Promise.resolve(kept.icon);
+    let read = iconReads.get(projectId);
+    if (!read) {
+      read = readIcon(projectId)
+        .then((icon) => {
+          icons.set(projectId, { until: Date.now() + ICON_KEEP_MS, icon });
+          return icon;
+        })
+        .finally(() => iconReads.delete(projectId));
+      iconReads.set(projectId, read);
+    }
+    return read;
+  };
+
+  bb.http.route("GET", "/project-icon", async (context) => {
+    const projectId = context.req.query("projectId");
+    if (!isId(projectId)) return context.body(null, 400);
+    let icon: Icon | null;
+    try {
+      icon = await iconOf(projectId);
+    } catch {
+      return context.body(null, 503, { "cache-control": "no-store" });
+    }
+    if (!icon) return context.body(null, 404, { "cache-control": "private, max-age=300" });
+    return context.body(icon.body, 200, {
+      "content-type": icon.mime,
+      "cache-control": "private, max-age=300",
+      "x-content-type-options": "nosniff",
+      // A project's SVG is its own content: opened directly it must not run on bb's origin.
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    });
+  });
+
+  let policyRun: Promise<void> | null = null;
+  const runPolicy = () =>
+    (policyRun ??= (async () => {
+      const rules = await rulesNow();
+      const anyRule = rules.onMerge || rules.afterDays !== null;
+      if (!anyRule && readOrder(await kv.get("auto")).length === 0) return;
+      const threads = await liveThreads();
+      // The lookup can take a while, so it runs outside the write queue.
+      const pullRequests = anyRule ? await pullRequestsFor(threads) : new Map<string, PolicyPullRequest>();
+      await serial(async () => {
+        const [settled, auto, kept, superPins, lastRules] = await Promise.all([kv.get("settled"), kv.get("auto"), kv.get("kept"), kv.get("super"), kv.get("rules")]);
+        const state = { settled: readSettled(settled), auto: readOrder(auto), kept: readKept(kept), superPins: readOrder(superPins) };
+        const signature = JSON.stringify(rules);
+        const now = Date.now();
+        // With no rule on, nothing was looked up: every thread a rule settled simply goes back.
+        const known = anyRule ? pullRequests : new Map(threads.flatMap((thread) => (thread.environmentId ? [[thread.environmentId, { outcome: "absent" } as PolicyPullRequest]] : [])));
+        const { settle, unsettle } = decidePolicy(threads, state, known, rules, now, lastRules !== signature);
+        if (lastRules !== signature) await kv.set("rules", signature);
+        if (settle.length === 0 && unsettle.length === 0) return;
+        let nextSettled = state.settled;
+        for (const id of settle) nextSettled = mergeSettled(nextSettled, id, now);
+        for (const id of unsettle) nextSettled = mergeSettled(nextSettled, id, null);
+        const gone = new Set(unsettle);
+        const nextAuto = [...new Set([...state.auto.filter((id) => !gone.has(id)), ...settle])].filter((id) => nextSettled[id] !== undefined);
+        await kv.set("settled", nextSettled);
+        await kv.set("auto", nextAuto);
+        publish({ kind: "policy", settled: nextSettled, auto: nextAuto });
+      });
+    })().finally(() => {
+      policyRun = null;
+    }));
+
+  // Hourly, on the backend: a merged pull request settles its thread with no page open. With no rule on this reads one key.
+  bb.background.schedule("auto-settle", "17 * * * *", () => runPolicy().catch((error) => bb.log.warn(`Auto-settle failed: ${String(error)}`)));
+
+  bb.rpc.register(rpcContract, {
+    state: async () => {
+      ports.request();
+      const [folds, superPins, settled, auto, projects, orderKeys] = await Promise.all([
+        kv.get("folds"),
+        kv.get("super"),
+        kv.get("settled"),
+        kv.get("auto"),
+        kv.get("projects"),
+        kv.list(ORDER_PREFIX),
+      ]);
+      const orders = await Promise.all(orderKeys.map(async (key) => [key.slice(ORDER_PREFIX.length), readOrder(await kv.get(key))] as const));
+      return {
+        folds: readFolds(folds),
+        superPins: readOrder(superPins),
+        settled: readSettled(settled),
+        auto: readOrder(auto),
+        projects: readProjects(projects),
+        order: Object.fromEntries(orders),
+        limits: limits.all(),
+        ports: ports.all(),
+      };
+    },
+    ports_refresh: async () => {
+      await ports.refresh();
+      return null;
+    },
+    port_stop: async ({ id, port }) => {
+      await ports.stop(id, port);
+      return null;
+    },
+    limit_continue: async ({ id, at }) => {
+      await limits.schedule(id, at);
+      return null;
+    },
+    limit_cancel: async ({ id }) => {
+      await limits.cancel(id);
+      return null;
+    },
+    fold: ({ key, on }) =>
+      serial(async () => {
+        const folds = readFolds(await kv.get("folds"));
+        const next = mergeFold(folds, key, on);
+        if (next !== folds) {
+          await kv.set("folds", next);
+          publish({ kind: "fold", key, on });
+        }
+        return null;
+      }),
+    super_pin: ({ id, on }) =>
+      serial(async () => {
+        const ids = readOrder(await kv.get("super"));
+        const next = mergeSuper(ids, id, on);
+        if (next !== ids) {
+          await kv.set("super", next);
+          publish({ kind: "super", ids: [...next] });
+        }
+        return null;
+      }),
+    settle: ({ id, on }) =>
+      serial(async () => {
+        await settle(id, on);
+        return null;
+      }),
+    move: ({ effects }) =>
+      serial(async () => {
+        for (const effect of effects) await perform(effect);
+        return null;
+      }),
+    sections: ({ projectId, value }) =>
+      serial(async () => {
+        const projects = readProjects(await kv.get("projects"));
+        if (value) projects.sections[projectId] = value;
+        else delete projects.sections[projectId];
+        await kv.set("projects", projects);
+        publish({ kind: "sections", projectId, value });
+        return null;
+      }),
+    auto_settle: async () => {
+      await runPolicy();
+      return null;
+    },
+    import_preview: async () => {
+      const source = await readSidebar();
+      if (!source) return NOTHING_TO_IMPORT;
+      const done = (await kv.get("imported")) !== undefined;
+      return previewOf(planImport(source.rows, source.orderedIds, await liveThreads(), await savedForImport()), done);
+    },
+    import_apply: async () => {
+      const source = await readSidebar();
+      if (!source) return NOTHING_TO_IMPORT;
+      const threads = await liveThreads();
+      return serial(async () => {
+        if ((await kv.get("imported")) !== undefined) return previewOf(planImport(source.rows, source.orderedIds, threads, await savedForImport()), true);
+        const saved = await savedForImport();
+        const plan = planImport(source.rows, source.orderedIds, threads, saved);
+        let settled = saved.settled;
+        for (const [id, at] of Object.entries(plan.settled)) settled = mergeSettled(settled, id, at);
+        await kv.set("settled", settled);
+        for (const [projectId, ids] of Object.entries(plan.order)) {
+          await kv.set(ORDER_PREFIX + projectId, ids);
+          publish({ kind: "order", projectId, ids });
+        }
+        await kv.set("imported", Date.now());
+        publish({ kind: "policy", settled, auto: readOrder(await kv.get("auto")) });
+        return previewOf(plan, true);
+      });
+    },
+    project_color: ({ projectId, color }) =>
+      serial(async () => {
+        const projects = readProjects(await kv.get("projects"));
+        const colors = { ...projects.colors };
+        if (color) colors[projectId] = color;
+        else delete colors[projectId];
+        await kv.set("projects", { ...projects, colors });
+        publish({ kind: "color", projectId, color });
+        return null;
+      }),
+    project_rename: async ({ projectId, name }) => {
+      const project = await bb.sdk.projects.get({ projectId });
+      if (project.kind !== "standard") throw new Error("Personal projects cannot be renamed");
+      await bb.sdk.projects.update({ projectId, name });
+      return null;
+    },
+    project_remove: async ({ projectId, confirmation }) => {
+      const project = await bb.sdk.projects.get({ projectId });
+      if (project.kind !== "standard") throw new Error("Personal projects cannot be removed");
+      if (confirmation !== project.name) throw new Error("Enter the project name exactly as shown");
+      await bb.sdk.projects.delete({ projectId });
+      icons.delete(projectId);
+      return serial(async () => {
+        const projects = readProjects(await kv.get("projects"));
+        const colors = { ...projects.colors };
+        const sections = { ...projects.sections };
+        delete colors[projectId];
+        delete sections[projectId];
+        await kv.set("projects", { ...projects, colors, sections, order: projects.order.filter((id) => id !== projectId), omitted: projects.omitted.filter((id) => id !== projectId) });
+        await kv.delete(ORDER_PREFIX + projectId);
+        publish({ kind: "color", projectId, color: null });
+        return null;
+      });
+    },
+    omit: ({ projectId, on }) =>
+      serial(async () => {
+        const projects = readProjects(await kv.get("projects"));
+        const omitted = on ? [...new Set([...projects.omitted, projectId])] : projects.omitted.filter((id) => id !== projectId);
+        await kv.set("projects", { ...projects, omitted });
+        publish({ kind: "omitted", ids: omitted });
+        return null;
+      }),
+    set_setting: async ({ key, value }) => {
+      await settings.experimental_set({ [key]: value });
+      return null;
+    },
+    set_choice: async ({ key, value }) => {
+      await settings.experimental_set({ [key]: value } as never);
+      return null;
+    },
+    set_number: async ({ key, value }) => {
+      const { min, max } = SETTINGS[key];
+      await settings.experimental_set({ [key]: Math.round(Math.min(max, Math.max(min, value))) });
+      return null;
+    },
+    thread_details: async ({ id }) => {
+      const latest = async (type: string) => {
+        const events = await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: "1", types: [type] } as never);
+        return (events as unknown as { data?: unknown }[])[0]?.data;
+      };
+      // bb serves at most 100 events a page, so a long thread takes a few.
+      const countTurns = async () => {
+        let counted = 0;
+        let before: string | undefined;
+        while (counted < MAX_TURNS_COUNTED) {
+          const page = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: String(TURNS_PAGE), types: ["turn/started"], ...(before ? { beforeSeq: before } : {}) } as never)) as unknown as { seq: number | string }[];
+          counted += page.length;
+          if (page.length < TURNS_PAGE) return { counted, more: false };
+          before = String(page[page.length - 1]!.seq);
+        }
+        return { counted, more: true };
+      };
+      const [request, usage, context, turns] = await Promise.all([
+        latest("client/turn/requested"),
+        latest("thread/tokenUsage/updated"),
+        latest("thread/contextWindowUsage/updated"),
+        countTurns(),
+      ]);
+      return readDetails(request, usage, context, turns.counted, turns.more);
+    },
+    // Apart from the git and pull request read, which can take seconds, so the messages never wait on it.
+    thread_messages: async ({ id }) => {
+      const found: ThreadMessage[] = [];
+      let before: string | undefined;
+      for (let page = 0; page < REPLY_PAGES && found.length < MAX_CARD_MESSAGES; page += 1) {
+        const events = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: String(TURNS_PAGE), types: ["item/completed", "client/turn/requested"], ...(before ? { beforeSeq: before } : {}) } as never)) as unknown as { seq: number; type: string; createdAt?: number; data?: unknown }[];
+        collectMessages(found, events, MAX_CARD_MESSAGES);
+        if (events.length < TURNS_PAGE) break;
+        before = String(events[events.length - 1]!.seq);
+      }
+      return found.reverse();
+    },
+    thread_work: async ({ environmentId, environmentIds }) => {
+      const rows = (pluginId: string, method: string) =>
+        environmentIds.length === 0
+          ? Promise.resolve({} as Record<string, unknown>)
+          : bb.sdk.plugins.callRpc<Record<string, unknown>>({ pluginId, method, input: { keys: environmentIds }, outputSchema: anyRows, signal: AbortSignal.timeout(WORK_TIMEOUT) }).catch(() => ({}) as Record<string, unknown>);
+      const [git, pulls] = await Promise.all([rows("bb--git", "status"), rows(PR_PLUGIN, "pullRequests")]);
+      return readWork(environmentIds, git, pulls, environmentId);
+    },
+    set_text: async ({ key, value }) => {
+      await settings.experimental_set({ [key]: value } as never);
+      return null;
+    },
+    reset: async () => {
+      await settings.experimental_set(Object.fromEntries(Object.entries(SETTINGS).map(([key, { default: value }]) => [key, value])) as never);
+      return null;
+    },
+  });
+}

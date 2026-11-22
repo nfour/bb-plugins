@@ -1,0 +1,42 @@
+// What the Text settings put on the list: custom properties for values, attributes for the two that CSS keywords carry.
+// Only what differs from the default is written, so an untouched list has none of it. Pure.
+import { SETTINGS, TEXT_KEYS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText } from "./shared.ts";
+
+type Values = Record<string, unknown> | undefined;
+
+const STACKS: Record<string, string> = {
+  sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  serif: 'ui-serif, Georgia, Cambria, "Times New Roman", serif',
+  mono: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  soft: 'ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif',
+};
+
+/** A typed family name, quoted unless it is already a list or quoted. */
+export function fontFamily(choice: string, name: string) {
+  if (choice !== "custom") return STACKS[choice] ?? null;
+  const typed = name.trim();
+  if (!typed || !isTextValue("projectFontName", typed)) return null;
+  return /[,"']/.test(typed) ? typed : `"${typed}", system-ui, sans-serif`;
+}
+
+export type TextLook = { vars: Record<string, string>; attrs: Record<string, string> };
+
+export function textLook(values: Values): TextLook {
+  const vars: Record<string, string> = {};
+  const attrs: Record<string, string> = {};
+  for (const target of TEXT_KEYS) {
+    const keys = TEXT_TARGETS[target];
+    const color = readText(values, keys.color);
+    if (color) vars[`--threaded-${target}-color`] = color;
+    const family = fontFamily(readChoice(values, keys.font), readText(values, keys.fontName));
+    if (family) vars[`--threaded-${target}-font`] = family;
+    const size = readNumber(values, keys.size);
+    if (size !== SETTINGS[keys.size].default) vars[`--threaded-${target}-size`] = `${size}px`;
+    const weight = readChoice(values, keys.weight);
+    if (weight !== "default") vars[`--threaded-${target}-weight`] = weight;
+    const letters = readChoice(values, keys.letters);
+    if (letters !== "asis") attrs[`data-${target}-case`] = letters;
+    if (readBoolean(values, keys.slant)) attrs[`data-${target}-slant`] = "";
+  }
+  return { vars, attrs };
+}

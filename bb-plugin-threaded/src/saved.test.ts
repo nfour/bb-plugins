@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mergeFold, readFolds, readProjects, readSettled, applyChange, mergeSettled, readSectionConfig } from "./saved.ts";
+import { EMPTY_STATE, MAX_FOLDS, MAX_SETTLED, NUMBER_KEYS, SETTINGS, isFoldKey, readNumber } from "./shared.ts";
+
+test("fold keys", () => {
+  for (const key of ["p:prj_1", "s:prj_1:settled", "t:thr_a-b"]) assert.equal(isFoldKey(key), true, key);
+  for (const key of ["", "x:1", "p:", "s:a:B", "p:a b", 3, null]) assert.equal(isFoldKey(key), false, String(key));
+});
+
+test("saved values are read defensively", () => {
+  assert.deepEqual(readFolds(["p:a", "p:a", "bad", 1]), ["p:a"]);
+  assert.deepEqual(readFolds("nope"), []);
+  assert.deepEqual(readSettled({ a: 1, b: "x", c: Number.NaN }), { a: 1 });
+  assert.deepEqual(readSettled([1]), {});
+  assert.deepEqual(readProjects({ order: ["a", 2], omitted: null }), { order: ["a"], omitted: [], sections: {}, colors: {} });
+  assert.deepEqual(readProjects(null), { order: [], omitted: [], sections: {}, colors: {} });
+});
+
+test("mergeFold returns the same array when nothing changes and holds the cap", () => {
+  const folds = ["p:a"];
+  assert.equal(mergeFold(folds, "p:a", true), folds);
+  assert.equal(mergeFold(folds, "p:b", false), folds);
+  assert.deepEqual(mergeFold(folds, "p:b", true), ["p:a", "p:b"]);
+  assert.deepEqual(mergeFold(folds, "p:a", false), []);
+  const full = Array.from({ length: MAX_FOLDS }, (_, index) => `p:${index}`);
+  assert.equal(mergeFold(full, "p:more", true), full);
+});
+
+test("numbers are held to their range", () => {
+  for (const key of NUMBER_KEYS) {
+    const { min, max, default: fallback } = SETTINGS[key];
+    assert.equal(readNumber({ [key]: min - 100 }, key), min);
+    assert.equal(readNumber({ [key]: max + 100 }, key), max);
+    assert.equal(readNumber({ [key]: "x" }, key), fallback);
+    assert.equal(readNumber(undefined, key), fallback);
+  }
+});
+
+test("settling ends a Super Pin, and unsettling does not bring it back", () => {
+  const state = { ...EMPTY_STATE, superPins: ["a", "b"] };
+  const settled = applyChange(state, { kind: "settle", id: "a", at: 9 });
+  assert.deepEqual(settled.superPins, ["b"]);
+  assert.equal(settled.settled.a, 9);
+  const back = applyChange(settled, { kind: "settle", id: "a", at: null });
+  assert.deepEqual(back.superPins, ["b"]);
+  assert.equal(back.settled.a, undefined);
+});
+
+test("a change that changes nothing keeps the object", () => {
+  const state = { ...EMPTY_STATE, superPins: ["a"], settled: { b: 3 } };
+  assert.equal(applyChange(state, { kind: "super", ids: ["a"] }), state);
+  assert.equal(applyChange(state, { kind: "settle", id: "b", at: 3 }), state);
+  assert.equal(applyChange(state, { kind: "settle", id: "c", at: null }), state);
+  assert.equal(applyChange(state, { kind: "sections", projectId: "p", value: null }), state);
+});
+
+test("a saved section config is completed, and junk is refused", () => {
+  assert.deepEqual(readSectionConfig({ order: ["settled", "nope"], off: ["working", 3], folded: "x" }), { order: ["settled", "pinned", "working", "active"], off: ["working"], folded: [] });
+  assert.equal(readSectionConfig("x"), null);
+  assert.equal(readSectionConfig({ off: [] }), null);
+});
+
+test("the settled map keeps the newest past its limit", () => {
+  const full = Object.fromEntries(Array.from({ length: MAX_SETTLED }, (_, index) => [`t${index}`, index + 1]));
+  const next = mergeSettled(full, "new", 999999);
+  assert.equal(Object.keys(next).length, MAX_SETTLED);
+  assert.equal(next.new, 999999);
+  assert.equal(next.t0, undefined);
+});
+
+test("project colours are read defensively", () => {
+  const colors = { a: "#e0559a", b: "red", "": "#000000", c: 4 };
+  assert.deepEqual(readProjects({ colors }).colors, { a: "#e0559a" });
+});

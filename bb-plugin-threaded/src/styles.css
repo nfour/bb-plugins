@@ -1,0 +1,2075 @@
+.threaded-list {
+  --threaded-surface: var(--sidebar, var(--canvas, Canvas));
+  --threaded-line: color-mix(in srgb, currentColor 22%, transparent);
+  --threaded-line-solid: color-mix(in srgb, currentColor 22%, var(--threaded-surface));
+  --threaded-mid: round(down, calc(var(--threaded-row-height) / 2), 1px);
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: clip;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  font-size: 13px;
+  color: var(--ink, CanvasText);
+}
+
+.threaded-item {
+  height: var(--threaded-row-height);
+  contain: layout style paint;
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--threaded-edge, transparent) 38%, transparent);
+}
+
+.threaded-item[data-project-live] {
+  --threaded-edge-live: var(--threaded-live-full);
+  box-shadow: inset 2px 0 0 var(--threaded-edge-live);
+}
+
+.threaded-item[data-kind="super"],
+.threaded-item[data-kind="needs"] {
+  box-shadow: none;
+}
+
+.threaded-item[data-kind="needs"],
+.threaded-item[data-kind="super"],
+.threaded-item[data-kind="project"],
+.threaded-item[data-kind="section"] {
+  position: sticky;
+  z-index: 2;
+  background: var(--threaded-surface);
+  contain: layout style;
+}
+
+.threaded-item[data-kind="needs"],
+.threaded-item[data-kind="super"],
+.threaded-item[data-kind="project"] {
+  top: 0;
+  z-index: 3;
+}
+
+.threaded-item[data-kind="section"] {
+  top: var(--threaded-row-height);
+}
+
+.threaded-gap {
+  height: calc(var(--threaded-row-height) * var(--threaded-gap));
+  contain: strict;
+}
+
+.threaded-header,
+.threaded-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.threaded-header {
+  cursor: pointer;
+}
+
+.threaded-header[data-level="top"] {
+  font-weight: 600;
+}
+
+.threaded-header[data-level="section"] {
+  padding-inline-start: calc(var(--threaded-indent) - 2px);
+  font-size: 11px;
+  color: color-mix(in srgb, currentColor 62%, transparent);
+}
+
+.threaded-header:hover,
+.threaded-row:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.threaded-header:focus-visible,
+.threaded-link:focus-visible,
+.threaded-fold:focus-visible,
+.threaded-stub:focus-visible {
+  outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+  outline-offset: -2px;
+}
+
+.threaded-row {
+  position: relative;
+  /* A root thread's title lines up with its section's label. */
+  padding-inline-start: calc(var(--threaded-depth, 1) * var(--threaded-indent) - 7px);
+}
+
+.threaded-row[data-active] {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+.threaded-row[data-unread] .threaded-label {
+  font-weight: 600;
+}
+
+.threaded-stub {
+  cursor: pointer;
+  opacity: 0.45;
+}
+
+.threaded-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.threaded-fold {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.6;
+}
+
+button.threaded-fold {
+  cursor: pointer;
+}
+
+.threaded-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
+  transform: rotate(90deg);
+}
+
+.threaded-chevron[data-folded] {
+  transform: none;
+}
+
+.threaded-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+}
+
+.threaded-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.threaded-count,
+.threaded-key {
+  flex: none;
+  font-size: 11px;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.threaded-limit {
+  flex: none;
+  color: var(--destructive);
+  font-size: 10px;
+}
+
+.threaded-urgent {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.threaded-urgent[data-urgent="pending"] {
+  background: #e5a50a;
+  opacity: 1;
+}
+
+.threaded-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.threaded-frame {
+  position: relative;
+  flex: 1 1 0;
+  height: 100%;
+  min-height: 0;
+}
+
+.threaded-trigger {
+  display: contents;
+}
+
+.threaded-panel {
+  position: fixed;
+  /* Above BB's phone drawer (45), under its toasts (49) and menus (50). */
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  width: 460px;
+  max-width: calc(100vw - 32px);
+  max-height: min(90vh, calc(100vh - var(--threaded-panel-top, 16px) - 8px));
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--foreground);
+  background: var(--surface-raised-solid, var(--background));
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 12px 36px color-mix(in oklab, black 26%, transparent);
+}
+
+.threaded-panel[data-page] {
+  position: relative;
+  z-index: auto;
+  width: auto;
+  max-width: 620px;
+  max-height: none;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+.threaded-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
+.threaded-titlebar[data-page] {
+  cursor: default;
+}
+
+.threaded-titlebar b {
+  flex: 1;
+  font-weight: 600;
+}
+
+.threaded-titlebar > button:last-child:not(.threaded-reset) {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.threaded-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+.threaded-tabs button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: color-mix(in oklab, var(--foreground) 65%, transparent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.threaded-tabs button[aria-selected="true"] {
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+}
+
+.threaded-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.threaded-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.threaded-opt[data-stack] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.threaded-opt[data-indent] {
+  padding-left: 16px;
+}
+
+.threaded-opt[data-dim],
+.threaded-section-row[data-dim] b {
+  opacity: 0.5;
+}
+
+.threaded-opt-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.threaded-opt-text b {
+  font-weight: 500;
+}
+
+.threaded-opt-text span {
+  font-size: 12px;
+  color: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+.threaded-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+
+.threaded-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--background);
+  transition: translate 120ms;
+}
+
+.threaded-switch[aria-checked="true"] {
+  background: var(--foreground);
+}
+
+.threaded-switch[aria-checked="true"]::after {
+  translate: 12px 0;
+}
+
+.threaded-switch:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.threaded-slide {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.threaded-slide input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--foreground);
+}
+
+.threaded-slide output {
+  width: 44px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.threaded-reset {
+  padding: 3px 9px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 16%, transparent);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.threaded-reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.threaded-scope {
+  display: flex;
+  gap: 8px;
+}
+
+.threaded-scope select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 16%, transparent);
+  border-radius: 6px;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+
+.threaded-sections-head,
+.threaded-section-row {
+  display: grid;
+  grid-template-columns: 1fr 56px 56px 60px;
+  align-items: center;
+  justify-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+
+.threaded-sections-head {
+  font-size: 12px;
+  color: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+.threaded-sections-head > :first-child,
+.threaded-section-row > :first-child {
+  justify-self: start;
+  font-weight: 500;
+}
+
+.threaded-order {
+  display: flex;
+  gap: 2px;
+}
+
+.threaded-order button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.threaded-order button:disabled {
+  opacity: 0.3;
+}
+
+.threaded-segment {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+.threaded-segment button {
+  flex: 1;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: color-mix(in oklab, var(--foreground) 65%, transparent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.threaded-segment button:hover {
+  color: var(--foreground);
+}
+
+.threaded-segment button[aria-checked="true"] {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.threaded-list[data-dragging] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.threaded-list[data-dragging] a {
+  pointer-events: none;
+}
+
+.threaded-marker {
+  position: fixed;
+  z-index: 44;
+  top: var(--threaded-marker-top, 0);
+  left: var(--threaded-marker-left, 0);
+  width: var(--threaded-marker-width, 0);
+  height: var(--threaded-marker-height, 0);
+  pointer-events: none;
+}
+
+.threaded-marker[data-edge=""] {
+  display: none;
+}
+
+.threaded-marker[data-edge="before"],
+.threaded-marker[data-edge="after"] {
+  border-top: 2px solid var(--foreground);
+  margin-top: -1px;
+}
+
+.threaded-marker[data-edge="on"] {
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--foreground) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+
+.threaded-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.threaded-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-sub-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.threaded-card {
+  position: fixed;
+  /* Above the sidebar, under BB's toasts and menus. */
+  z-index: 46;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--foreground);
+  background: var(--surface-raised-solid, var(--background));
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 8px 24px color-mix(in oklab, black 22%, transparent);
+  pointer-events: none;
+}
+
+.threaded-card b {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 600;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.threaded-card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 6px 0 0;
+}
+
+.threaded-card dt {
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-card dd {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: ltr;
+}
+
+.threaded-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.threaded-project-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 26px;
+  padding-right: 4px;
+}
+
+.threaded-project-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.threaded-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--threaded-dot);
+}
+
+.threaded-color {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.threaded-color button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.threaded-color input {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.threaded-color input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.threaded-color input::-webkit-color-swatch {
+  border: 1px solid color-mix(in oklab, var(--foreground) 25%, transparent);
+  border-radius: 50%;
+}
+
+.threaded-icon,
+.threaded-mono {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.threaded-mono {
+  display: grid;
+  place-items: center;
+  background: color-mix(in oklab, var(--threaded-edge, var(--foreground)) 26%, transparent);
+  color: var(--threaded-edge, inherit);
+  font-size: 9px;
+}
+
+.threaded-more {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.threaded-manage {
+  display: grid;
+  gap: 4px;
+  padding: 4px 0 8px;
+}
+
+.threaded-manage div {
+  display: flex;
+  gap: 4px;
+}
+
+.threaded-manage input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 20%, transparent);
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+}
+
+.threaded-reset[data-danger]:enabled,
+.threaded-manage [role="alert"] {
+  color: var(--destructive);
+}
+
+.threaded-header[data-level="section"] .threaded-label {
+  flex: none;
+}
+
+.threaded-section-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  opacity: 0.75;
+}
+
+.threaded-rule {
+  flex: 1;
+  min-width: 8px;
+  height: 1px;
+  margin-inline: 4px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.threaded-status {
+  flex: none;
+  font-size: 11px;
+  color: color-mix(in srgb, currentColor 50%, transparent);
+}
+
+.threaded-status[data-tone="work"] { color: var(--info, #4aa8ff); }
+.threaded-status[data-tone="ask"] { color: #e5a50a; }
+.threaded-status[data-tone="fail"] { color: var(--destructive); }
+.threaded-status[data-tone="new"] { color: var(--success, #3fcf8e); }
+
+.threaded-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: color-mix(in srgb, currentColor 75%, transparent);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.threaded-pill[data-urgent="working"] {
+  background: color-mix(in srgb, var(--info, #4aa8ff) 20%, transparent);
+  color: var(--info, #4aa8ff);
+}
+
+.threaded-pill[data-urgent="pending"] {
+  background: color-mix(in srgb, #e5a50a 22%, transparent);
+  color: #e5a50a;
+}
+
+.threaded-pill-dots {
+  display: inline-flex;
+}
+
+.threaded-pill-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--threaded-surface);
+}
+
+.threaded-pill-dots span + span {
+  margin-inline-start: -3px;
+}
+
+.threaded-actions {
+  display: none;
+  flex: none;
+  gap: 1px;
+}
+
+.threaded-row:hover .threaded-actions,
+.threaded-row:focus-within .threaded-actions {
+  display: inline-flex;
+}
+
+.threaded-row:hover .threaded-status,
+.threaded-row:focus-within .threaded-status {
+  display: none;
+}
+
+.threaded-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: color-mix(in srgb, currentColor 70%, transparent);
+  cursor: pointer;
+}
+
+.threaded-actions button:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit;
+}
+
+.threaded-actions svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Folding sits at the row's far end, so nesting costs no width on the left. */
+.threaded-header-fold {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: auto;
+  opacity: 0.6;
+}
+
+.threaded-count + .threaded-header-fold,
+.threaded-rule + .threaded-header-fold {
+  margin-inline-start: 0;
+}
+
+/* Guide lines: one background per nested row, worked out from the list so windowing cannot
+   break them. Live pieces read one custom property, the place to animate them later. */
+.threaded-guides {
+  --threaded-guide-live: var(--threaded-live-full);
+  --threaded-elbow-reach: calc(var(--threaded-indent) - 10px);
+  --threaded-drop: 10px;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.threaded-color-source {
+  font-size: 11px;
+  white-space: nowrap;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+/* An idle thread has no status icon from bb, so it gets a quiet hollow ring in the same slot. */
+.threaded-glyph:empty::before {
+  content: "";
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 1px solid color-mix(in srgb, currentColor 42%, transparent);
+  border-radius: 50%;
+}
+
+/* The ring is smaller than an icon, so the elbow runs closer to it. */
+.threaded-guides:has(+ .threaded-row .threaded-glyph:empty) {
+  --threaded-elbow-reach: calc(var(--threaded-indent) - 8px);
+  --threaded-drop: 8px;
+}
+
+/* A stub's title lines up with its siblings'. */
+.threaded-row.threaded-stub {
+  gap: 6px;
+}
+
+.threaded-section-sep {
+  flex: none;
+  width: 12px;
+  height: 1px;
+  margin-inline: 2px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.threaded-section-count {
+  flex: none;
+  color: color-mix(in srgb, currentColor 60%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The working spinner takes its project's colour. */
+.threaded-row[data-working] .threaded-glyph,
+.threaded-row[data-working] .threaded-glyph svg {
+  color: var(--threaded-edge, currentColor);
+}
+
+/* A 1px guide line has a half-pixel centre, so the icon sits half a pixel over to share it. */
+.threaded-glyph > *,
+.threaded-glyph:empty::before {
+  margin-block-start: 1px;
+  margin-inline-start: 1px;
+}
+
+/* A parent's ring takes the project colour while something under it works. */
+.threaded-guides[data-path] + .threaded-row .threaded-glyph:empty::before {
+  border-color: var(--threaded-edge, currentColor);
+}
+
+/* The working path's colour phase. Both ends are solid colours: the dim one is the project colour
+   blended into the grey line over the sidebar, so no piece is see-through where lines meet. */
+@property --threaded-guide-live {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --threaded-edge-live {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+.threaded-item {
+  --threaded-live-full: var(--threaded-edge, currentColor);
+  --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) 40%, var(--threaded-line-solid));
+}
+
+@keyframes threaded-phase-guide {
+  0%, 100% { --threaded-guide-live: var(--threaded-live-full); }
+  50% { --threaded-guide-live: var(--threaded-live-dim); }
+}
+
+@keyframes threaded-phase-edge {
+  0%, 100% { --threaded-edge-live: var(--threaded-live-full); }
+  50% { --threaded-edge-live: var(--threaded-live-dim); }
+}
+
+@keyframes threaded-phase-ring {
+  0%, 100% { border-color: var(--threaded-live-full); }
+  50% { border-color: var(--threaded-live-dim); }
+}
+
+/* Stepped to about 15 updates a second: a slow colour fade looks the same and costs a quarter of the frames. */
+@media (prefers-reduced-motion: no-preference) {
+  .threaded-list[data-phase] .threaded-guides[data-live] {
+    animation: threaded-phase-guide 2.4s steps(18) infinite;
+  }
+
+  .threaded-list[data-phase] .threaded-item[data-project-live] {
+    animation: threaded-phase-edge 2.4s steps(18) infinite;
+  }
+
+  .threaded-list[data-phase] .threaded-guides[data-path] + .threaded-row .threaded-glyph:empty::before {
+    animation: threaded-phase-ring 2.4s steps(18) infinite;
+  }
+}
+
+/* The list's own scrollbar lane is the right margin, so rows need only a sliver more. */
+.threaded-row,
+.threaded-header {
+  padding-inline-end: 6px;
+}
+
+.threaded-list::-webkit-scrollbar {
+  display: none;
+}
+
+/* A capped section makes its own room for its scrollbar. */
+.threaded-capped .threaded-row {
+  padding-inline-end: 9px;
+}
+
+/* The section icon centres on the thread icons' line; its label stays on the thread titles' edge. */
+.threaded-section-mark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  margin-inline: -3px 3px;
+}
+
+.threaded-section-mark[data-name]:hover::after {
+  content: attr(data-name);
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: calc(100% + 6px);
+  z-index: 5;
+  padding: 2px 6px;
+  border: 1px solid var(--threaded-line-solid);
+  border-radius: 4px;
+  background: var(--threaded-surface);
+  color: var(--ink, CanvasText);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+  translate: 0 -50%;
+}
+
+/* A parent's pill holds its chevron, folded or open. */
+.threaded-pill {
+  padding-inline: 6px 2px;
+}
+
+.threaded-pill-count {
+  color: color-mix(in oklab, var(--foreground) 48%, transparent);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.threaded-pill svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.threaded-list [data-folding] {
+  overflow: clip;
+}
+
+/* Above the list's own bar, so a box's bar stays reachable where the two share the edge. */
+.threaded-capped {
+  position: relative;
+  z-index: 1;
+  overflow: clip;
+  contain: layout style;
+}
+
+.threaded-capped-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: clip;
+  scrollbar-width: none;
+}
+
+.threaded-capped-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* A wide target around a thin bar, inside the rows' right margin. */
+.threaded-capped-thumb {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 4;
+  width: 8px;
+  touch-action: none;
+  cursor: default;
+}
+
+.threaded-capped-thumb::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--threaded-line-solid);
+  transition: width 120ms ease;
+}
+
+.threaded-capped-thumb:hover::after,
+.threaded-capped-thumb:active::after {
+  width: 5px;
+  background: color-mix(in srgb, currentColor 45%, var(--threaded-surface));
+}
+
+.threaded-capped-thumb[data-idle] {
+  display: none;
+}
+
+/* The list's own scrollbar sits on the sidebar's edge and shows while the pointer is over the list. */
+.threaded-capped-thumb[data-outer] {
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.threaded-frame:hover > .threaded-trigger > .threaded-capped-thumb[data-outer],
+.threaded-capped-thumb[data-outer]:active {
+  opacity: 1;
+}
+
+
+/* A working thread holds the top of its scrolling box once scrolled past. */
+.threaded-item[data-stuck] {
+  position: sticky;
+  top: var(--threaded-stick-top, 0);
+  z-index: 1;
+  background: var(--threaded-surface);
+}
+
+/* A project's title starts where its sections' names do. */
+.threaded-header[data-level="top"] .threaded-icon,
+.threaded-header[data-level="top"] .threaded-mono {
+  margin-inline-end: calc(var(--threaded-indent) - 11px);
+}
+
+/* Settings groups. */
+.threaded-group {
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+
+.threaded-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in oklab, var(--foreground) 78%, transparent);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.threaded-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.threaded-group > summary::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-block-end: 1.5px solid currentColor;
+  border-inline-end: 1.5px solid currentColor;
+  rotate: -45deg;
+  transition: rotate 120ms ease;
+}
+
+.threaded-group[open] > summary::before {
+  rotate: 45deg;
+}
+
+.threaded-group > summary:hover {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+}
+
+.threaded-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 10px 12px;
+}
+
+.threaded-segment {
+  flex-wrap: wrap;
+}
+
+.threaded-font-name {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 16%, transparent);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.threaded-font-name[aria-invalid] {
+  border-color: var(--destructive);
+}
+
+/* Text settings. Each falls back to what the row already has. */
+.threaded-header[data-level="top"] .threaded-label {
+  color: var(--threaded-project-color, inherit);
+  font-family: var(--threaded-project-font, inherit);
+  font-size: var(--threaded-project-size, inherit);
+  font-weight: var(--threaded-project-weight, inherit);
+}
+
+.threaded-header[data-level="section"] .threaded-label {
+  color: var(--threaded-section-color, inherit);
+  font-family: var(--threaded-section-font, inherit);
+  font-size: var(--threaded-section-size, inherit);
+  font-weight: var(--threaded-section-weight, inherit);
+}
+
+.threaded-row .threaded-label {
+  color: var(--threaded-thread-color, inherit);
+  font-family: var(--threaded-thread-font, inherit);
+  font-size: var(--threaded-thread-size, inherit);
+  font-weight: var(--threaded-thread-weight, inherit);
+}
+
+.threaded-row[data-unread] .threaded-label {
+  font-weight: var(--threaded-thread-weight, 600);
+}
+
+.threaded-list[data-project-slant] .threaded-header[data-level="top"] .threaded-label,
+.threaded-list[data-section-slant] .threaded-header[data-level="section"] .threaded-label,
+.threaded-list[data-thread-slant] .threaded-row .threaded-label {
+  font-style: italic;
+}
+
+.threaded-list[data-project-case="words"] .threaded-header[data-level="top"] .threaded-label,
+.threaded-list[data-section-case="words"] .threaded-header[data-level="section"] .threaded-label,
+.threaded-list[data-thread-case="words"] .threaded-row .threaded-label {
+  text-transform: capitalize;
+}
+
+.threaded-list[data-project-case="caps"] .threaded-header[data-level="top"] .threaded-label,
+.threaded-list[data-section-case="caps"] .threaded-header[data-level="section"] .threaded-label,
+.threaded-list[data-thread-case="caps"] .threaded-row .threaded-label {
+  text-transform: uppercase;
+}
+
+.threaded-list[data-project-case="lower"] .threaded-header[data-level="top"] .threaded-label,
+.threaded-list[data-section-case="lower"] .threaded-header[data-level="section"] .threaded-label,
+.threaded-list[data-thread-case="lower"] .threaded-row .threaded-label {
+  text-transform: lowercase;
+}
+
+/* The hover card: against the sidebar's edge, square on that side, its shadow only on the open sides. */
+.threaded-hover {
+  position: fixed;
+  top: 0;
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: calc(100vh - 16px);
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-radius: 0 10px 10px 0;
+  font-size: 12px;
+  color: var(--foreground);
+  background: var(--surface-raised-solid, var(--background));
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 8px 24px color-mix(in oklab, black 22%, transparent);
+  clip-path: inset(-32px -32px -32px 0);
+  translate: 0 var(--threaded-hover-y, 0);
+  will-change: translate;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .threaded-hover[data-placed] {
+    transition: translate 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+.threaded-hover-crumbs {
+  --threaded-edge: var(--threaded-hover-color);
+  --threaded-line-solid: color-mix(in srgb, var(--foreground) 18%, var(--surface-raised-solid, var(--background)));
+  --threaded-live-full: var(--threaded-edge);
+  --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) 40%, var(--threaded-line-solid));
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  margin-inline-start: -3px;
+  font-size: 13px;
+}
+
+/* The crumbs light like the sidebar's working path, in the same phase. The phase property does not
+   inherit, so each lit piece carries it. */
+.threaded-hover-crumb[data-lit] .threaded-glyph,
+.threaded-hover-crumbs i[data-lit] {
+  --threaded-guide-live: var(--threaded-live-full);
+  color: var(--threaded-guide-live);
+}
+
+.threaded-hover-crumb[data-lit] .threaded-glyph svg {
+  color: inherit;
+}
+
+.threaded-hover-crumb[data-lit] .threaded-glyph:empty::before {
+  border-color: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .threaded-hover-crumbs[data-phase] .threaded-hover-crumb[data-lit] .threaded-glyph,
+  .threaded-hover-crumbs[data-phase] i[data-lit] {
+    animation: threaded-phase-guide 2.4s steps(18) infinite;
+  }
+}
+
+/* Centred on the row: the sidebar's optical nudge is for its guide lines. */
+.threaded-hover-crumb .threaded-glyph > *,
+.threaded-hover-crumb .threaded-glyph:empty::before {
+  margin: 0;
+}
+
+.threaded-hover-parent i {
+  line-height: 1;
+}
+
+.threaded-hover-parent {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 3px;
+  min-width: 34px;
+  max-width: 118px;
+  color: color-mix(in oklab, var(--foreground) 58%, transparent);
+  font-size: 12px;
+}
+
+.threaded-hover-parent i {
+  flex: none;
+  font-style: normal;
+  color: color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+
+.threaded-hover-crumb {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 3px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.threaded-hover-crumb-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.threaded-hover-crumb[data-current] {
+  flex: 1 1 0;
+  min-width: 96px;
+  font-weight: 400;
+}
+
+.threaded-hover-crumb:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+.threaded-hover-crumb .threaded-glyph {
+  flex: none;
+}
+
+.threaded-hover-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 1px;
+  margin-inline: -4px;
+}
+
+.threaded-hover-act {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: color-mix(in oklab, var(--foreground) 72%, transparent);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.threaded-hover-act > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.threaded-hover-act:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--foreground) 9%, transparent);
+  color: var(--foreground);
+}
+
+.threaded-hover-act[data-on] {
+  color: color-mix(in oklab, var(--threaded-hover-color) 60%, var(--foreground));
+}
+
+.threaded-hover-act:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.threaded-hover-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 10px;
+  min-width: 0;
+  padding-block-start: 6px;
+  border-block-start: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
+  color: color-mix(in oklab, var(--foreground) 68%, transparent);
+}
+
+.threaded-hover-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.threaded-hover-chip > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.threaded-hover-chip > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  opacity: 0.72;
+}
+
+.threaded-hover-ring {
+  rotate: -90deg;
+  opacity: 1;
+}
+
+.threaded-hover-chip > .threaded-hover-ring {
+  opacity: 1;
+}
+
+.threaded-hover-ring circle {
+  stroke: currentColor;
+}
+
+.threaded-hover-ring circle:first-child {
+  stroke: color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+
+.threaded-hover-agent {
+  display: inline-flex;
+  min-width: 0;
+  margin-inline-start: -6px;
+}
+
+.threaded-hover-agent button:disabled {
+  opacity: 1;
+}
+
+.threaded-hover-swatch {
+  display: inline-flex;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 5px;
+  border-radius: 2px;
+  background: var(--threaded-hover-color);
+}
+
+/* BB's badge slot is always rendered, and says when it holds something. */
+.threaded-hover-meta:not(:has([data-has-items])) {
+  display: none;
+}
+
+.threaded-hover-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block-start: 7px;
+  border-block-start: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+
+.threaded-hover-section h4 {
+  margin: 0 0 2px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: color-mix(in oklab, var(--foreground) 50%, transparent);
+}
+
+.threaded-hover-children {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px 12px;
+}
+
+.threaded-hover-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+
+.threaded-hover-dot[data-tone="work"] { background: var(--threaded-hover-color); }
+.threaded-hover-dot[data-tone="ask"] { background: #e0a030; }
+.threaded-hover-dot[data-tone="fail"] { background: var(--destructive); }
+.threaded-hover-dot[data-tone="new"] { background: var(--foreground); }
+
+.threaded-hover-family {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 5px;
+  margin-inline: -5px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.threaded-hover-family:hover,
+.threaded-hover-port button:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+.threaded-hover-family-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.threaded-hover-family-status,
+.threaded-hover-more {
+  flex: none;
+  font-size: 10.5px;
+  color: color-mix(in oklab, var(--foreground) 50%, transparent);
+}
+
+.threaded-hover-ports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.threaded-hover-port {
+  display: inline-flex;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+.threaded-hover-port button {
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.threaded-hover-port small {
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+/* The search box, at whichever end of the list it was put. */
+.threaded-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 4px 8px;
+  padding: 0 6px 0 8px;
+  border-radius: 6px;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+.threaded-search:focus-within {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+
+.threaded-search svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.threaded-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.threaded-search input::placeholder {
+  color: color-mix(in oklab, var(--foreground) 45%, transparent);
+}
+
+.threaded-search button {
+  flex: none;
+  padding: 0 3px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.threaded-search-empty {
+  padding: 16px 12px;
+  font-size: 12px;
+  text-align: center;
+  color: color-mix(in oklab, var(--foreground) 50%, transparent);
+}
+
+.threaded-list[data-searching] .threaded-header {
+  cursor: default;
+}
+
+/* Every line of the card is one sidebar row tall, so it reads across from the rows beside it. */
+.threaded-hover-crumbs,
+.threaded-hover-actions,
+.threaded-hover-chips,
+.threaded-hover-meta,
+.threaded-hover-section h4,
+.threaded-hover-family,
+.threaded-hover-more,
+.threaded-hover-ports {
+  box-sizing: border-box;
+  flex: none;
+  height: var(--threaded-hover-row);
+}
+
+.threaded-hover-crumb {
+  height: calc(var(--threaded-hover-row) - 2px);
+  padding-block: 0;
+}
+
+.threaded-hover-actions {
+  align-items: center;
+}
+
+.threaded-hover-act {
+  height: min(22px, calc(var(--threaded-hover-row) - 2px));
+}
+
+.threaded-hover-chips {
+  flex-wrap: nowrap;
+  gap: 0 10px;
+  padding-block: 0;
+  overflow: hidden;
+}
+
+.threaded-hover-chip {
+  flex: 0 1 auto;
+}
+
+.threaded-hover-agent {
+  flex: none;
+  align-items: center;
+}
+
+.threaded-hover-agent button {
+  height: calc(var(--threaded-hover-row) - 2px);
+  min-height: 0;
+  padding-block: 0;
+}
+
+.threaded-hover-meta {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.threaded-hover-section {
+  gap: 0;
+  padding-block: 0;
+}
+
+.threaded-hover-section h4 {
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+
+.threaded-hover-children {
+  gap: 0 12px;
+}
+
+.threaded-hover-family {
+  padding-block: 0;
+}
+
+.threaded-hover-more {
+  display: flex;
+  align-items: center;
+}
+
+.threaded-hover-ports {
+  flex-wrap: nowrap;
+  align-items: center;
+  overflow: hidden;
+}
+
+/* The top row, packed: project, parents and thread with only a dash between them. */
+.threaded-hover-crumbs {
+  gap: 1px;
+  margin-inline-start: 0;
+}
+
+.threaded-hover-project,
+.threaded-hover-parent {
+  gap: 1px;
+}
+
+.threaded-hover-project {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 34px;
+  max-width: 118px;
+  color: color-mix(in oklab, var(--foreground) 58%, transparent);
+  font-size: 12px;
+}
+
+.threaded-hover-project > span:not(.threaded-mono) {
+  min-width: 0;
+  margin-inline-start: 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.threaded-hover-project > img,
+.threaded-hover-project > .threaded-mono {
+  flex: none;
+  margin: 0;
+}
+
+.threaded-hover-crumbs i {
+  flex: none;
+  font-style: normal;
+  line-height: 1;
+  color: color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+
+.threaded-hover-crumbs i[data-lit] {
+  color: var(--threaded-guide-live);
+}
+
+.threaded-hover-crumb {
+  gap: 2px;
+  padding-inline: 1px;
+}
+
+.threaded-hover-crumb .threaded-glyph {
+  width: 13px;
+}
+
+/* The card has no padding of its own: each row carries it, so dividers and hovers can run edge to edge. */
+.threaded-hover-crumbs,
+.threaded-hover-chips,
+.threaded-hover-meta,
+.threaded-hover-section {
+  padding-inline: 12px;
+}
+
+.threaded-hover-actions {
+  margin-inline: 0;
+  padding-inline: 8px;
+}
+
+/* A project's icon breathes with its working lines. An image has no colour to phase, so this one is opacity. */
+@keyframes threaded-phase-icon {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .threaded-list[data-phase] .threaded-item[data-kind="project"][data-project-live] :is(.threaded-icon, .threaded-mono),
+  .threaded-hover-crumbs[data-phase] .threaded-hover-project[data-live] > :is(.threaded-icon, .threaded-mono) {
+    animation: threaded-phase-icon 2.4s steps(18) infinite;
+  }
+}
+
+/* The card's own title copies its ID: the icon waits at the row's end until the pointer is on it. */
+.threaded-hover-crumb[data-current] .threaded-hover-crumb-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.threaded-hover-crumb-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-inline-start: auto;
+  padding-inline-start: 4px;
+  color: color-mix(in oklab, var(--foreground) 60%, transparent);
+  opacity: 0;
+}
+
+.threaded-hover-crumb-copy svg {
+  width: 13px;
+  height: 13px;
+}
+
+.threaded-hover-crumb:hover .threaded-hover-crumb-copy,
+.threaded-hover-crumb:focus-visible .threaded-hover-crumb-copy,
+.threaded-hover-crumb[data-copied] .threaded-hover-crumb-copy {
+  opacity: 1;
+}
+
+.threaded-hover-copy {
+  margin-inline: -3px;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.threaded-hover-copy:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+/* The thread's status closes the time row, in the sidebar's own colours. */
+/* Under the messages, at the left, where the timeline says it. */
+.threaded-hover-now {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 12px 6px;
+  font-size: 12px;
+}
+
+.threaded-hover-now[data-tone="work"] {
+  color: var(--muted-foreground);
+}
+
+/* Changes and the pull request widget close the location row. */
+.threaded-hover-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+  padding-inline-start: 6px;
+}
+
+.threaded-hover-diff {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.threaded-hover-diff b {
+  font-weight: 400;
+  color: var(--success, #3fcf8e);
+}
+
+.threaded-hover-diff u {
+  text-decoration: none;
+  color: var(--destructive);
+}
+
+.threaded-hover-pr {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding-inline: 5px 2px;
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  cursor: pointer;
+}
+
+.threaded-hover-pr:hover {
+  background: color-mix(in oklab, var(--foreground) 13%, transparent);
+}
+
+.threaded-hover-pr [data-thread-row-metadata] {
+  flex: none;
+}
+
+.threaded-hover-pr-count {
+  font-size: 10.5px;
+  color: color-mix(in oklab, var(--foreground) 62%, transparent);
+}
+
+.threaded-hover-pr button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: color-mix(in oklab, var(--foreground) 62%, transparent);
+  cursor: pointer;
+}
+
+.threaded-hover-pr button svg {
+  width: 12px;
+  height: 12px;
+  rotate: -90deg;
+}
+
+.threaded-hover-pr[data-open] button svg {
+  rotate: 0deg;
+}
+
+.threaded-hover-prs {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.threaded-hover-prrow {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--threaded-hover-row);
+  padding-inline: 12px;
+  border: 0;
+  background: color-mix(in oklab, var(--foreground) 3%, transparent);
+  color: color-mix(in oklab, var(--foreground) 78%, transparent);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.threaded-hover-prrow:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+.threaded-hover-prrow > i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--threaded-pr);
+}
+
+.threaded-hover-prrow > i,
+.threaded-hover-prmeta[data-state] {
+  --threaded-pr: color-mix(in oklab, var(--foreground) 45%, transparent);
+}
+
+.threaded-hover-prrow > [data-state="open"] { --threaded-pr: var(--success, #3fcf8e); }
+.threaded-hover-prrow > [data-state="merged"] { --threaded-pr: #a371f7; }
+.threaded-hover-prrow > [data-state="closed"] { --threaded-pr: var(--destructive); }
+
+.threaded-hover-prmeta[data-state] {
+  color: var(--threaded-pr);
+}
+
+.threaded-hover-prnum {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-hover-prtitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.threaded-hover-prcheck,
+.threaded-hover-prmeta {
+  flex: none;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-hover-prcheck[data-checks="passing"] { color: var(--success, #3fcf8e); }
+.threaded-hover-prcheck[data-checks="failing"] { color: var(--destructive); }
+.threaded-hover-prcheck[data-checks="pending"] { color: #e5a50a; }
+
+/* The latest messages, two lines each, people on the right as in the timeline. */
+.threaded-hover-messages {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 12px 8px;
+  border-block-start: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+
+.threaded-hover-message {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: color-mix(in oklab, var(--foreground) 74%, transparent);
+}
+
+.threaded-hover-message > span {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.threaded-hover-message[data-role="user"] {
+  flex-direction: row-reverse;
+  padding-inline-start: 24px;
+}
+
+/* In the free space beside the message: right of an agent's, left of a person's bubble. */
+.threaded-hover-message-time {
+  flex: none;
+  align-self: flex-end;
+  margin-inline-start: 8px;
+  font-size: 10px;
+  line-height: 17px;
+  color: color-mix(in oklab, var(--foreground) 38%, transparent);
+}
+
+.threaded-hover-message > span {
+  flex: 0 1 auto;
+}
+
+.threaded-hover-message[data-role="agent"] > span {
+  flex: 1 1 0;
+}
+
+.threaded-hover-message[data-role="user"] > .threaded-hover-message-time {
+  margin-inline: 0 8px;
+}
+
+.threaded-hover-message[data-role="user"] > span {
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--foreground) 9%, transparent);
+  color: var(--foreground);
+}
+
+/* A host name is short and means nothing cut off; the folder and branch give way first. */
+.threaded-hover-chip[data-keep] {
+  flex: none;
+}
