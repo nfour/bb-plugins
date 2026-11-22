@@ -1,4 +1,5 @@
 // Super Pin and Settle in bb's thread menus, offered only while Threaded is the list on the page.
+import { restsSettled } from "./store";
 import { useSyncExternalStore } from "react";
 import {
   experimental_THREAD_ACTION_GROUPS as GROUPS,
@@ -60,7 +61,8 @@ export const settleAction: PluginThreadActionRegistration<Data> = {
   useData,
   item: ({ thread, data: { rpc, saved } }) => {
     if (!store.listMounted()) return null;
-    const on = saved.settled[thread.id] === undefined;
+    const current = store.getThread(thread.id);
+    const on = !(current ? restsSettled(current, saved.settled) : saved.settled[thread.id] !== undefined);
     return {
       label: on ? "Settle" : "Unsettle",
       icon: "Archive",
@@ -135,7 +137,7 @@ export const limitAction: PluginThreadActionRegistration<{ rpc: Rpc }> = {
   title: "Continue After Limit",
   icon: "Clock",
   group: GROUPS.organize,
-  order: 13,
+  order: 14,
   useData: () => ({ rpc: useRpc<typeof rpcContract>() }),
   item: ({ thread, data: { rpc } }) => {
     if (!store.listMounted()) return null;
@@ -163,7 +165,7 @@ export const portsAction: PluginThreadActionRegistration<{ rpc: Rpc; openUrl: (u
   title: "Open Ports",
   icon: "Globe",
   group: GROUPS.organize,
-  order: 14,
+  order: 15,
   useData: () => {
     const navigate = useBbNavigate();
     return { rpc: useRpc<typeof rpcContract>(), openUrl: navigate.openUrl };
@@ -192,7 +194,7 @@ export const stopPortAction: PluginThreadActionRegistration<{ rpc: Rpc }> = {
   title: "Stop Port",
   icon: "Stop",
   group: GROUPS.organize,
-  order: 15,
+  order: 16,
   useData: () => ({ rpc: useRpc<typeof rpcContract>() }),
   item: ({ thread, data: { rpc } }) => {
     if (!store.listMounted()) return null;

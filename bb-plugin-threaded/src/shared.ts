@@ -278,3 +278,6 @@ const COLOR = /^#[0-9a-f]{6}$/;
 export const isColor = (value: unknown): value is string => typeof value === "string" && COLOR.test(value);
 const ID = /^[\w-]{1,80}$/;
 export const isId = (value: unknown): value is string => typeof value === "string" && ID.test(value);
+
+/** The statuses bb gives a thread while it works. */
+export const BUSY_STATUSES: ReadonlySet<string> = new Set(["starting", "active", "stopping"]);

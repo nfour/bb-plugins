@@ -18,11 +18,11 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
 import { agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, contextLabel, contextShare, modelName, refreshStamp, shortCount, shortPath, workingPath } from "./hoverInfo";
-import { ageLabel, standsAlone, statusWord, titleColors } from "./layout";
+import { ageLabel, standsAlone, statusWord, titleColors, sectionOf } from "./layout";
 import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice, type ThreadDetails, type ThreadMessage, type ThreadWork, type WorkPullRequest } from "./shared";
 import { checksWord, familyEnvironments, prStateWord, reviewWord } from "./hoverWork";
 import { IconsOn, ProjectIcon } from "./Items";
-import { isWorking, type Store } from "./store";
+import { isWorking, type Store, restsSettled } from "./store";
 import { syncPhase } from "./phase";
 
 const WIDTH = 300;
@@ -259,7 +259,9 @@ export function rowActions(store: Store<Thread>, rpc: Rpc) {
   const reload = () => rpc.call("state", {}).then(store.load, () => undefined);
   return {
     settle(id: string) {
-      const on = store.getSaved().settled[id] === undefined;
+      const saved = store.getSaved().settled;
+      const current = store.getThread(id);
+      const on = !(current ? restsSettled(current, saved) : saved[id] !== undefined);
       store.apply({ kind: "settle", id, at: on ? Date.now() : null });
       rpc.call("settle", { id, on }).catch(reload);
     },
@@ -417,7 +419,7 @@ function useDetails(rpc: Rpc, id: string, updatedAt: number) {
 
 const works = new Map<string, ThreadWork>();
 
-/** The last reply, changes and pull requests, read once per update of a thread after the card has rested on it. */
+/** Changes and pull requests, read once per update of a thread after the card has rested on it. */
 function useWork(rpc: Rpc, thread: Thread, stamp: number, environmentIds: readonly string[], on: boolean) {
   const key = `${thread.id}:${stamp}`;
   const ids = environmentIds.join(",");
@@ -533,6 +535,9 @@ function FamilyRow({ thread, now, go, apart }: { thread: Thread; now: number; go
 }
 
 function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>; thread: Thread; projects: readonly PluginSidebarProject[]; spot: Open }) {
+  useEffect(() => store.subscribeThread(opened.id, () => {
+    if (!store.getThread(opened.id)) closeCard();
+  }), [store, opened.id]);
   // The host only re-renders when the card opens or moves, so read the thread here to follow its changes.
   const thread = store.getThread(opened.id) ?? opened;
   const rpc = useRpc<typeof rpcContract>();
@@ -565,10 +570,10 @@ function Card({ store, thread: opened, projects, spot }: { store: Store<Thread>;
   const project = projects.find((item) => item.id === thread.projectId);
   const color = saved.projects.colors[thread.projectId] ?? titleColors(projects, saved.projects.colors).get(thread.projectId);
   const isSuper = saved.superPins.includes(id);
-  const isSettled = saved.settled[id] !== undefined;
+  const isSettled = restsSettled(thread, saved.settled);
   const parents = ancestorsOf((other) => store.getThread(other), thread, MAX_PARENTS);
   // A settled child of an unsettled parent is listed in Settled, so the parent's row has no pill for it.
-  const inSettled = (child: Thread) => saved.settled[child.id] !== undefined && standsAlone(child, thread, saved.settled);
+  const inSettled = (child: Thread) => sectionOf(child, saved.settled) === "settled" && standsAlone(child, thread, saved.settled);
   const family = childrenOf(store.threads(), id, MAX_CHILDREN, inSettled);
   const status = statusWord(thread, now);
   const lit = workingPath(store.threads(), isWorking);

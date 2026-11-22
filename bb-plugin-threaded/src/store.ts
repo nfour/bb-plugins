@@ -2,7 +2,7 @@
 // last one by identity and wakes only the listeners of the ids that changed. The layout is rebuilt only when
 // a changed field is one it depends on.
 import { applyChange, mergeFold } from "./saved.ts";
-import { EMPTY_STATE, type Change, type SavedState, type LimitChange, type PortChange, type RowPort, type ThreadLimit } from "./shared.ts";
+import { BUSY_STATUSES, EMPTY_STATE, type Change, type SavedState, type LimitChange, type PortChange, type RowPort, type ThreadLimit } from "./shared.ts";
 
 /** What the store needs of a bb thread. */
 export type StoreThread = {
@@ -25,12 +25,20 @@ export type StoreThread = {
   queuedWork?: string;
 };
 
-const BUSY = new Set(["starting", "active", "stopping"]);
 /** Whether a thread is working; an unknown status counts as idle, as bb's types ask. */
-export const isWorking = (thread: Pick<StoreThread, "status">) => BUSY.has(thread.status);
+export const isWorking = (thread: Pick<StoreThread, "status">) => BUSY_STATUSES.has(thread.status);
 
 /** Waits on the reader's answer, or failed and has not been read. */
 export const needsYou = (thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread">) => thread.hasPendingInteraction || (thread.status === "error" && thread.isUnread === true);
+
+/**
+ * Settled and still resting: not woken by a question, queued work or anything new since it was settled (the rule
+ * BB Sidebar's `resolveShelf` uses, MIT). A woken one is back in play, so Settle settles it again.
+ */
+export const restsSettled = (thread: Pick<StoreThread, "id" | "hasPendingInteraction" | "queuedWork" | "latestAttentionAt">, settled: Readonly<Record<string, number>>) => {
+  const at = settled[thread.id];
+  return at !== undefined && !thread.hasPendingInteraction && (thread.queuedWork ?? "none") === "none" && (thread.latestAttentionAt ?? 0) <= at;
+};
 
 /** Whether a change from `a` to `b` can move a row, add one or change which section it is in. */
 export const movesLayout = (a: StoreThread, b: StoreThread) =>
@@ -59,6 +67,8 @@ export function createStore<T extends StoreThread>() {
   let layoutVersion = 0;
   let activeId: string | null = null;
   let mountedLists = 0;
+  /** Set while the Active sort reads attention times. */
+  let attentionSort = false;
   const activeListeners = new Set<Listener>();
   let saved: SavedState = EMPTY_STATE;
   /** Fold keys with a write of ours on its way; another window's word on them waits until it lands. */
@@ -88,7 +98,7 @@ export function createStore<T extends StoreThread>() {
         if (previous === thread) continue;
         threads.set(thread.id, thread);
         changed.push(thread.id);
-        if (!previous || movesLayout(previous, thread) || (saved.settled[thread.id] !== undefined && wakesSettled(previous, thread))) layout = true;
+        if (!previous || movesLayout(previous, thread) || (saved.settled[thread.id] !== undefined && wakesSettled(previous, thread)) || (previous.latestAttentionAt !== thread.latestAttentionAt && !isWorking(thread) && (attentionSort || needsYou(thread)))) layout = true;
       }
       if (threads.size > next.length) {
         const present = new Set(next.map((thread) => thread.id));
@@ -102,6 +112,9 @@ export function createStore<T extends StoreThread>() {
       changed.forEach(wake);
       if (layout) bumpLayout();
       return { changed, layout };
+    },
+    setAttentionSort(on: boolean) {
+      attentionSort = on;
     },
     getThread: (id: string) => threads.get(id),
     threads: () => threads.values(),

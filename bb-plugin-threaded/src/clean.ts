@@ -1,4 +1,6 @@
 // What settling a thread may close. Pure.
+import { BUSY_STATUSES } from "./shared.ts";
+
 
 export type CleanTerminal = { id: string; threadId: string | null; status: string; lastUserInputAt: number | null };
 export type CleanThread = { id: string; environmentId: string | null; isArchived: boolean; status: string };
@@ -15,8 +17,6 @@ export function planTerminals(sessions: readonly CleanTerminal[], threadId: stri
   return { close, keep: live.length - close.length };
 }
 
-const WORKING = new Set(["starting", "active", "stopping"]);
-
 /** Whether another thread is working right now in this checkout, under this environment or another one on the same path. */
 export function sharesWorkspace(id: string, threads: readonly CleanThread[], workspaces: readonly CleanWorkspace[]): boolean {
   const own = threads.find((thread) => thread.id === id)?.environmentId;
@@ -26,7 +26,7 @@ export function sharesWorkspace(id: string, threads: readonly CleanThread[], wor
   if (!home) return true;
   const same = new Set(workspaces.filter((workspace) => workspace.hostId === home.hostId && workspace.path === home.path).map((workspace) => workspace.id));
   same.add(own);
-  return threads.some((thread) => thread.id !== id && !thread.isArchived && thread.environmentId !== null && same.has(thread.environmentId) && WORKING.has(thread.status));
+  return threads.some((thread) => thread.id !== id && !thread.isArchived && thread.environmentId !== null && same.has(thread.environmentId) && BUSY_STATUSES.has(thread.status));
 }
 
 const count = (value: number, word: string) => `${value} ${word}${value === 1 ? "" : "s"}`;

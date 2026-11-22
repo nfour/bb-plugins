@@ -1,6 +1,6 @@
 // What the list shows, as one flat array of items of equal height. Pure.
 import { ALL_PROJECTS, DEFAULT_SECTIONS, type ActiveSort, type SavedState, type Section } from "./shared.ts";
-import { isWorking, needsYou, type StoreThread } from "./store.ts";
+import { isWorking, needsYou, restsSettled, type StoreThread } from "./store.ts";
 
 export type { Section };
 export const SECTION_TITLES: Record<Section, string> = { pinned: "Pinned", working: "Working", active: "Active", settled: "Settled" };
@@ -106,15 +106,12 @@ export function markGuides(items: Item[]) {
 }
 
 /**
- * One section per thread. Pinned wins over Working. A settled thread with a question, queued work or anything
- * new for the reader since it was settled is back in play (the rule BB Sidebar's `resolveShelf` uses, MIT).
+ * One section per thread. Pinned wins over Working; a settled thread that woke is back in Active.
  */
 export function sectionOf(thread: StoreThread, settled: Readonly<Record<string, number>>): Section {
   if (thread.isPinned) return "pinned";
   if (isWorking(thread)) return "working";
-  const at = settled[thread.id];
-  if (at !== undefined && !thread.hasPendingInteraction && (thread.queuedWork ?? "none") === "none" && (thread.latestAttentionAt ?? 0) <= at) return "settled";
-  return "active";
+  return restsSettled(thread, settled) ? "settled" : "active";
 }
 
 /**
@@ -242,7 +239,7 @@ export function buildLayout(
     const kids = (children.get(thread.id) ?? []).filter((child) => !path.has(child.id));
     const foldKey = kids.length > 0 ? threadFoldKey(thread.id) : null;
     const folded = foldKey !== null && foldedAt(foldKey, true);
-    items.push({ kind: "row", key: `r:${thread.id}`, id: thread.id, depth, foldKey, folded, urgent: folded ? urgency(thread.id, new Set([thread.id])) : null, ...edgeOf(thread.projectId), settled: saved.settled[thread.id] !== undefined, ...(foldKey ? summary(thread.id) : null) });
+    items.push({ kind: "row", key: `r:${thread.id}`, id: thread.id, depth, foldKey, folded, urgent: folded ? urgency(thread.id, new Set([thread.id])) : null, ...edgeOf(thread.projectId), settled: restsSettled(thread, saved.settled), ...(foldKey ? summary(thread.id) : null) });
     if (folded) return;
     const below = new Set(path).add(thread.id);
     for (const child of kids) {

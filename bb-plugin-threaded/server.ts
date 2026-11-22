@@ -15,7 +15,7 @@ import { collectMessages, readWork } from "./src/hoverWork";
 import { decidePolicy, readPullRequest, type PolicyPullRequest, type PolicyRules, type PolicyThread } from "./src/policy";
 import { mergeFold, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
 import { empty, nothing, record, schema, trusted } from "./src/schema";
-import { MAX_CARD_MESSAGES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
+import { BUSY_STATUSES, MAX_CARD_MESSAGES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
 import { readDetails } from "./src/hoverInfo";
 import { BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_SUPER_PINS, isColor, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
 
@@ -164,7 +164,6 @@ const PR_BATCH = 200;
 const PR_TIMEOUT = 60_000;
 const THREAD_PAGE = 500;
 const MAX_KEPT = 5000;
-const BUSY = new Set(["starting", "active", "stopping"]);
 // bb calls only `.parse` on this (checked on 0.50.1); its type asks for a zod schema, which this backend does not carry.
 const anyRows = { parse: (value: unknown) => record(value) } as never;
 
@@ -203,7 +202,8 @@ export default async function plugin(bb: BbPluginApi) {
 
   const settle = async (id: string, on: boolean) => {
     const settled = readSettled(await kv.get("settled"));
-    if ((settled[id] !== undefined) === on) return;
+    // Settling a thread that woke refreshes its time, so it rests again.
+    if (!on && settled[id] === undefined) return;
     const at = on ? Date.now() : null;
     await kv.set("settled", mergeSettled(settled, id, at));
     // By hand: a rule no longer owns it, and one that would settle it again waits for something newer.
@@ -268,7 +268,7 @@ export default async function plugin(bb: BbPluginApi) {
           parentThreadId: thread.parentThreadId,
           isPinned: thread.pinnedAt !== null,
           live:
-            BUSY.has(thread.status) ||
+            BUSY_STATUSES.has(thread.status) ||
             thread.hasPendingInteraction ||
             thread.queuedWork !== "none" ||
             activity.activeWorkflowCount + activity.activeBackgroundAgentCount + activity.activeBackgroundCommandCount + activity.activePlanModeCount > 0,

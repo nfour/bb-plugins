@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_STATE } from "./shared.ts";
-import { createStore, type StoreThread } from "./store.ts";
+import { createStore, restsSettled, type StoreThread } from "./store.ts";
 
 const thread = (id: string, extra: Partial<StoreThread> = {}): StoreThread => ({
   id,
@@ -130,4 +130,26 @@ test("the active listeners hear a switch, and only a real one", () => {
   stop();
   store.setActive("c");
   assert.equal(heard, 2);
+});
+
+test("new attention moves the list only while the sort reads it, or for a thread that needs the reader", () => {
+  const store = createStore();
+  store.ingest([thread("a", { latestAttentionAt: 1 })]);
+  assert.equal(store.ingest([thread("a", { latestAttentionAt: 2 })]).layout, false);
+  store.setAttentionSort(true);
+  assert.equal(store.ingest([thread("a", { latestAttentionAt: 3 })]).layout, true);
+  assert.equal(store.ingest([thread("a", { latestAttentionAt: 4, status: "active" })]).layout, true);
+  assert.equal(store.ingest([thread("a", { latestAttentionAt: 5, status: "active" })]).layout, false);
+  store.setAttentionSort(false);
+  store.ingest([thread("a", { latestAttentionAt: 5, hasPendingInteraction: true })]);
+  assert.equal(store.ingest([thread("a", { latestAttentionAt: 6, hasPendingInteraction: true })]).layout, true);
+});
+
+test("a woken settled thread no longer rests", () => {
+  const settled = { a: 10 };
+  assert.equal(restsSettled(thread("a", { latestAttentionAt: 10 }), settled), true);
+  assert.equal(restsSettled(thread("a", { latestAttentionAt: 11 }), settled), false);
+  assert.equal(restsSettled(thread("a", { hasPendingInteraction: true }), settled), false);
+  assert.equal(restsSettled(thread("a", { queuedWork: "queued" }), settled), false);
+  assert.equal(restsSettled(thread("b"), settled), false);
 });

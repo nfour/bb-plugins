@@ -26,7 +26,7 @@ import { capChain, capHeightFor, flowSegments, foldRun, makeFlow, subFlow, topOf
 import { collapse, expand } from "./foldMotion";
 import { buildLayout, type Item } from "./layout";
 import { CHANNEL, FULL_EXTRA, readBoolean, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
-import { createStore, isWorking } from "./store";
+import { createStore, isWorking, restsSettled } from "./store";
 import { JUMP_ROWS, gapNav, keptIndexes } from "./window";
 
 export const store = createStore<PluginSidebarThread>();
@@ -61,7 +61,6 @@ function useSavedState() {
   );
 }
 
-/** The scroll position as a range of items; state changes only when the range does. */
 // Split so the build does not read the event name as a utility class.
 const WINDOW_SIZE = "re" + "size";
 
@@ -251,7 +250,11 @@ const Windowed = memo(function Windowed({ items, itemHeight, indent, guides, pha
     if (!scroller) return;
     const context = (): DropContext => {
       const saved = store.getSaved();
-      return { thread: (id) => store.getThread(id), settled: saved.settled, superPins: saved.superPins, projectOrder: saved.projects.order, manual: latest.current.sort === "manual" };
+      const isSettled = (id: string) => {
+        const thread = store.getThread(id);
+        return thread !== undefined && restsSettled(thread, saved.settled);
+      };
+      return { thread: (id) => store.getThread(id), isSettled, settled: saved.settled, superPins: saved.superPins, projectOrder: saved.projects.order, manual: latest.current.sort === "manual" };
     };
     const commit = (drop: Drop) => {
       const now = Date.now();
@@ -300,7 +303,7 @@ const Windowed = memo(function Windowed({ items, itemHeight, indent, guides, pha
       detach();
       detachHover();
       scroller.removeEventListener("click", onFoldClick, true);
-    scroller.removeEventListener("click", onAct);
+      scroller.removeEventListener("click", onAct);
       scroller.removeEventListener("keydown", onKey);
     };
   }, [scroller, rpc]);
@@ -415,6 +418,7 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   const saved = useSyncExternalStore(store.subscribeSaved, store.getSaved);
   const stubs = readBoolean(values, "superStubs");
   const sort = readChoice(values, "activeSort") as ActiveSort;
+  useEffect(() => store.setAttentionSort(sort === "recent" || sort === "waiting"), [sort]);
   const needs = readBoolean(values, "needsYou");
   const query = useSearch();
   const only = useMemo(() => searchIds(store.threads(), projects, query), [version, projects, query]);
@@ -467,9 +471,9 @@ const Body = memo(function Body({ onNavigate }: BodyProps) {
   );
 });
 
-/** The only component that reads bb's thread list. It feeds the store and hands stable props down. */
 const noteTitle = (id: string) => store.getThread(id)?.displayTitle;
 
+/** The only component that reads bb's thread list. It feeds the store and hands stable props down. */
 export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const { threads, projects } = experimental_useSidebarThreads();
   // First paint: the effects below have not run yet, so read this render's array.

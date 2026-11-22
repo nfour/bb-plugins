@@ -3,16 +3,15 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { cleanNote, planTerminals, sharesWorkspace, type CleanResult } from "./clean";
 import type { createPorts } from "./portsServer";
-import { CLEAN_CHANNEL, type CleanNotice } from "./shared";
+import { BUSY_STATUSES, CLEAN_CHANNEL, type CleanNotice } from "./shared";
 
-const BUSY = new Set(["starting", "active", "stopping"]);
 
 export function createClean(bb: BbPluginApi, ports: ReturnType<typeof createPorts>, read: { enabled: () => Promise<boolean>; settled: () => Promise<Record<string, number>> }) {
   const cleaning = new Set<string>();
 
   const stillQuiet = async (id: string) => {
     const [thread, settled] = await Promise.all([bb.sdk.threads.get({ threadId: id }), read.settled()]);
-    return settled[id] !== undefined && thread.pinnedAt === null && thread.archivedAt === null && !BUSY.has(thread.status);
+    return settled[id] !== undefined && thread.pinnedAt === null && thread.archivedAt === null && !BUSY_STATUSES.has(thread.status);
   };
 
   const clean = async (id: string): Promise<CleanResult> => {
@@ -33,7 +32,7 @@ export function createClean(bb: BbPluginApi, ports: ReturnType<typeof createPort
       }
     }
 
-    const owned = await ports.owned(id);
+    const owned = await ports.owned(id).catch(() => []);
     if (owned.length === 0) return result;
     const { threads, workspaces } = await ports.rows();
     if (sharesWorkspace(id, threads, workspaces)) {

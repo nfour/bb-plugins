@@ -1,6 +1,6 @@
 // What a drag or an Alt+arrow means: from the flat items and a pointer position to a list of effects. Pure.
 import type { Item } from "./layout.ts";
-import { isId, type Change, type Section } from "./shared.ts";
+import { BUSY_STATUSES, isId, type Change, type Section } from "./shared.ts";
 
 export type Effect =
   | { do: "super"; ids: string[] }
@@ -15,6 +15,8 @@ export type Drop = { index: number; edge: "before" | "after" | "on"; effects: Ef
 
 export type DropThread = { id: string; projectId: string; parentThreadId: string | null; isPinned: boolean; status: string };
 export type DropContext = {
+  /** Settled and not woken since; without it, any settled record counts. */
+  isSettled?: (id: string) => boolean;
   thread: (id: string) => DropThread | undefined;
   settled: Readonly<Record<string, number>>;
   superPins: readonly string[];
@@ -59,11 +61,11 @@ const placed = (ids: readonly string[], id: string, anchor: string, after: boole
 /** What putting a thread in a section changes; null when that section cannot hold it. */
 function intoSection(thread: DropThread, section: Section, context: DropContext): Effect[] | null {
   const { id, isPinned } = thread;
-  const settled = context.settled[id] !== undefined;
+  const settled = context.isSettled ? context.isSettled(id) : context.settled[id] !== undefined;
   const effects: Effect[] = [];
   if (context.superPins.includes(id)) effects.push({ do: "super", ids: context.superPins.filter((item) => item !== id) });
   if (section === "working") return null;
-  if (section === "active" && ["starting", "active", "stopping"].includes(thread.status)) return null;
+  if (section === "active" && BUSY_STATUSES.has(thread.status)) return null;
   if (isPinned !== (section === "pinned")) effects.push({ do: "pin", id, on: section === "pinned" });
   if (settled !== (section === "settled")) effects.push({ do: "settle", id, on: section === "settled" });
   return effects;

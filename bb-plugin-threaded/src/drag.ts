@@ -23,10 +23,7 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
       const rect = element.getBoundingClientRect();
       return { index: Number(element.dataset.threadedIndex), fraction: (clientY - rect.top) / rect.height, top: rect.top };
     }
-    const height = host.itemHeight();
-    const offset = clientY - list.getBoundingClientRect().top + list.scrollTop;
-    const index = Math.floor(offset / height);
-    return { index, fraction: (offset % height) / height, top: list.getBoundingClientRect().top + index * height - list.scrollTop };
+    return { index: -1, fraction: 0, top: 0 };
   };
 
   const onPointerDown = (down: PointerEvent) => {
@@ -39,6 +36,8 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     const from = indexAt(down.clientX, down.clientY).index;
     const kind = host.items()[from]?.kind;
     if (kind !== "row" && kind !== "stub" && kind !== "project") return;
+    // The list can rebuild during a drag (a thread starts working), so the dragged item is found again by key.
+    const key = host.items()[from].key;
 
     let marker: HTMLDivElement | null = null;
     let drop: Drop | null = null;
@@ -54,7 +53,8 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
       else {
         const { index, fraction, top } = indexAt(lastX, Math.min(bounds.bottom - 1, Math.max(bounds.top, lastY)));
         itemTop = top;
-        drop = host.resolve(from, index, fraction);
+        const at = host.items().findIndex((item) => item.key === key);
+        drop = at < 0 ? null : host.resolve(at, index, fraction);
       }
       if (!marker) return;
       marker.dataset.edge = drop?.edge ?? "";

@@ -29,6 +29,8 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 - The page never polls. `state` is read once per mount; other windows' changes arrive on the channel.
 - Pure modules import with the `.ts` extension, so `node --test` runs them.
 
+`restsSettled` (`src/store.ts`) is the one test for settled: a woken thread has a record but does not rest, so every Settle control offers Settle.
+
 ## Never in a probe
 
 With Clean On Settle on, settling a real thread closes its terminals and stops its processes. Probes must not settle a thread that has either.
@@ -54,6 +56,8 @@ From Project Title (`titleColors`): an RGB colour seeded from the title, unique 
 ## Drag
 
 `src/drop.ts` is pure: from the items and a pointer position to a list of effects, which the page applies at once where they are saved state and the backend's `move` RPC performs in order. `src/drag.ts` holds the pointer work and finds the item by hit test, because a stuck header sits over the row scrolled under it. Past the list's sides the drag ends and bb's split drag takes over. Real pin, pin-order and parent writes were only checked as the effects sent, with the request stubbed, so no real thread changed.
+
+The dragged item is held by key, not index: the list can rebuild during a drag. A point over no row resolves to no drop.
 
 ## Capped sections and folds
 
