@@ -4,18 +4,18 @@ import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, u
 import { createPortal } from "react-dom";
 import { experimental_Icon as Icon, useBbNavigate, useRealtime, useRpc, useSettings, type PluginSidebarProject, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, contextLabel, contextShare, workStamp, messageHref, refreshStamp, shortCount, shortPath, workingPath } from "./hoverInfo";
+import { aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, contextLabel, contextShare, workStamp, messageHref, refreshStamp, shortCount, shortPath, workingPath, startGlide } from "./hoverInfo";
 import { ageLabel, standsAlone, statusWord, titleColors, sectionOf } from "./layout";
 import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice } from "./shared";
 import { familyEnvironments } from "./hoverWork";
-import { IconsOn, ProjectIcon } from "./Items";
-import { addPin, clearPinLayer, getPins, isPinnedKey, MiniComposer, PinBar, PinButton, pinLayer, pinStyle, raisePin, removePin, setPinWriter, subscribePins, syncPins, type Pinned } from "./PinnedCard";
+import { IconsOn, ProjectIcon, SuperPinIcon } from "./Items";
+import { addPin, callOutPin, clearPinLayer, getPins, isPinnedKey, MiniComposer, PinBar, PinButton, pinLayer, pinStyle, raisePin, removePin, setPinWriter, subscribePins, syncPins, type Pinned } from "./PinnedCard";
 import { MessageTipHost } from "./MessageTip";
 import { ProjectCard } from "./ProjectCard";
 import { isWorking, type Store, restsSettled } from "./store";
 import { syncPhase } from "./phase";
-import { words, clock, ago, Act, Chip, ContextRing, AgentChip, Crumb, LOADING, PrWidget, PrRow, FamilyRow } from "./hoverParts";
-import { details, useDetails, useWork, useMessages } from "./hoverData";
+import { words, clock, ago, Act, Chip, ContextRing, AgentChip, Crumb, TitleEdit, LOADING, PrWidget, PrRow, FamilyRow, StatusIcon, CrumbRow } from "./hoverParts";
+import { details, useDetails, useWork, refreshMessages, useMessages } from "./hoverData";
 
 const WIDTH = 300;
 const MARGIN = 8;
@@ -83,6 +83,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
   const close = () => {
     endHold();
     clear();
+    callOutPin(null);
     over = null;
     onCard = false;
     last = null;
@@ -104,8 +105,11 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
     const row = over;
     const id = hoverKey(row);
     if (!row || !id || !row.isConnected || open?.id === id) return;
-    // Already on screen as a kept card.
-    if (isPinnedKey(id)) return set(null);
+    // Already on screen as a kept card: that card lights up instead.
+    if (isPinnedKey(id)) {
+      callOutPin(id);
+      return set(null);
+    }
     set({ id, edge: edgeOf(), rowTop: row.getBoundingClientRect().top });
   };
   const showSoon = (wait: number) => {
@@ -128,6 +132,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
     // A header sliding under a still pointer is not the pointer leaving its row.
     if (!row && open && still) return;
     over = row;
+    callOutPin(null);
     const wait = delay();
     if (!row || wait === null) {
       if (open) closeSoon();
@@ -146,6 +151,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
   };
   const onLeave = () => {
     over = null;
+    callOutPin(null);
     // React reports entering the card before the browser reports leaving the list.
     if (onCard) return;
     if (open) closeSoon();
@@ -179,7 +185,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
   };
   leaveCard = () => {
     // A colour picker's popup is outside the card; losing focus calls this again.
-    if (document.activeElement?.matches?.(".threaded-hover input[type=color], .threaded-hover textarea")) return;
+    if (document.activeElement?.matches?.(".threaded-hover input[type=color], .threaded-hover textarea, .threaded-hover-title-edit input")) return;
     onCard = false;
     over = null;
     closeSoon();
@@ -302,11 +308,39 @@ function openFullMenu(id: string, x: number, y: number) {
 const MAX_PARENTS = 3;
 let linkCount = 0;
 
-/** Moves to one message through BB's own link. A counter makes each click a new address, so the same message scrolls again. */
-function openMessage(href: string) {
-  linkCount += 1;
-  history.pushState(null, "", `${href}&go=${linkCount}`);
-  dispatchEvent(new PopStateEvent("popstate"));
+/** How long BB gets to open the thread before the jump to its message is dropped. */
+const OPEN_WAIT = 1500;
+
+/**
+ * Opens the thread through BB, so its history loads as on any other open, then moves to the message with BB's own link.
+ * A counter makes each click a new address, so the same message scrolls again.
+ */
+export function openMessage(threadId: string, href: string, toThread: (id: string) => void) {
+  const go = ++linkCount;
+  const hash = `${href.slice(href.indexOf("#"))}&go=${go}`;
+  const here = () => location.pathname.endsWith(`/threads/${encodeURIComponent(threadId)}`);
+  const key = () => Math.random().toString(36).slice(2, 10);
+  const address = () => `${location.pathname}${location.search}${hash}`;
+  const announce = (state: unknown) => dispatchEvent(new PopStateEvent("popstate", { state }));
+  if (here()) {
+    const state = { usr: null, key: key(), idx: (history.state?.idx ?? 0) + 1 };
+    history.pushState(state, "", address());
+    return announce(state);
+  }
+  toThread(threadId);
+  const started = performance.now();
+  const land = () => {
+    if (go !== linkCount || performance.now() - started > OPEN_WAIT) return;
+    if (!here()) return void requestAnimationFrame(land);
+    // In place of the entry BB just added, so Back returns to the thread the click came from.
+    requestAnimationFrame(() => {
+      if (go !== linkCount || !here()) return;
+      const state = { ...history.state, key: key() };
+      history.replaceState(state, "", address());
+      announce(state);
+    });
+  };
+  requestAnimationFrame(land);
 }
 
 function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thread>; thread: Thread; projects: readonly PluginSidebarProject[]; spot: Open; pin?: Pinned }) {
@@ -336,6 +370,7 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
     const timer = setTimeout(() => setCopied(null), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
+  const [renaming, setRenaming] = useState<string | null>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !menuHeld && !pin) closeCard();
@@ -350,7 +385,8 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
   const id = thread.id;
   const project = projects.find((item) => item.id === thread.projectId);
   const color = saved.projects.colors[thread.projectId] ?? titleColors(projects, saved.projects.colors).get(thread.projectId);
-  const isSuper = saved.superPins.includes(id);
+  const superOn = readBoolean(values, "superPinsOn");
+  const isSuper = superOn && saved.superPins.includes(id);
   const isSettled = restsSettled(thread, saved.settled);
   const parents = ancestorsOf((other) => store.getThread(other), thread, MAX_PARENTS);
   // A settled child of an unsettled parent is listed in Settled, so the parent's row has no pill for it.
@@ -367,9 +403,11 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
   const info = useDetails(rpc, id, stamp);
   const share = info ? contextShare(info) : null;
   const wantsWork = readBoolean(values, "hoverChanges");
-  const read = useMessages(rpc, id, `${thread.updatedAt}:${thread.status}:${thread.hasPendingInteraction}`, readNumber(values, "hoverMessages"), readBoolean(values, "hoverReply"));
+  const read = useMessages(rpc, id, `${thread.updatedAt}:${thread.status}:${thread.hasPendingInteraction}:${thread.queuedWork}`, readNumber(values, "hoverMessages"), readBoolean(values, "hoverReply"));
   // A question bb no longer has waiting is history, whatever its log says.
   const latest = thread.hasPendingInteraction ? read : read?.filter((message) => message.role !== "question");
+  const history = latest?.filter((message) => message.role !== "queued");
+  const queue = latest?.filter((message) => message.role === "queued") ?? [];
   const environmentIds = familyEnvironments(store.threads(), thread, MAX_WORK_ENVIRONMENTS);
   const work = useWork(rpc, thread, workStamp(thread.updatedAt, isWorking(thread)), environmentIds, wantsWork);
   const showPrs = prsOpen === id && (work?.prs.length ?? 0) > 0 && readBoolean(values, "hoverChanges");
@@ -382,7 +420,7 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
     // Selecting text in a message is not a click on it.
     if (getSelection()?.toString()) return;
     dismiss();
-    openMessage(messageHref(thread.projectId, id, seq, project?.isPersonal ?? false));
+    openMessage(id, messageHref(thread.projectId, id, seq, project?.isPersonal ?? false), navigate.toThread);
   };
   const copy = (name: string, text: string) => {
     void navigator.clipboard.writeText(text).then(() => setCopied(name), () => undefined);
@@ -426,14 +464,14 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
     // The first place is not a move: the glide starts after it.
     if ("placed" in card.dataset) return;
     syncPhase(card);
-    const frame = requestAnimationFrame(() => (card.dataset.placed = ""));
-    return () => cancelAnimationFrame(frame);
+    return startGlide(card);
   });
 
   return createPortal(
     <div
       ref={node}
       className="threaded-hover"
+      data-phase={show("phaseLines") ? "" : undefined}
       role="dialog"
       aria-label={thread.displayTitle}
       data-pinned={pin ? "" : undefined}
@@ -459,8 +497,9 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
         <div className="threaded-hover-actions">
           <Act icon="MoreHorizontal" title="All of bb's thread actions" disabled={!rowOf(id)} onClick={(event) => openFullMenu(id, event.clientX, event.clientY)} />
           <Act icon="Pin" label={thread.isPinned ? "Unpin" : "Pin"} title={thread.isPinned ? "Unpin" : "Pin in its project"} on={thread.isPinned} onClick={() => actions.pin(id)} />
-          <Act icon="Star" label="Super Pin" title={isSuper ? "Remove Super Pin" : "Super Pin"} on={isSuper} onClick={() => actions.superPin(id)} />
+          {superOn ? <Act icon={<SuperPinIcon />} label="Super Pin" title={isSuper ? "Remove Super Pin" : "Super Pin"} on={isSuper} onClick={() => actions.superPin(id)} /> : null}
           <Act icon="Check" label={isSettled ? "Unsettle" : "Settle"} title={isSettled ? "Unsettle" : "Settle"} on={isSettled} onClick={() => actions.settle(id)} />
+          <Act icon="Edit" label="Rename" title="Rename this thread" on={renaming === id} onClick={() => setRenaming(id)} />
           <Act
             icon="PanelRight"
             label="Split"
@@ -474,24 +513,9 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
           {limit && !limit.continueId && !limit.retrying && limit.resetsAt !== null ? <Act icon="Clock" label="Continue" title="Continue after the limit resets" onClick={() => void rpc.call("limit_continue", { id, at: null }).catch(() => undefined)} /> : null}
         </div>
       ) : null}
-      <div className="threaded-hover-crumbs" data-phase={show("phaseLines") ? "" : undefined}>
-        {project ? (
-          <span className="threaded-hover-project" data-live={projectWorks || undefined} title={`Project ${project.name}`}>
-            <IconsOn.Provider value={show("projectIcons")}>
-              <ProjectIcon projectId={project.id} title={project.name} />
-            </IconsOn.Provider>
-            <span>{project.name}</span>
-            <i data-lit={lit.has((parents[0] ?? thread).id) || undefined} aria-label="contains">—</i>
-          </span>
-        ) : null}
-        {parents.map((parent, index) => (
-          <span key={parent.id} className="threaded-hover-parent">
-            <Crumb thread={parent} lit={lit.has(parent.id)} go={go} />
-            <i data-lit={lit.has((parents[index + 1] ?? thread).id) || undefined} aria-label="contains">—</i>
-          </span>
-        ))}
-        <Crumb thread={thread} lit={lit.has(id)} go={go} current />
-      </div>
+      <CrumbRow project={project} projectWorks={projectWorks} parents={parents} thread={thread} lit={lit} go={go} phase={show("phaseLines")} icons={show("projectIcons")}>
+        {renaming === id ? <TitleEdit thread={thread} onDone={() => setRenaming(null)} /> : <Crumb thread={thread} lit={lit.has(id)} go={go} current />}
+      </CrumbRow>
       {show("hoverTimes") ? (
         <div className="threaded-hover-chips">
           <Chip icon="Clock" title={`Updated ${ago(thread.updatedAt, now)}`}>{ago(thread.updatedAt, now)}</Chip>
@@ -546,8 +570,8 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
           }}
         >
           {latest === undefined ? <p className="threaded-hover-message" data-role="agent">{LOADING}</p> : null}
-          {latest?.length === 0 ? <p className="threaded-hover-message" data-role="agent">No messages yet</p> : null}
-          {latest?.map((message, index) => (
+          {history?.length === 0 && queue.length === 0 ? <p className="threaded-hover-message" data-role="agent">No messages yet</p> : null}
+          {history?.map((message, index) => (
             <p
               key={message.seq ?? index}
               className="threaded-hover-message"
@@ -579,6 +603,19 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
               )}
             </p>
           ))}
+          {queue.length ? (
+            <div className="threaded-hover-queue">
+              {queue.map((message) => (
+                <p key={message.queuedId} className="threaded-hover-message" data-role="queued" data-failed={message.label === "Not sent" || undefined} title={message.text}>
+                  <span>
+                    <b className="threaded-hover-from">{message.label}{message.sendAt ? ` ${new Date(message.sendAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</b>
+                    {message.text}
+                    {message.attached ? <small className="threaded-hover-attached">{message.attached}</small> : null}
+                  </span>
+                </p>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {nowWord && !show("hoverComposer") ? <div className="threaded-hover-now threaded-status" data-tone={status.tone}>{nowWord}</div> : null}
@@ -586,16 +623,18 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
         <MiniComposer
           key={id}
           id={id}
+          projectId={thread.projectId}
           title={thread.displayTitle}
           details={
             <>
               {agentDetails}
-              <span className="threaded-mini-now threaded-status" data-tone={status.tone}>{nowWord ?? "Idle"}</span>
+              <span className="threaded-mini-now threaded-status" data-tone={status.tone}><StatusIcon thread={thread} tone={status.tone} />{nowWord ?? "Idle"}</span>
             </>
           }
           working={isWorking(thread)}
           onSent={() => {
             followsEnd.current = true;
+            refreshMessages(id);
           }}
         />
       ) : null}
@@ -680,23 +719,14 @@ export function HoverHost({ store, projects }: { store: Store<Thread>; projects:
   });
   const tipsOn = canHover && readBoolean(values, "hoverCard") && readBoolean(values, "hoverReply") && readBoolean(values, "hoverMessageTip") && (spot !== null || pinned.length > 0);
   const kept = [<MessageTipHost key="message-tip" active={tipsOn} hold={enterProjectCard} release={leaveProjectCard} />, ...keptCards];
-  if (spot?.id.startsWith(PROJECT_KEY)) {
-    const projectId = spot.id.slice(PROJECT_KEY.length);
-    const project = list.find((item) => item.id === projectId);
-    if (!project) return kept;
-    return (
-      <>
-        {kept}
-        <ProjectCard key={project.id} project={project} left={cardLeft(spot.edge, readNumber(values, "hoverWidth"), innerWidth)} rowTop={spot.rowTop} place={placeCard} onEnter={enterProjectCard} onLeave={leaveProjectCard} close={closeProjectCard} onPin={(card) => keepCard(spot.id, card)} />
-      </>
-    );
-  }
-  const thread = spot ? store.getThread(spot.id) : undefined;
-  if (!spot || !thread) return kept;
+  // One shape whether or not a hover card is open: a different one would remount every kept card.
+  const project = spot?.id.startsWith(PROJECT_KEY) ? list.find((item) => item.id === spot.id.slice(PROJECT_KEY.length)) : undefined;
+  const thread = spot && !spot.id.startsWith(PROJECT_KEY) ? store.getThread(spot.id) : undefined;
   return (
     <>
       {kept}
-      <Card store={store} thread={thread} projects={list} spot={spot} />
+      {spot && project ? <ProjectCard key={project.id} project={project} left={cardLeft(spot.edge, readNumber(values, "hoverWidth"), innerWidth)} rowTop={spot.rowTop} place={placeCard} onEnter={enterProjectCard} onLeave={leaveProjectCard} close={closeProjectCard} onPin={(card) => keepCard(spot.id, card)} /> : null}
+      {spot && thread ? <Card store={store} thread={thread} projects={list} spot={spot} /> : null}
     </>
   );
 }

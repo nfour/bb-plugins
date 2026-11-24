@@ -1,6 +1,9 @@
 // The small pieces a hover card is drawn from. No state of their own beyond a tooltip or a fold.
-import type { MouseEvent, ReactNode } from "react";
-import { experimental_Icon as Icon, experimental_ProviderIcon as ProviderIcon, experimental_ProviderModelPicker as ModelPicker, experimental_ThreadRowMetadata as RowMetadata, experimental_ThreadStatusGlyph as StatusGlyph, useSidebarThreadRowStatus, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
+import { ThreadGlyph } from "./Spinner";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { experimental_Icon as Icon, experimental_ProviderIcon as ProviderIcon, experimental_ProviderModelPicker as ModelPicker, experimental_ThreadRowMetadata as RowMetadata, useSidebarThreadRowStatus, type PluginSidebarThread, useSdk } from "@get-bb/plugin-sdk/app";
+import type { PluginSidebarProject } from "@get-bb/plugin-sdk/app";
+import { IconsOn, ProjectIcon } from "./Items";
 import { agentName, shortCount } from "./hoverInfo";
 import { ageLabel, statusWord } from "./layout";
 import type { ThreadDetails, WorkPullRequest } from "./shared";
@@ -12,10 +15,10 @@ export const words = (text: string) => text.split(/[-_ ]+/).filter(Boolean).map(
 export const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 export const ago = (at: number | undefined, now: number) => (at === undefined ? null : ageLabel(at, now) === "now" ? "just now" : `${ageLabel(at, now)} ago`);
 
-export function Act({ icon, label, title, on, disabled, onClick }: { icon: string; label?: string; title: string; on?: boolean; disabled?: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void }) {
+export function Act({ icon, label, title, on, disabled, onClick }: { icon: string | ReactNode; label?: string; title: string; on?: boolean; disabled?: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void }) {
   return (
     <button type="button" className="threaded-hover-act" title={title} data-on={on || undefined} disabled={disabled} aria-label={label ? undefined : title} onClick={onClick}>
-      <Icon name={icon} aria-hidden />
+      {typeof icon === "string" ? <Icon name={icon} aria-hidden /> : icon}
       {label ? <span>{label}</span> : null}
     </button>
   );
@@ -73,7 +76,41 @@ function CrumbGlyph({ thread }: { thread: Thread }) {
   const rowStatus = useSidebarThreadRowStatus(thread.id);
   return (
     <span className="threaded-glyph">
-      <StatusGlyph indicator={thread.indicator} rowStatus={rowStatus} size="compact" />
+      <ThreadGlyph indicator={thread.indicator} rowStatus={rowStatus} size="compact" />
+    </span>
+  );
+}
+
+/** project — parents — thread, each opening its thread. `children` replaces the last crumb, for renaming it. */
+export function CrumbRow({ project, projectWorks, parents, thread, lit, go, phase, icons, children }: { project: PluginSidebarProject | undefined; projectWorks: boolean; parents: readonly Thread[]; thread: Thread; lit: ReadonlySet<string>; go: (id: string) => void; phase: boolean; icons: boolean; children?: ReactNode }) {
+  return (
+    <div className="threaded-hover-crumbs" data-phase={phase ? "" : undefined}>
+      {project ? (
+        <span className="threaded-hover-project" data-live={projectWorks || undefined} title={`Project ${project.name}`}>
+          <IconsOn.Provider value={icons}>
+            <ProjectIcon projectId={project.id} title={project.name} />
+          </IconsOn.Provider>
+          <span>{project.name}</span>
+          <i data-lit={lit.has((parents[0] ?? thread).id) || undefined} aria-label="contains">—</i>
+        </span>
+      ) : null}
+      {parents.map((parent, index) => (
+        <span key={parent.id} className="threaded-hover-parent">
+          <Crumb thread={parent} lit={lit.has(parent.id)} go={go} />
+          <i data-lit={lit.has((parents[index + 1] ?? thread).id) || undefined} aria-label="contains">—</i>
+        </span>
+      ))}
+      {children ?? <Crumb thread={thread} lit={lit.has(thread.id)} go={go} current />}
+    </div>
+  );
+}
+
+/** The row's own status icon, animated the same way, beside a status in the card. */
+export function StatusIcon({ thread, tone }: { thread: Thread; tone: string }) {
+  const rowStatus = useSidebarThreadRowStatus(thread.id);
+  return (
+    <span className="threaded-glyph threaded-status-icon" data-tone={tone}>
+      <ThreadGlyph indicator={thread.indicator} rowStatus={rowStatus} size="compact" />
     </span>
   );
 }
@@ -85,6 +122,59 @@ export function Crumb({ thread, lit, go, current }: { thread: Thread; lit: boole
       <CrumbGlyph thread={thread} />
       <span className="threaded-hover-crumb-title">{thread.displayTitle}</span>
     </button>
+  );
+}
+
+/** The card's own title, editable. Enter or leaving the box saves, Escape keeps the old title; a failed save stays open. */
+export function TitleEdit({ thread, onDone }: { thread: Thread; onDone: () => void }) {
+  const sdk = useSdk();
+  const [draft, setDraft] = useState(thread.displayTitle);
+  const [state, setState] = useState<"edit" | "saving" | "failed">("edit");
+  const input = useRef<HTMLInputElement>(null);
+  const closing = useRef(false);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  const finish = (save: boolean) => {
+    if (closing.current) return;
+    closing.current = true;
+    const title = draft.trim();
+    if (!save || !title || title === thread.displayTitle) return onDone();
+    setState("saving");
+    sdk.threads.update({ threadId: thread.id, title }).then(onDone, () => {
+      closing.current = false;
+      setState("failed");
+      input.current?.focus();
+    });
+  };
+  return (
+    <span className="threaded-hover-crumb threaded-hover-title-edit" data-current="" data-failed={state === "failed" || undefined}>
+      <CrumbGlyph thread={thread} />
+      <input
+        ref={input}
+        value={draft}
+        readOnly={state === "saving"}
+        maxLength={200}
+        aria-label={`Rename ${thread.displayTitle}`}
+        title={state === "failed" ? "Could not rename this thread" : undefined}
+        onChange={(event) => {
+          setDraft(event.currentTarget.value);
+          if (state === "failed") setState("edit");
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            finish(true);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            finish(false);
+          }
+        }}
+        onBlur={() => (state === "failed" ? onDone() : finish(true))}
+      />
+    </span>
   );
 }
 

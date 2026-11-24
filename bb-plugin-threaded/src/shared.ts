@@ -11,8 +11,8 @@ type ChoiceDef = Common & { type: "select"; default: string; options: string[]; 
  * read off it. A setting is added here when the feature that reads it is built, never ahead of it.
  */
 export const SETTINGS = {
-  rowHeight: { type: "number", label: "Row height (px)", short: "Row height", hint: "24 to 48 pixels", unit: "px", default: 26, min: 24, max: 48 },
-  indent: { type: "number", label: "Nesting indent (px)", short: "Nesting indent", hint: "12 to 24 pixels per level", unit: "px", default: 14, min: 12, max: 24 },
+  rowHeight: { type: "number", label: "Row height (px)", short: "Row height", hint: "How tall each row in the list is", unit: "px", default: 26, min: 24, max: 48 },
+  indent: { type: "number", label: "Nesting indent (px)", short: "Nesting indent", hint: "How far each level of children steps in", unit: "px", default: 14, min: 12, max: 24 },
   activeSort: {
     type: "select",
     label: "Active order",
@@ -31,6 +31,15 @@ export const SETTINGS = {
     options: ["compact", "full"],
     experimental_optionLabels: { compact: "Compact", full: "Full" },
   },
+  spinner: {
+    type: "select",
+    label: "Working spinner",
+    short: "Spinner",
+    hint: "Used everywhere a thread shows it is working",
+    default: "bb",
+    options: ["bb", "arc", "orbit", "breathe", "dots"],
+    experimental_optionLabels: { bb: "BB", arc: "Arc", orbit: "Orbit", breathe: "Breathe", dots: "Dots" },
+  },
   foldMotion: { type: "boolean", label: "Fold animation", short: "Fold animation", hint: "Threads and sections slide open and shut", default: true },
   capSections: { type: "boolean", label: "Cap section height", short: "Cap section height", hint: "A long section scrolls inside its own box", default: true },
   capUnit: {
@@ -42,8 +51,8 @@ export const SETTINGS = {
     options: ["view", "pixels"],
     experimental_optionLabels: { view: "View height", pixels: "Pixels" },
   },
-  capView: { type: "number", label: "Section cap (% of window)", short: "Section cap", hint: "10 to 90 percent of the window", unit: "vh", default: 30, min: 10, max: 90 },
-  capPixels: { type: "number", label: "Section cap (px)", short: "Section cap", hint: "120 to 1200 pixels", unit: "px", default: 320, min: 120, max: 1200 },
+  capView: { type: "number", label: "Section cap (% of window)", short: "Max height", hint: "A section taller than this share of the window scrolls inside its own box", unit: "vh", default: 30, min: 10, max: 90 },
+  capPixels: { type: "number", label: "Section cap (px)", short: "Max height", hint: "A section taller than this scrolls inside its own box", unit: "px", default: 320, min: 120, max: 1200 },
   capChildren: { type: "boolean", label: "Cap child threads", short: "Cap child threads", hint: "A parent's long list of children scrolls inside its own box", default: true },
   capChildUnit: {
     type: "select",
@@ -54,66 +63,82 @@ export const SETTINGS = {
     options: ["view", "pixels"],
     experimental_optionLabels: { view: "View height", pixels: "Pixels" },
   },
-  capChildView: { type: "number", label: "Child cap (% of window)", short: "Child cap", hint: "10 to 90 percent of the window", unit: "vh", default: 20, min: 10, max: 90 },
-  capChildPixels: { type: "number", label: "Child cap (px)", short: "Child cap", hint: "120 to 1200 pixels", unit: "px", default: 240, min: 120, max: 1200 },
+  capChildView: { type: "number", label: "Child cap (% of window)", short: "Max height", hint: "A parent's children taller than this share of the window scroll inside their own box", unit: "vh", default: 20, min: 10, max: 90 },
+  capChildPixels: { type: "number", label: "Child cap (px)", short: "Max height", hint: "A parent's children taller than this scroll inside their own box", unit: "px", default: 240, min: 120, max: 1200 },
   stickWorking: { type: "boolean", label: "Keep working threads in view", short: "Keep working threads in view", hint: "In a scrolling box, a working thread stays at the top once you scroll past it", default: true },
   activityFade: { type: "boolean", label: "Activity Fade", short: "Activity Fade", hint: "Thread and project titles drift to one colour the longer they sit quiet", default: false },
+  rowActiveColor: { type: "string", label: "Open thread colour", short: "Open thread colour", hint: "The highlight on the thread you have open; follows the theme until you pick one", default: "" },
+  rowActiveAlpha: { type: "number", label: "Open thread strength (percent)", short: "Open thread strength", hint: "How strongly that colour shows, 0 to 100 percent", unit: "%", default: 13, min: 0, max: 100 },
+  rowHoverColor: { type: "string", label: "Hover colour", short: "Hover colour", hint: "The highlight on a row under the pointer; follows the theme until you pick one", default: "" },
+  rowHoverAlpha: { type: "number", label: "Hover strength (percent)", short: "Hover strength", hint: "How strongly that colour shows, 0 to 100 percent", unit: "%", default: 7, min: 0, max: 100 },
   fadeColor: { type: "string", label: "Activity Fade colour", short: "Faded colour", hint: "Where quiet titles end up; dims with the theme until you pick one", default: "" },
-  fadeHours: { type: "number", label: "Activity Fade duration (hours)", short: "Fully faded after", hint: "1 to 24 hours, then 2 to 30 days, without activity", unit: "h", default: 72, min: 1, max: 720 },
+  fadeHours: { type: "number", label: "Activity Fade duration (hours)", short: "Fully faded after", hint: "How long a thread stays quiet before its title reaches the faded colour", unit: "h", default: 72, min: 1, max: 720 },
   projectColor: { type: "string", label: "Project text colour", short: "Colour", hint: "Follows the theme until you pick one", default: "" },
   projectFont: { type: "select", label: "Project font", short: "Font", hint: "Default follows bb", default: "default", options: ["default", "sans", "serif", "mono", "soft", "custom"], experimental_optionLabels: { default: "Default", sans: "Sans", serif: "Serif", mono: "Mono", soft: "Rounded", custom: "Custom" } },
   projectFontName: { type: "string", label: "Project custom font", short: "Font name", hint: "Any font installed on this device", default: "" },
   projectSize: { type: "number", label: "Project text size (px)", short: "Size", hint: "9 to 20 pixels", unit: "px", default: 13, min: 9, max: 20 },
   projectWeight: { type: "select", label: "Project font weight", short: "Weight", hint: "Default keeps this row's usual weight", default: "default", options: ["default", "300", "400", "500", "600", "700"], experimental_optionLabels: { default: "Default", "300": "Light", "400": "Regular", "500": "Medium", "600": "Semibold", "700": "Bold" } },
-  projectCase: { type: "select", label: "Project letter case", short: "Letter case", hint: "Changes how it shows, not the name", default: "asis", options: ["asis", "words", "caps", "lower"], experimental_optionLabels: { asis: "As written", words: "Capitalize", caps: "Upper", lower: "Lower" } },
+  projectCase: { type: "select", label: "Project letter case", short: "Letter case", hint: "Changes how it shows, not the name", default: "asis", options: ["asis", "words", "caps", "minis", "lower"], experimental_optionLabels: { asis: "As written", words: "Capitalize", caps: "Upper", minis: "Small Caps", lower: "Lower" } },
   projectSlant: { type: "boolean", label: "Project Italic", short: "Italic", hint: "Slanted letters", default: false },
   sectionColor: { type: "string", label: "Section text colour", short: "Colour", hint: "Follows the theme until you pick one", default: "" },
   sectionFont: { type: "select", label: "Section font", short: "Font", hint: "Default follows bb", default: "default", options: ["default", "sans", "serif", "mono", "soft", "custom"], experimental_optionLabels: { default: "Default", sans: "Sans", serif: "Serif", mono: "Mono", soft: "Rounded", custom: "Custom" } },
   sectionFontName: { type: "string", label: "Section custom font", short: "Font name", hint: "Any font installed on this device", default: "" },
   sectionSize: { type: "number", label: "Section text size (px)", short: "Size", hint: "9 to 20 pixels", unit: "px", default: 11, min: 9, max: 20 },
   sectionWeight: { type: "select", label: "Section font weight", short: "Weight", hint: "Default keeps this row's usual weight", default: "default", options: ["default", "300", "400", "500", "600", "700"], experimental_optionLabels: { default: "Default", "300": "Light", "400": "Regular", "500": "Medium", "600": "Semibold", "700": "Bold" } },
-  sectionCase: { type: "select", label: "Section letter case", short: "Letter case", hint: "Changes how it shows, not the name", default: "asis", options: ["asis", "words", "caps", "lower"], experimental_optionLabels: { asis: "As written", words: "Capitalize", caps: "Upper", lower: "Lower" } },
+  sectionCase: { type: "select", label: "Section letter case", short: "Letter case", hint: "Changes how it shows, not the name", default: "asis", options: ["asis", "words", "caps", "minis", "lower"], experimental_optionLabels: { asis: "As written", words: "Capitalize", caps: "Upper", minis: "Small Caps", lower: "Lower" } },
   sectionSlant: { type: "boolean", label: "Section Italic", short: "Italic", hint: "Slanted letters", default: false },
   threadColor: { type: "string", label: "Thread text colour", short: "Colour", hint: "Follows the theme until you pick one", default: "" },
   threadFont: { type: "select", label: "Thread font", short: "Font", hint: "Default follows bb", default: "default", options: ["default", "sans", "serif", "mono", "soft", "custom"], experimental_optionLabels: { default: "Default", sans: "Sans", serif: "Serif", mono: "Mono", soft: "Rounded", custom: "Custom" } },
   threadFontName: { type: "string", label: "Thread custom font", short: "Font name", hint: "Any font installed on this device", default: "" },
   threadSize: { type: "number", label: "Thread text size (px)", short: "Size", hint: "9 to 20 pixels", unit: "px", default: 13, min: 9, max: 20 },
   threadWeight: { type: "select", label: "Thread font weight", short: "Weight", hint: "Default keeps this row's usual weight", default: "default", options: ["default", "300", "400", "500", "600", "700"], experimental_optionLabels: { default: "Default", "300": "Light", "400": "Regular", "500": "Medium", "600": "Semibold", "700": "Bold" } },
-  threadCase: { type: "select", label: "Thread letter case", short: "Letter case", hint: "Changes how it shows, not the name", default: "asis", options: ["asis", "words", "caps", "lower"], experimental_optionLabels: { asis: "As written", words: "Capitalize", caps: "Upper", lower: "Lower" } },
+  threadCase: { type: "select", label: "Thread letter case", short: "Letter case", hint: "Changes how it shows, not the name", default: "asis", options: ["asis", "words", "caps", "minis", "lower"], experimental_optionLabels: { asis: "As written", words: "Capitalize", caps: "Upper", minis: "Small Caps", lower: "Lower" } },
   threadSlant: { type: "boolean", label: "Thread Italic", short: "Italic", hint: "Slanted letters", default: false },
   projectIcons: { type: "boolean", label: "Project icons", short: "Project icons", hint: "The icon from each project's files, or its first letter", default: true },
   rowButtons: { type: "boolean", label: "Pin and Settle on row hover", short: "Pin and Settle on hover", hint: "Off, a row keeps its status on hover and the hover card has these actions", default: true },
   showPorts: { type: "boolean", label: "Open ports", short: "Open ports", hint: "Dev servers each thread has listening, read when a thread starts or stops", default: true },
   cleanOnSettle: { type: "boolean", label: "Clean on settle", short: "Clean on settle", hint: "Settling by hand closes the thread's terminals and stops the ports it started", default: true },
   guideLines: { type: "boolean", label: "Guide lines", short: "Guide lines", hint: "Lines from a thread to its children; a working thread's line takes its project colour", default: true },
-  phaseLines: { type: "boolean", label: "Phase working lines", short: "Phase working lines", hint: "The working path fades between its project colour and a dimmer blend", default: true },
+  phaseLines: { type: "boolean", label: "Phasing animation", short: "Phasing animation", hint: "Working lines, project icons and waiting icons fade between their colour and a dimmer blend", default: true },
   sectionNames: { type: "boolean", label: "Section names", short: "Section names", hint: "Off shows only the icon, with the name when you point at it", default: true },
+  expandOnChild: { type: "boolean", label: "Open parent on new child", short: "Open on new child", hint: "A thread unfolds when a child is created in it", default: true },
+  countNested: { type: "boolean", label: "Count all nested threads", short: "Count nested threads", hint: "Off counts only a thread's direct children", default: false },
   showCounts: { type: "boolean", label: "Thread counts on projects", short: "Project counts", hint: "How many threads each project holds; sections always show theirs", default: false },
-  needsYou: { type: "boolean", label: "Needs You section", short: "Needs You", hint: "Threads waiting on your answer, or failed and unread, above Super Pins", default: true },
-  superStubs: { type: "boolean", label: "Keep a greyed row in the project", short: "Greyed row in its project", hint: "A super-pinned thread keeps its place, greyed; a click goes to the Super Pins row", default: true },
+  needsYou: { type: "boolean", label: "Needs You section", short: "Show section", hint: "Off removes the section; those threads still show their status in their projects", default: true },
+  groupDivider: { type: "boolean", label: "Divider below Needs You and Super Pins", short: "Divider above projects", hint: "A line between those groups and the first project", default: true },
+  needsTitle: { type: "boolean", label: "Needs You title", short: "Show title", hint: "Off leaves only the icon on its header", default: true },
+  superPinsOn: { type: "boolean", label: "Super Pins", short: "Show section", hint: "Off removes the section and every Super Pin action; your pins come back when it is on again", default: true },
+  superTitle: { type: "boolean", label: "Super Pins title", short: "Show title", hint: "Off leaves only the icon on its header", default: true },
+  superStubs: { type: "boolean", label: "Keep a greyed row in the project", short: "Greyed row in project", hint: "A super-pinned thread keeps its place, greyed; a click goes to the Super Pins row", default: true },
   searchBox: { type: "boolean", label: "Search box", short: "Search box", hint: "Narrow the list by title, branch or project", default: true },
-  searchPlace: { type: "select", label: "Search box position", short: "Position", hint: "Which end of the sidebar it sits at", default: "bottom", options: ["bottom", "top"], experimental_optionLabels: { bottom: "Bottom", top: "Top" } },
+  noticesBox: { type: "boolean", label: "Notifications box", short: "Notifications", hint: "A bell beside the search box that opens every BB notification", default: true },
+  noticesTwoRows: { type: "boolean", label: "Two-line notifications", short: "Two-line notifications", hint: "The thread's project and parents on top, its message below", default: false },
+  noticesColor: { type: "string", label: "Notifications background", short: "Background", hint: "Behind the list and its open bell; matches the bell button until you pick one", default: "" },
+  noticesTipWidth: { type: "number", label: "Notification tooltip width (px)", short: "Tooltip width", hint: "How wide a notification opens when you rest on it", unit: "px", default: 420, min: 280, max: 720 },
+  searchPlace: { type: "select", label: "Search box position", short: "Position", hint: "Which end of the sidebar the search box and bell sit at", default: "bottom", options: ["bottom", "top"], experimental_optionLabels: { bottom: "Bottom", top: "Top" } },
   hoverCard: { type: "boolean", label: "Hover card", short: "Hover card", hint: "A thread's details and actions when you rest on its row", default: true },
-  hoverProjects: { type: "boolean", label: "Hover card on project titles", short: "On project titles", hint: "Actions, activity and the project's own colour and sections", default: true },
+  hoverProjects: { type: "boolean", label: "Hover card on project titles", short: "On project titles", hint: "Actions, activity and the project's own colour", default: true },
   hoverAbovePins: { type: "boolean", label: "Hover cards above kept cards", short: "Above Kept Cards", hint: "A card from the sidebar opens over cards kept on top", default: true },
   hoverComposer: { type: "boolean", label: "Hover card composer", short: "Composer", hint: "A small box that sends a message to the thread", default: true },
   hoverDelay: { type: "number", label: "Hover card delay (ms)", short: "Delay", hint: "How long to rest on a row before it opens", unit: "ms", default: 150, min: 0, max: 800 },
-  hoverWidth: { type: "number", label: "Hover card width (px)", short: "Width", hint: "320 to 640 pixels", unit: "px", default: 460, min: 320, max: 640 },
+  hoverWidth: { type: "number", label: "Hover card width (px)", short: "Width", hint: "How wide the card opens", unit: "px", default: 460, min: 320, max: 640 },
   hoverActions: { type: "boolean", label: "Hover card actions", short: "Actions", hint: "Pin, Super Pin, Settle, Split, Copy and the full menu", default: true },
   hoverLocation: { type: "boolean", label: "Hover card location", short: "Location", hint: "Project, branch, folder and host", default: true },
   hoverAgent: { type: "boolean", label: "Hover card agent", short: "Agent", hint: "Agent, model, effort and mode", default: true },
   hoverChanges: { type: "boolean", label: "Hover card changes and PRs", short: "Changes and PRs", hint: "Uncommitted changes, and pull requests you can expand", default: true },
-  hoverReply: { type: "boolean", label: "Hover card last messages", short: "Last messages", hint: "The latest messages, two lines each", default: true },
-  hoverMessages: { type: "number", label: "Hover card messages", short: "Messages shown", hint: "1 to 20 of the latest messages", unit: "", default: 3, min: 1, max: 20 },
-  hoverMessageLines: { type: "number", label: "Hover card message lines", short: "Lines per message", hint: "How much of each message the timeline shows, 1 to 12 lines", unit: "", default: 2, min: 1, max: 12 },
+  hoverReply: { type: "boolean", label: "Hover card last messages", short: "Last messages", hint: "The thread's latest messages, in a small timeline", default: true },
+  hoverMessages: { type: "number", label: "Hover card messages", short: "Messages shown", hint: "How many of the latest messages the timeline holds", unit: "", default: 3, min: 1, max: 20 },
+  hoverMessageLines: { type: "number", label: "Hover card message lines", short: "Lines per message", hint: "A longer message is cut off after this many lines", unit: "", default: 2, min: 1, max: 12 },
   hoverMessageTip: { type: "boolean", label: "Hover card full messages", short: "Full message on hover", hint: "Resting on a message shows all of it, formatted, beside the card", default: true },
-  hoverMessagesHeight: { type: "number", label: "Hover card messages height (px)", short: "Messages max height", hint: "Taller lists scroll inside the card, 80 to 640 pixels", unit: "px", default: 240, min: 80, max: 640 },
+  hoverMessagesHeight: { type: "number", label: "Hover card messages height (px)", short: "Max height", hint: "A taller timeline scrolls inside the card", unit: "px", default: 240, min: 80, max: 640 },
   hoverFamily: { type: "boolean", label: "Hover card children", short: "Children", hint: "Jump to a child thread", default: true },
   hoverPorts: { type: "boolean", label: "Hover card ports", short: "Ports", hint: "Open or stop a thread's ports", default: true },
   hoverTimes: { type: "boolean", label: "Hover card activity", short: "Activity", hint: "Updated, created, turns, context and tokens", default: true },
   autoSettleMerged: { type: "boolean", label: "Settle when the pull request closes", short: "Settle on merged PR", hint: "A thread whose pull request merged or closed after its last work", default: false },
   autoSettleQuiet: { type: "boolean", label: "Settle quiet threads", short: "Settle quiet threads", hint: "Nothing new for a while, and no open pull request", default: false },
-  autoSettleDays: { type: "number", label: "Quiet for (days)", short: "Quiet for", hint: "1 to 90 days", unit: "d", default: 14, min: 1, max: 90 },
+  autoCollapse: { type: "boolean", label: "Collapse settled projects", short: "Collapse settled projects", hint: "A project folds once everything in it has been settled for a while", default: true },
+  autoCollapseHours: { type: "number", label: "Collapse after (hours)", short: "Collapse after", hint: "How long a project's threads must all stay settled", unit: "h", default: 6, min: 1, max: 720 },
+  autoSettleDays: { type: "number", label: "Quiet for (days)", short: "Quiet for", hint: "How long a thread can sit with nothing new before it settles", unit: "d", default: 14, min: 1, max: 90 },
   showMenu: { type: "boolean", label: "Show Threaded in thread menus", short: "Settings in thread menus", hint: "Off: open these settings from bb's settings page", default: true },
 } satisfies Record<string, BoolDef | NumDef | ChoiceDef | TextDef>;
 
@@ -205,18 +230,55 @@ export type ThreadDetails = {
  * `label` names a notice or failure, `answer` is what the reader picked on an answered question, `attached` counts files sent along.
  */
 export type ThreadMessage = {
-  role: "user" | "agent" | "question" | "answered" | "relay" | "notice" | "failed";
+  role: "user" | "agent" | "question" | "answered" | "relay" | "notice" | "failed" | "queued";
   text: string;
   answer?: string;
   label?: string;
   fromThread?: string;
   attached?: string;
+  /** On a queued message: bb's id for it, and when it is due if it was scheduled. */
+  queuedId?: string;
+  sendAt?: number;
   at: number | null;
   seq: number | null;
 };
 
 /** The longest message the card's composer sends. */
 export const MAX_SEND_LENGTH = 20_000;
+export const MAX_SEND_ATTACHMENTS = 10;
+const MAX_ATTACHMENT_FIELD = 4096;
+
+/** A file bb has uploaded for a message, as its send takes it. */
+export type SendAttachment = {
+  type: "localFile" | "localImage";
+  path: string;
+  name: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  sourceProjectId?: string;
+};
+
+/** Keeps only the fields a send takes; anything malformed throws. */
+export function readSendAttachments(value: unknown): SendAttachment[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_SEND_ATTACHMENTS) throw new Error("Expected attachments");
+  const field = (entry: unknown) => typeof entry === "string" && entry.length > 0 && entry.length <= MAX_ATTACHMENT_FIELD;
+  return value.map((raw) => {
+    const item = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    if ((item.type !== "localFile" && item.type !== "localImage") || !field(item.path) || !field(item.name)) throw new Error("Expected an attachment");
+    if (item.mimeType !== undefined && !field(item.mimeType)) throw new Error("Expected a file type");
+    if (item.sourceProjectId !== undefined && !field(item.sourceProjectId)) throw new Error("Expected a project");
+    if (item.sizeBytes !== undefined && (typeof item.sizeBytes !== "number" || !Number.isSafeInteger(item.sizeBytes) || item.sizeBytes < 0)) throw new Error("Expected a size");
+    return {
+      type: item.type,
+      path: item.path as string,
+      name: item.name as string,
+      ...(item.mimeType === undefined ? {} : { mimeType: item.mimeType as string }),
+      ...(item.sizeBytes === undefined ? {} : { sizeBytes: item.sizeBytes }),
+      ...(item.sourceProjectId === undefined ? {} : { sourceProjectId: item.sourceProjectId as string }),
+    };
+  });
+}
 
 /** How many of a thread's latest messages the card shows. */
 
@@ -266,11 +328,19 @@ export type PortChange = { id: string; ports: RowPort[] };
 export const CLEAN_CHANNEL = "threaded-clean";
 export type CleanNotice = { id: string; note: string };
 
-export const SECTIONS = ["pinned", "working", "active", "settled"] as const;
+export const SECTIONS = ["pinned", "active", "settled"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** One project's sections: their order, which are off, and which start folded. */
 export type SectionConfig = { order: Section[]; off: Section[]; folded: Section[] };
+/** What switching a section off does: Pinned and Active lose their header and stay listed, Settled leaves the list. */
+/** Adds or removes a section from a list. Only Settled can start folded, so anything else folded is dropped on the way. */
+export function withSection(config: SectionConfig, list: "off" | "folded", section: Section, on: boolean): SectionConfig {
+  const without = config[list].filter((item) => item !== section);
+  const next = { ...config, [list]: on ? [...without, section] : without };
+  return { ...next, folded: next.folded.filter((item) => item === "settled") };
+}
+
 export const DEFAULT_SECTIONS: SectionConfig = { order: [...SECTIONS], off: [], folded: ["settled"] };
 /** The key in `projects.sections` that every project without its own config follows. */
 export const ALL_PROJECTS = "__all";

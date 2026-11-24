@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksWord, collectMessages, familyEnvironments, fullTextOf, messageOf, readWork, replyPreview, reviewWord } from "./hoverWork.ts";
+import { checksWord, queuedMessagesOf, collectMessages, familyEnvironments, fullTextOf, messageOf, messageSeqAt, readWork, replyPreview, reviewWord } from "./hoverWork.ts";
 
 const asking = (id: string, status: string, seq: number) => ({
   type: "system/interaction/lifecycle",
@@ -147,4 +147,30 @@ test("failures show once, and an error being retried does not", () => {
   const found = collectMessages([], [error("system/error", 4), error("provider/error", 3)], 5);
   assert.deepEqual(found, [{ role: "failed", label: "Error", text: "Overloaded", at: 4, seq: 4 }]);
   assert.equal(messageOf({ type: "system/thread/interrupted", seq: 5, createdAt: 5, data: {} })?.label, "Stopped");
+});
+
+test("what waits to go is listed, without what is already going or bb's retries", () => {
+  const entry = (id: string, state: string, extra: Record<string, unknown> = {}) => ({ id, state, sendAt: null, payload: { kind: "message" }, content: textInput(`Say ${id}`), ...extra });
+  const rows = queuedMessagesOf([
+    entry("a", "queued"),
+    entry("b", "claimed"),
+    entry("c", "queued", { payload: { kind: "retry" } }),
+    entry("d", "scheduled", { sendAt: 500 }),
+    entry("e", "failed_exhausted"),
+    entry("f", "waiting", { content: [{ type: "localImage", path: "a.png" }] }),
+    entry("g", "queued", { content: [{ type: "text", text: "secret", visibility: "agent-only" }] }),
+  ]);
+  assert.deepEqual(rows.map((row) => [row.queuedId, row.label]), [["a", "Queued"], ["d", "Scheduled"], ["e", "Not sent"], ["f", "Queued"]]);
+  assert.equal(rows[1]!.sendAt, 500);
+  assert.equal(rows[3]!.attached, "1 image");
+  assert.equal(rows[0]!.seq, null);
+});
+
+test("a moment in a thread belongs to the newest message at or before it", () => {
+  const reply = (seq: number, createdAt: number) => ({ seq, createdAt, type: "item/completed", data: { item: { type: "agentMessage", text: `Reply ${seq}` } } });
+  const tool = { seq: 25, createdAt: 250, type: "item/completed", data: { item: { type: "commandExecution" } } };
+  const events = [reply(30, 300), tool, reply(20, 200), reply(10, 100)];
+  assert.equal(messageSeqAt(events, 260), 20);
+  assert.equal(messageSeqAt(events, 300), 30);
+  assert.equal(messageSeqAt(events, 50), null);
 });

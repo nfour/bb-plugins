@@ -1,7 +1,8 @@
 // Dragging rows and project headers. One pointerdown listener on the list; everything else exists only during a
-// drag, and the marker moves by style without a React render. Past the list's side the drag is dropped, so bb's
+// drag. A ghost row shows where the item lands and how deep, and the rows below step aside, all by style without a
+// React render. Past the list's side the drag is dropped, so bb's
 // own split drag takes over outside the sidebar.
-import type { Drop } from "./drop";
+import { ghostOf, type Drop } from "./drop";
 import type { Item } from "./layout";
 
 export type DragHost = {
@@ -14,6 +15,36 @@ export type DragHost = {
 const START_DISTANCE = 5;
 const EDGE = 36;
 const MAX_SPEED = 14;
+
+/** The ghost wears what is being moved: its own icon, in its colour, and its title's type. */
+function dressGhost(ghost: HTMLElement, item: Element, label: HTMLElement) {
+  const edge = getComputedStyle(item).getPropertyValue("--threaded-edge");
+  if (edge) ghost.style.setProperty("--threaded-edge", edge);
+  const kind = item.getAttribute("data-kind");
+  if (kind) ghost.dataset.kind = kind;
+  const title = item.querySelector(".threaded-label");
+  if (title) {
+    const look = getComputedStyle(title);
+    label.style.fontFamily = look.fontFamily;
+    label.style.fontSize = look.fontSize;
+    label.style.fontWeight = look.fontWeight;
+    label.style.fontStyle = look.fontStyle;
+    label.style.textTransform = look.textTransform;
+    label.style.fontVariantCaps = look.fontVariantCaps;
+    label.style.color = look.color;
+  }
+  const icon = item.querySelector(".threaded-icon, .threaded-mono, .threaded-glyph");
+  if (icon) {
+    const copy = icon.cloneNode(true) as HTMLElement;
+    copy.style.color = getComputedStyle(icon).color;
+    ghost.append(copy);
+  }
+  // A project lands at the left of the list, so its icon keeps the place it has on its header.
+  if (kind === "project") {
+    const start = (icon ?? title)?.getBoundingClientRect().left;
+    if (start !== undefined) ghost.style.paddingInlineStart = `${start - item.getBoundingClientRect().left}px`;
+  }
+}
 
 export function attachDrag(list: HTMLElement, host: DragHost) {
   // By hit test, not arithmetic: a stuck header sits over the row that scrolled under it.
@@ -39,8 +70,78 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     // The list can rebuild during a drag (a thread starts working), so the dragged item is found again by key.
     const key = host.items()[from].key;
 
-    let marker: HTMLDivElement | null = null;
+    const title = carrier.querySelector(".threaded-label")?.textContent ?? "";
+    let ghost: HTMLDivElement | null = null;
     let drop: Drop | null = null;
+    let stepped: HTMLElement | null = null;
+    let stepName = "";
+    let parent: HTMLElement | null = null;
+    const source = () => list.querySelector<HTMLElement>(`[data-threaded-index="${host.items().findIndex((item) => item.key === key)}"]`);
+    const setStep = (element: HTMLElement | null, name: string) => {
+      if (element === stepped && name === stepName) return;
+      if (stepped) delete stepped.dataset[stepName];
+      stepped = element;
+      stepName = name;
+      if (element) element.dataset[name] = "";
+    };
+    const setParent = (element: HTMLElement | null) => {
+      if (element === parent) return;
+      if (parent) delete parent.dataset.dropParent;
+      parent = element;
+      if (element) element.dataset.dropParent = "";
+    };
+    const itemAt = (index: number) => list.querySelector<HTMLElement>(`[data-threaded-index="${index}"]`);
+    // The ghost covers the gap the rows opened for it, so a pointer resting there keeps the drop it already has.
+    const onGhost = () => {
+      if (!ghost || !drop || drop.note || !("on" in ghost.dataset)) return false;
+      const rect = ghost.getBoundingClientRect();
+      return lastX >= rect.left && lastX <= rect.right && lastY >= rect.top && lastY < rect.bottom;
+    };
+    const showGhost = () => {
+      if (!ghost) return;
+      const at = host.items().findIndex((item) => item.key === key);
+      const plan = drop && at >= 0 ? ghostOf(host.items(), at, drop) : null;
+      const anchor = plan ? (itemAt(plan.anchor) ?? (drop ? itemAt(drop.index) : null)) : null;
+      if (!plan || !anchor) {
+        setStep(null, "");
+        setParent(null);
+        delete ghost.dataset.on;
+        return;
+      }
+      const label = ghost.lastElementChild as HTMLElement;
+      if (drop?.note) {
+        // Nothing would move, so no row steps aside: the note sits on the row under the pointer.
+        const over = itemAt(drop.index) ?? anchor;
+        const box = over.getBoundingClientRect();
+        setStep(null, "");
+        setParent(null);
+        label.textContent = drop.note;
+        ghost.dataset.on = "";
+        ghost.dataset.note = "";
+        delete ghost.dataset.nested;
+        ghost.style.setProperty("--threaded-ghost-depth", "1");
+        ghost.style.setProperty("--threaded-ghost-top", `${box.top}px`);
+        ghost.style.setProperty("--threaded-ghost-left", `${list.getBoundingClientRect().left}px`);
+        ghost.style.setProperty("--threaded-ghost-width", `${list.clientWidth}px`);
+        ghost.style.setProperty("--threaded-ghost-height", `${host.itemHeight()}px`);
+        return;
+      }
+      label.textContent = title;
+      delete ghost.dataset.note;
+      setStep(anchor, plan.place === "before" ? "dropBefore" : "dropAfter");
+      setParent(plan.parent === null ? null : itemAt(plan.parent));
+      const height = host.itemHeight();
+      const rect = anchor.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      ghost.dataset.on = "";
+      if (plan.depth > 1) ghost.dataset.nested = "";
+      else delete ghost.dataset.nested;
+      ghost.style.setProperty("--threaded-ghost-depth", String(plan.depth));
+      ghost.style.setProperty("--threaded-ghost-top", `${plan.place === "before" ? rect.top - height : rect.bottom}px`);
+      ghost.style.setProperty("--threaded-ghost-left", `${bounds.left}px`);
+      ghost.style.setProperty("--threaded-ghost-width", `${list.clientWidth}px`);
+      ghost.style.setProperty("--threaded-ghost-height", `${height}px`);
+    };
     let lastY = down.clientY;
     let lastX = down.clientX;
     let frame = 0;
@@ -48,28 +149,18 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     const place = () => {
       const bounds = list.getBoundingClientRect();
       const outside = lastX < bounds.left || lastX > bounds.right;
-      let itemTop = 0;
       if (outside) drop = null;
-      else {
-        const { index, fraction, top } = indexAt(lastX, Math.min(bounds.bottom - 1, Math.max(bounds.top, lastY)));
-        itemTop = top;
+      else if (!onGhost()) {
+        const { index, fraction } = indexAt(lastX, Math.min(bounds.bottom - 1, Math.max(bounds.top, lastY)));
         const at = host.items().findIndex((item) => item.key === key);
         drop = at < 0 ? null : host.resolve(at, index, fraction);
       }
-      if (!marker) return;
-      marker.dataset.edge = drop?.edge ?? "";
-      if (!drop) return;
-      const height = host.itemHeight();
-      const top = itemTop + (drop.edge === "after" ? height : 0);
-      marker.style.setProperty("--threaded-marker-left", `${bounds.left}px`);
-      marker.style.setProperty("--threaded-marker-width", `${list.clientWidth}px`);
-      marker.style.setProperty("--threaded-marker-top", `${top}px`);
-      marker.style.setProperty("--threaded-marker-height", drop.edge === "on" ? `${height}px` : "0px");
+      showGhost();
     };
 
     const tick = () => {
       frame = 0;
-      if (!marker) return;
+      if (!ghost) return;
       const bounds = list.getBoundingClientRect();
       const toEdge = lastY < bounds.top + EDGE ? lastY - bounds.top - EDGE : lastY > bounds.bottom - EDGE ? lastY - bounds.bottom + EDGE : 0;
       const inner = document.elementFromPoint(lastX, lastY)?.closest<HTMLElement>(".threaded-capped-scroll");
@@ -92,12 +183,19 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     const onMove = (move: PointerEvent) => {
       lastX = move.clientX;
       lastY = move.clientY;
-      if (!marker) {
+      if (!ghost) {
         if (Math.hypot(lastX - down.clientX, lastY - down.clientY) < START_DISTANCE) return;
-        marker = document.createElement("div");
-        marker.className = "threaded-marker";
-        document.body.append(marker);
+        ghost = document.createElement("div");
+        ghost.className = "threaded-drop-ghost";
+        ghost.style.setProperty("--threaded-indent", getComputedStyle(list).getPropertyValue("--threaded-indent"));
+        const label = document.createElement("span");
+        label.textContent = title;
+        dressGhost(ghost, source() ?? carrier, label);
+        ghost.append(label);
+        document.body.append(ghost);
+        list.style.setProperty("--threaded-ghost-shift", `${host.itemHeight()}px`);
         list.dataset.dragging = "";
+        source()?.setAttribute("data-drag-source", "");
         document.getSelection()?.removeAllRanges();
       }
       frame ||= requestAnimationFrame(tick);
@@ -109,8 +207,14 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey, true);
       if (frame) cancelAnimationFrame(frame);
-      if (!marker) return;
-      marker.remove();
+      if (!ghost) return;
+      // Read before the rows close up: what lands is what the ghost showed.
+      if (commit) place();
+      setStep(null, "");
+      setParent(null);
+      ghost.remove();
+      list.querySelector("[data-drag-source]")?.removeAttribute("data-drag-source");
+      list.style.removeProperty("--threaded-ghost-shift");
       delete list.dataset.dragging;
       // The click that ends a drag must not open the row under it.
       const swallow = (click: Event) => {
@@ -119,15 +223,12 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
       };
       window.addEventListener("click", swallow, { capture: true, once: true });
       setTimeout(() => window.removeEventListener("click", swallow, true), 0);
-      if (commit) {
-        place();
-        if (drop) host.commit(drop);
-      }
+      if (commit && drop) host.commit(drop);
     };
     const onUp = () => finish(true);
     const onCancel = () => finish(false);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !marker) return;
+      if (event.key !== "Escape" || !ghost) return;
       event.stopPropagation();
       finish(false);
     };

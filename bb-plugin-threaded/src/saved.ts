@@ -48,6 +48,9 @@ export function mergeFold(folds: readonly string[], key: string, on: boolean): r
   return folds.length >= MAX_FOLDS ? folds : [...folds, key];
 }
 
+/** The folds with a parent thread open. A thread starts folded, so its saved key means open. */
+export const expandParent = (folds: readonly string[], parentId: string) => mergeFold(folds, `t:${parentId}`, true);
+
 /** The Super Pins with `id` added at the end or taken out; the same array when nothing changes. */
 export function mergeSuper(ids: readonly string[], id: string, on: boolean): readonly string[] {
   const has = ids.includes(id);

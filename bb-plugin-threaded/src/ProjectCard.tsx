@@ -1,17 +1,17 @@
 // The hover card of a project title: its actions, what is going on in it, and the settings that are the project's own.
+import { startGlide } from "./hoverInfo";
 import { useLayoutEffect, useReducer, useRef, useEffect, type CSSProperties, type FocusEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { experimental_Icon as Icon, useBbNavigate, useRpc, useSettings, type PluginSidebarProject } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
 import { ageLabel, isFolded, projectFoldKey, titleColors } from "./layout";
 import { ColorPick, setPanelOpen } from "./Panel";
-import { moveSection, projectStats } from "./projectStats";
-import { ALL_PROJECTS, DEFAULT_SECTIONS, FULL_EXTRA, readBoolean, readChoice, readNumber, type Section, type SectionConfig } from "./shared";
+import { projectStats } from "./projectStats";
+import { FULL_EXTRA, readBoolean, readChoice, readNumber } from "./shared";
 import { store } from "./List";
 import { IconsOn, ProjectIcon } from "./Items";
 import { PinBar, PinButton, pinLayer, pinStyle, raisePin, removePin, type Pinned } from "./PinnedCard";
 
-const TITLES: Record<Section, string> = { pinned: "Pinned", working: "Working", active: "Active", settled: "Settled" };
 
 function Act({ icon, label, title, on, onClick }: { icon: string | ReactNode; label: string; title: string; on?: boolean; onClick: () => void }) {
   return (
@@ -62,25 +62,15 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
     if (!card || pin) return;
     place(card, rowTop);
     if ("placed" in card.dataset) return;
-    const frame = requestAnimationFrame(() => (card.dataset.placed = ""));
-    return () => cancelAnimationFrame(frame);
+    return startGlide(card);
   });
 
   const saved = store.getSaved();
   const stats = projectStats(store.threads(), id, saved.settled, Date.now());
   const foldKey = projectFoldKey(id);
   const folded = isFolded(new Set(saved.folds), foldKey, false);
-  const configs = saved.projects.sections;
-  const own = configs[id];
-  const config: SectionConfig = own ?? configs[ALL_PROJECTS] ?? DEFAULT_SECTIONS;
   const color = saved.projects.colors?.[id];
   const seeded = titleColors([project], saved.projects.colors ?? {}).get(id);
-  const write = (value: SectionConfig | null) => {
-    store.apply({ kind: "sections", projectId: id, value });
-    rpc.call("sections", { projectId: id, value }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
-  };
-  const flip = (list: "off" | "folded", section: Section) =>
-    write({ ...config, [list]: config[list].includes(section) ? config[list].filter((item) => item !== section) : [...config[list], section] });
   const hide = () => {
     close();
     if (pin) removePin(pin.key);
@@ -153,6 +143,8 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
         <Stat title="Listed threads">{stats.total} threads</Stat>
         {stats.working ? <Stat title="Working now" tone="work">{stats.working} working</Stat> : null}
         {stats.waiting ? <Stat title="Waiting for you" tone="ask">{stats.waiting} waiting</Stat> : null}
+        {stats.failed ? <Stat title="Failed, not read yet" tone="fail">{stats.failed} failed</Stat> : null}
+        {stats.tasks ? <Stat title="Background tasks still going">{stats.tasks} tasks</Stat> : null}
         {stats.unread ? <Stat title="Unread">{stats.unread} unread</Stat> : null}
         <Stat title="In Settled">{stats.settled} settled</Stat>
         {stats.lastActive !== null && !stats.working ? <Stat title={new Date(stats.lastActive).toLocaleString()}>{ageLabel(stats.lastActive, Date.now())} ago</Stat> : null}
@@ -160,38 +152,6 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
       <div className="threaded-project-line">
         <b>Colour</b>
         <ColorPick projectId={id} name={project.name} color={color} seeded={seeded} />
-      </div>
-      <div className="threaded-project-sections">
-        <div className="threaded-project-line">
-          <b>Sections</b>
-          {own ? (
-            <button type="button" className="threaded-project-follow" title="Use the sections set for all projects" onClick={() => write(null)}>
-              Follow all
-            </button>
-          ) : (
-            <small>Following all projects</small>
-          )}
-        </div>
-        {config.order.map((section, index) => {
-          const shown = !config.off.includes(section);
-          return (
-            <div key={section} className="threaded-project-section" data-off={shown ? undefined : ""}>
-              <span>{TITLES[section]}</span>
-              <button type="button" aria-pressed={shown} onClick={() => flip("off", section)}>
-                Shown
-              </button>
-              <button type="button" aria-pressed={config.folded.includes(section)} disabled={!shown} onClick={() => flip("folded", section)}>
-                Folded
-              </button>
-              <button type="button" aria-label={`Move ${TITLES[section]} up`} disabled={index === 0} onClick={() => write({ ...config, order: moveSection(config.order, index, -1) })}>
-                ↑
-              </button>
-              <button type="button" aria-label={`Move ${TITLES[section]} down`} disabled={index === config.order.length - 1} onClick={() => write({ ...config, order: moveSection(config.order, index, 1) })}>
-                ↓
-              </button>
-            </div>
-          );
-        })}
       </div>
     </div>,
     pin ? pinLayer() : document.body,

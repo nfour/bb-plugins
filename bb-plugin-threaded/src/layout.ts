@@ -1,9 +1,9 @@
 // What the list shows, as one flat array of items of equal height. Pure.
 import { ALL_PROJECTS, DEFAULT_SECTIONS, type ActiveSort, type SavedState, type Section } from "./shared.ts";
-import { isWorking, needsYou, restsSettled, type StoreThread } from "./store.ts";
+import { isTasked, isWorking, needsYou, restsSettled, type StoreThread } from "./store.ts";
 
 export type { Section };
-export const SECTION_TITLES: Record<Section, string> = { pinned: "Pinned", working: "Working", active: "Active", settled: "Settled" };
+export const SECTION_TITLES: Record<Section, string> = { pinned: "Pinned", active: "Active", settled: "Settled" };
 
 export const SUPER_FOLD_KEY = "p:super";
 export const NEEDS_FOLD_KEY = "p:needs";
@@ -11,18 +11,18 @@ export const projectFoldKey = (projectId: string) => `p:${projectId}`;
 export const sectionFoldKey = (projectId: string, section: Section) => `s:${projectId}:${section}`;
 export const threadFoldKey = (id: string) => `t:${id}`;
 
-/** How urgent the work under a folded parent is. */
-export type Urgency = "pending" | "working" | null;
 
 export type Item =
+  /** The line between Needs You or Super Pins and the first project: a section row with only its rule. */
+  | { kind: "divider"; key: string }
   | { kind: "needs"; key: string; foldKey: string; count: number; folded: boolean; foldedByDefault: boolean }
   /** A link to the thread; its full row stays in its project. */
   | { kind: "needsRow"; key: string; id: string; edge?: string; edgeLive?: boolean }
   | { kind: "super"; key: string; foldKey: string; count: number; folded: boolean; foldedByDefault: boolean }
   | { kind: "project"; key: string; foldKey: string; projectId: string; title: string; color: string | null; edge?: string; edgeLive?: boolean; count: number; folded: boolean; foldedByDefault: boolean }
   | { kind: "section"; key: string; foldKey: string; section: Section; edge?: string; edgeLive?: boolean; count: number; folded: boolean; foldedByDefault: boolean }
-  | { kind: "row"; key: string; id: string; depth: number; foldKey: string | null; folded: boolean; urgent: Urgency; edge?: string; edgeLive?: boolean; settled?: boolean; kids?: number; kidProviders?: string; rails?: string; more?: boolean; opens?: boolean }
-  | { kind: "stub"; key: string; id: string; depth: number; edge?: string; edgeLive?: boolean; rails?: string; more?: boolean; opens?: boolean };
+  | { kind: "row"; key: string; id: string; depth: number; foldKey: string | null; folded: boolean; bare?: Section; edge?: string; edgeLive?: boolean; settled?: boolean; kids?: number; rails?: string; more?: boolean; opens?: boolean }
+  | { kind: "stub"; key: string; id: string; depth: number; bare?: Section; edge?: string; edgeLive?: boolean; rails?: string; more?: boolean; opens?: boolean };
 
 const hueOf = (text: string) => {
   let hash = 0;
@@ -71,10 +71,11 @@ export function titleColors(projects: readonly { id: string; name: string }[], c
 }
 
 /** The word at a row's right edge. Worked out when the row renders: there is no clock. */
-export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread" | "updatedAt">, now: number): { word: string; tone: "ask" | "work" | "fail" | "new" | "quiet" } {
+export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread" | "updatedAt" | "activity">, now: number): { word: string; tone: "ask" | "work" | "task" | "fail" | "new" | "quiet" } {
   if (thread.hasPendingInteraction) return { word: "Needs you", tone: "ask" };
   if (isWorking(thread)) return { word: "Working", tone: "work" };
   if (thread.status === "error") return { word: "Failed", tone: "fail" };
+  if (isTasked(thread)) return { word: "Tasks", tone: "task" };
   if (thread.isUnread) return { word: "Unread", tone: "new" };
   return { word: thread.updatedAt === undefined ? "" : ageLabel(thread.updatedAt, now), tone: "quiet" };
 }
@@ -110,18 +111,13 @@ export function markGuides(items: Item[]) {
  */
 export function sectionOf(thread: StoreThread, settled: Readonly<Record<string, number>>): Section {
   if (thread.isPinned) return "pinned";
-  if (isWorking(thread)) return "working";
+  if (isWorking(thread)) return "active";
   return restsSettled(thread, settled) ? "settled" : "active";
 }
 
-/**
- * Where a thread goes when its section is off in this project. Pinned and Working fall to Active, so switching
- * them off never loses a thread; with Active off too, or Settled off, it is not listed.
- */
+/** Only Settled can leave the list: Pinned and Active switched off keep their threads, without a header. */
 export function placedIn(section: Section, off: readonly Section[]): Section | null {
-  if (!off.includes(section)) return section;
-  if (section === "settled" || off.includes("active")) return null;
-  return "active";
+  return section === "settled" && off.includes(section) ? null : section;
 }
 
 /** A saved key means "differs from the default", so a group's default can change without rewriting anything. */
@@ -164,14 +160,14 @@ export function standsAlone(child: StoreThread, parent: StoreThread, settled: Re
   const own = sectionOf(child, settled);
   const above = sectionOf(parent, settled);
   if (own === "settled") return above !== "settled";
-  return above === "settled" && (own === "working" || child.hasPendingInteraction);
+  return above === "settled" && ((own === "active" && isWorking(child)) || child.hasPendingInteraction);
 }
 
 export function buildLayout(
   all: Iterable<StoreThread>,
   projects: readonly { id: string; name: string }[],
   saved: Pick<SavedState, "folds" | "superPins" | "settled"> & { projects: Omit<SavedState["projects"], "colors"> & Partial<Pick<SavedState["projects"], "colors">> } & Partial<Pick<SavedState, "order">>,
-  { stubs = true, sort = "manual", needs = false, only = null }: { stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null } = {},
+  { stubs = true, sort = "manual", needs = false, only = null, divider = false, countNested = false, superOn = true }: { superOn?: boolean; stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null; divider?: boolean; countNested?: boolean } = {},
 ): Item[] {
   const shown = new Map<string, StoreThread>();
   for (const thread of all) if (!thread.isArchived && !thread.isHidden && (!only || only.has(thread.id))) shown.set(thread.id, thread);
@@ -188,28 +184,14 @@ export function buildLayout(
     if (parent && !standsAlone(thread, parent, saved.settled)) add(children, parent.id, thread);
     else add(roots, thread.projectId, thread);
   }
-  for (const list of children.values()) list.sort(byNewest);
+  for (const [parentId, list] of children) list.sort(activeOrder("manual", saved.order?.[parentId]));
 
   const folds = new Set(saved.folds);
   // A search shows what it found wherever it is folded away.
   const foldedAt = (key: string, foldedByDefault: boolean) => !only && isFolded(folds, key, foldedByDefault);
-  const superPins = saved.superPins.filter((id) => shown.has(id));
+  const superPins = superOn ? saved.superPins.filter((id) => shown.has(id)) : [];
   const superSet = new Set(superPins);
   const items: Item[] = [];
-
-  const urgency = (id: string, seen: Set<string>): Urgency => {
-    let best: Urgency = null;
-    for (const child of children.get(id) ?? []) {
-      if (seen.has(child.id)) continue;
-      seen.add(child.id);
-      if (child.hasPendingInteraction) return "pending";
-      if (isWorking(child)) best = "working";
-      const below = urgency(child.id, seen);
-      if (below === "pending") return "pending";
-      best ??= below;
-    }
-    return best;
-  };
 
   const seeded = titleColors(projects, saved.projects.colors);
   const edgeFor = (projectId: string) => saved.projects.colors?.[projectId] ?? seeded.get(projectId) ?? autoColor(projectId);
@@ -218,20 +200,18 @@ export function buildLayout(
   for (const thread of shown.values()) if (isWorking(thread)) workingProjects.add(thread.projectId);
   const edgeOf = (projectId: string) => ({ edge: edgeFor(projectId), edgeLive: workingProjects.has(projectId) });
 
-  /** How many threads sit under a parent, and up to three of their providers. */
+  /** How many threads sit under a parent. */
   const summary = (id: string) => {
     const seen = new Set([id]);
-    const providers = new Set<string>();
     const walk = (at: string) => {
       for (const child of children.get(at) ?? []) {
         if (seen.has(child.id)) continue;
         seen.add(child.id);
-        if (child.providerId && providers.size < 3) providers.add(child.providerId);
         walk(child.id);
       }
     };
     walk(id);
-    return { kids: seen.size - 1, kidProviders: [...providers].join(",") };
+    return { kids: seen.size - 1 };
   };
 
   /** A thread's full row and the family under it; a super-pinned one met below its top is a stub. */
@@ -239,7 +219,7 @@ export function buildLayout(
     const kids = (children.get(thread.id) ?? []).filter((child) => !path.has(child.id));
     const foldKey = kids.length > 0 ? threadFoldKey(thread.id) : null;
     const folded = foldKey !== null && foldedAt(foldKey, true);
-    items.push({ kind: "row", key: `r:${thread.id}`, id: thread.id, depth, foldKey, folded, urgent: folded ? urgency(thread.id, new Set([thread.id])) : null, ...edgeOf(thread.projectId), settled: restsSettled(thread, saved.settled), ...(foldKey ? summary(thread.id) : null) });
+    items.push({ kind: "row", key: `r:${thread.id}`, id: thread.id, depth, foldKey, folded, ...edgeOf(thread.projectId), settled: restsSettled(thread, saved.settled), ...(foldKey ? (countNested ? summary(thread.id) : { kids: kids.length }) : null) });
     if (folded) return;
     const below = new Set(path).add(thread.id);
     for (const child of kids) {
@@ -290,20 +270,37 @@ export function buildLayout(
     const folded = foldedAt(foldKey, false);
     items.push({ kind: "project", key: foldKey, foldKey, projectId: project.id, title: project.name, color: saved.projects.colors?.[project.id] ?? null, ...edgeOf(project.id), count: listed, folded, foldedByDefault: false });
     if (folded) continue;
-    for (const section of config.order) {
-      const rows = bySection.get(section);
-      if (!rows) continue;
-      rows.sort(section === "pinned" ? byPin : section === "active" ? activeOrder(sort, saved.order?.[project.id]) : byNewest);
-      const key = sectionFoldKey(project.id, section);
-      const foldedByDefault = config.folded.includes(section);
-      const sectionFolded = foldedAt(key, foldedByDefault);
-      items.push({ kind: "section", key, foldKey: key, section, ...edgeOf(project.id), count: rows.length, folded: sectionFolded, foldedByDefault });
-      if (sectionFolded) continue;
+    const addRows = (rows: readonly StoreThread[]) => {
       for (const thread of rows) {
         if (superSet.has(thread.id)) items.push({ kind: "stub", key: `stub:${thread.id}`, id: thread.id, depth: 1, ...edgeOf(project.id) });
         else family(thread, 1, new Set());
       }
+    };
+    // Lists without a header come first, straight under the title, so their rows never read as part of a section above.
+    const isBare = (section: Section) => section !== "settled" && config.off.includes(section);
+    for (const section of [...config.order.filter(isBare), ...config.order.filter((section) => !isBare(section))]) {
+      const rows = bySection.get(section);
+      if (!rows) continue;
+      rows.sort(section === "pinned" ? byPin : section === "active" ? activeOrder(sort, saved.order?.[project.id]) : byNewest);
+      if (isBare(section)) {
+        const start = items.length;
+        addRows(rows);
+        for (let at = start; at < items.length; at += 1) {
+          const item = items[at]!;
+          if (item.kind === "row" || item.kind === "stub") item.bare = section;
+        }
+        continue;
+      }
+      const key = sectionFoldKey(project.id, section);
+      const foldedByDefault = config.folded.includes(section);
+      const sectionFolded = foldedAt(key, foldedByDefault);
+      items.push({ kind: "section", key, foldKey: key, section, ...edgeOf(project.id), count: rows.length, folded: sectionFolded, foldedByDefault });
+      if (!sectionFolded) addRows(rows);
     }
+  }
+  if (divider) {
+    const firstProject = items.findIndex((item) => item.kind === "project");
+    if (firstProject > 0) items.splice(firstProject, 0, { kind: "divider", key: "groups-divider" });
   }
   markGuides(items);
   return items;

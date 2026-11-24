@@ -79,7 +79,7 @@ const feeds = new Map<string, Feed<ThreadMessage[]>>();
 /** The latest messages, on their own request so they do not wait for git. */
 const FEED_TIMES = { first: DETAILS_WAIT, wait: 700, most: 3000, settle: 2000 };
 const sameMessages = (a: readonly ThreadMessage[], b: readonly ThreadMessage[]) =>
-  a.length === b.length && a.every((message, index) => message.seq === b[index]!.seq && message.text === b[index]!.text && message.role === b[index]!.role && message.answer === b[index]!.answer && message.label === b[index]!.label && message.attached === b[index]!.attached && message.fromThread === b[index]!.fromThread);
+  a.length === b.length && a.every((message, index) => message.seq === b[index]!.seq && message.text === b[index]!.text && message.role === b[index]!.role && message.answer === b[index]!.answer && message.label === b[index]!.label && message.attached === b[index]!.attached && message.fromThread === b[index]!.fromThread && message.queuedId === b[index]!.queuedId && message.sendAt === b[index]!.sendAt);
 
 function feedFor(rpc: Rpc, id: string, limit: number) {
   const key = `${id}:${limit}`;
@@ -97,6 +97,11 @@ function feedFor(rpc: Rpc, id: string, limit: number) {
   feeds.set(key, feed);
   if (feeds.size > MAX_KEPT) feeds.delete(feeds.keys().next().value as string);
   return feed;
+}
+
+/** Reads a thread's messages again now: a queued send changes nothing else the card can see. */
+export function refreshMessages(id: string) {
+  for (const [key, feed] of feeds) if (key.startsWith(`${id}:`)) feed.poke();
 }
 
 /** `change` is anything that says the thread moved; every change gets a read, however closely they come. */

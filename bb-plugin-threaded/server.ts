@@ -11,13 +11,15 @@ import { createClean } from "./src/cleanServer";
 import { createLimits } from "./src/limitsServer";
 import { createPorts } from "./src/portsServer";
 import { planImport, type ImportPlan, type SidebarRow } from "./src/importer";
-import { collectMessages, fullTextOf, readWork } from "./src/hoverWork";
+import { queuedMessagesOf, collectMessages, fullTextOf, readWork, messageSeqAt } from "./src/hoverWork";
+import { decideAutoFolds } from "./src/autoFold";
+import { addNotice, NOTICES_CHANNEL, readNoticeChunk, readNoticeHead, readNoticeSignal, type Notice, type NoticeChange, type NoticeHead } from "./src/notices";
 import { decidePolicy, readPullRequest, type PolicyPullRequest, type PolicyRules, type PolicyThread } from "./src/policy";
-import { readPins, mergeFold, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
+import { readPins, mergeFold, expandParent, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
 import { empty, nothing, record, schema, trusted } from "./src/schema";
 import { BUSY_STATUSES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
 import { readDetails } from "./src/hoverInfo";
-import { BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_PINS, MAX_SEND_LENGTH, MAX_SUPER_PINS, isColor, isPinnedSpot, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
+import { BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_PINS, MAX_SEND_LENGTH, readSendAttachments, MAX_SUPER_PINS, isColor, isPinnedSpot, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
 
 const foldInput = schema((value) => {
   const { key, on } = record(value);
@@ -68,6 +70,8 @@ const MAX_TURNS_COUNTED = 500;
 const MAX_TURN_COUNTS = 500;
 const MESSAGE_EVENTS = ["item/completed", "client/turn/requested", "system/interaction/lifecycle", "provider/error", "system/error", "system/thread/interrupted"];
 const TURNS_PAGE = 100;
+/** How far back a notification looks for its message. */
+const NOTICE_SEQ_PAGES = 30;
 /** A long tool run can hide the last messages; a few pages per message asked for is far enough for a preview. */
 const REPLY_PAGES = 3;
 const MAX_REPLY_PAGES = 8;
@@ -80,10 +84,11 @@ const stopInput = schema((value) => {
 });
 
 const sendInput = schema((value) => {
-  const { id, text } = record(value);
+  const { id, text, attachments } = record(value);
   if (!isId(id)) throw new Error("Expected a thread id");
-  if (typeof text !== "string" || !text.trim() || text.length > MAX_SEND_LENGTH) throw new Error("Expected a message");
-  return { id, text: text.trim() };
+  const files = readSendAttachments(attachments);
+  if (typeof text !== "string" || text.length > MAX_SEND_LENGTH || (!text.trim() && files.length === 0)) throw new Error("Expected a message");
+  return { id, text: text.trim(), attachments: files };
 });
 
 const pinsInput = schema((value) => {
@@ -187,6 +192,32 @@ export const rpcContract = defineRpcContract({
   set_choice: { input: choiceInput, output: nothing },
   set_number: { input: numberInput, output: nothing },
   set_text: { input: textInput, output: nothing },
+  notices_head: { input: empty, output: trusted<NoticeHead & { open: boolean }>() },
+  notices_open: {
+    input: schema<{ open: boolean }>((value) => {
+      const { open } = record(value);
+      if (typeof open !== "boolean") throw new Error("Bad open state");
+      return { open };
+    }),
+    output: nothing,
+  },
+  notices_chunk: {
+    input: schema<{ chunk: number }>((value) => {
+      const { chunk } = record(value);
+      if (typeof chunk !== "number" || !Number.isInteger(chunk) || chunk < 0) throw new Error("Bad chunk");
+      return { chunk };
+    }),
+    output: trusted<Notice[]>(),
+  },
+  notices_seen: { input: empty, output: nothing },
+  notice_seq: {
+    input: schema<{ threadId: string; at: number }>((value) => {
+      const { threadId, at } = record(value);
+      if (typeof threadId !== "string" || !threadId || threadId.length > 200 || typeof at !== "number" || !Number.isFinite(at)) throw new Error("Bad notification");
+      return { threadId, at };
+    }),
+    output: trusted<number | null>(),
+  },
   thread_details: { input: detailsInput, output: trusted<ThreadDetails>() },
   thread_work: { input: workInput, output: trusted<ThreadWork>() },
   thread_messages: { input: messagesInput, output: trusted<ThreadMessage[]>() },
@@ -206,6 +237,11 @@ export const rpcContract = defineRpcContract({
 });
 
 const ORDER_PREFIX = "order:";
+const NOTICE_HEAD = "notices:head";
+const NOTICES_OPEN = "noticesOpen";
+const NOTICE_PREFIX = "notices:";
+const NOTICE_RETRY = 1000;
+const NOTICE_RETRY_MOST = 30_000;
 const PR_PLUGIN = "bb--github-pr-status";
 const PR_BATCH = 200;
 const PR_TIMEOUT = 60_000;
@@ -222,6 +258,9 @@ function keptWith(kept: Record<string, number>, id: string, at: number | null) {
   const entries = Object.entries(next);
   return entries.length <= MAX_KEPT ? next : Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, MAX_KEPT));
 }
+
+// Split so the build does not read a utility word here.
+const LISTED = "vis" + "ible";
 
 export default async function plugin(bb: BbPluginApi) {
   // What each thread's turn count stood at, so a refresh reads only the turns since.
@@ -243,6 +282,19 @@ export default async function plugin(bb: BbPluginApi) {
   const publish = (change: Change) => bb.realtime.publish(CHANNEL, change);
   const limits = createLimits(bb);
   const ports = createPorts(bb, async () => (await settings.get() as Record<string, unknown>).showPorts !== false);
+
+  bb.events.on("thread.created", ({ thread }) => {
+    const parentId = thread.parentThreadId;
+    if (!parentId) return;
+    void serial(async () => {
+      if (((await settings.get()) as Record<string, unknown>).expandOnChild === false) return;
+      const folds = readFolds(await kv.get("folds"));
+      const next = expandParent(folds, parentId);
+      if (next === folds) return;
+      await kv.set("folds", next);
+      publish({ kind: "fold", key: `t:${parentId}`, on: true });
+    }).catch(() => undefined);
+  });
 
   const clean = createClean(bb, ports, {
     enabled: async () => ((await settings.get()) as Record<string, unknown>).cleanOnSettle !== false,
@@ -304,8 +356,8 @@ export default async function plugin(bb: BbPluginApi) {
     return { onMerge: settingOn(values, "autoSettleMerged"), afterDays: settingOn(values, "autoSettleQuiet") ? settingNumber(values, "autoSettleDays") : null };
   };
 
-  const liveThreads = async (): Promise<(PolicyThread & { projectId: string })[]> => {
-    const rows: (PolicyThread & { projectId: string })[] = [];
+  const liveThreads = async (): Promise<(PolicyThread & { projectId: string; listed: boolean })[]> => {
+    const rows: (PolicyThread & { projectId: string; listed: boolean })[] = [];
     for (let offset = 0; ; offset += THREAD_PAGE) {
       const page = await bb.sdk.threads.list({ archived: false, limit: THREAD_PAGE, offset });
       for (const thread of page) {
@@ -314,6 +366,7 @@ export default async function plugin(bb: BbPluginApi) {
         rows.push({
           id: thread.id,
           projectId: thread.projectId,
+          listed: thread.visibility === LISTED,
           parentThreadId: thread.parentThreadId,
           isPinned: thread.pinnedAt !== null,
           live:
@@ -471,6 +524,82 @@ export default async function plugin(bb: BbPluginApi) {
     })().finally(() => {
       policyRun = null;
     }));
+
+  /** Folds projects whose threads have all been settled for the set time. With the option off this reads only the settings. */
+  const runAutoCollapse = async () => {
+    const values = (await settings.get()) as Record<string, unknown>;
+    if (!settingOn(values, "autoCollapse")) return;
+    const threads = (await liveThreads()).filter((thread) => thread.listed);
+    await serial(async () => {
+      const [settled, done, savedFolds] = await Promise.all([kv.get("settled"), kv.get("collapsed"), kv.get("folds")]);
+      const known = readSettled(done);
+      const result = decideAutoFolds(threads, readSettled(settled), known, settingNumber(values, "autoCollapseHours"), Date.now());
+      let folds = readFolds(savedFolds);
+      const changed: string[] = [];
+      for (const projectId of result.fold) {
+        const key = `p:${projectId}`;
+        const next = mergeFold(folds, key, true);
+        if (next !== folds) changed.push(key);
+        folds = next as string[];
+      }
+      if (changed.length > 0) await kv.set("folds", folds);
+      if (JSON.stringify(result.done) !== JSON.stringify(known)) await kv.set("collapsed", result.done);
+      for (const key of changed) publish({ kind: "fold", key, on: true });
+    });
+  };
+  const keepNotice = (notice: Notice) =>
+    serial(async () => {
+      if (!settingOn((await settings.get()) as Record<string, unknown>, "noticesBox")) return;
+      const head = readNoticeHead(await kv.get(NOTICE_HEAD));
+      const chunk = readNoticeChunk(await kv.get(`${NOTICE_PREFIX}${head.chunk}`));
+      const next = addNotice(head, chunk, notice);
+      await kv.set(`${NOTICE_PREFIX}${next.head.chunk}`, next.chunk);
+      await kv.set(NOTICE_HEAD, next.head);
+      bb.realtime.publish(NOTICES_CHANNEL, { kind: "new", notice: next.chunk[next.chunk.length - 1]!, head: next.head } satisfies NoticeChange);
+    });
+  // BB broadcasts notifications to its connected clients and stores none, so the backend stays connected as one.
+  // It waits on the socket; the only timer is the retry after a lost connection.
+  bb.background.service("notices", {
+    start: async (signal) => {
+      let wait = NOTICE_RETRY;
+      while (!signal.aborted) {
+        await new Promise<void>((done) => {
+          let socket: WebSocket;
+          try {
+            socket = new WebSocket(`${bb.server.loopbackBaseUrl.replace(/^http/, "ws")}/ws`);
+          } catch {
+            done();
+            return;
+          }
+          const stop = () => socket.close();
+          signal.addEventListener("abort", stop, { once: true });
+          socket.addEventListener("open", () => {
+            wait = NOTICE_RETRY;
+          });
+          socket.addEventListener("message", (event) => {
+            const notice = readNoticeSignal(String(event.data), Date.now());
+            if (notice) keepNotice(notice).catch((error) => bb.log.warn(`Keeping a notification failed: ${String(error)}`));
+          });
+          socket.addEventListener("error", stop);
+          socket.addEventListener("close", () => {
+            signal.removeEventListener("abort", stop);
+            done();
+          });
+        });
+        if (signal.aborted) return;
+        await new Promise<void>((done) => {
+          const timer = setTimeout(done, wait);
+          signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            done();
+          }, { once: true });
+        });
+        wait = Math.min(NOTICE_RETRY_MOST, wait * 2);
+      }
+    },
+  });
+
+  bb.background.schedule("auto-collapse", "*/15 * * * *", () => runAutoCollapse().catch((error) => bb.log.warn(`Auto-collapse failed: ${String(error)}`)));
 
   // Hourly, on the backend: a merged pull request settles its thread with no page open. With no rule on this reads one key.
   bb.background.schedule("auto-settle", "17 * * * *", () => runPolicy().catch((error) => bb.log.warn(`Auto-settle failed: ${String(error)}`)));
@@ -688,7 +817,20 @@ export default async function plugin(bb: BbPluginApi) {
         if (events.length < TURNS_PAGE) break;
         before = String(events[events.length - 1]!.seq);
       }
-      return found.reverse();
+      // A failed read of the queue must not cost the card its messages.
+      const queued = await bb.sdk.threads.queuedMessages.list({ threadId: id }).catch(() => []);
+      return [...found.reverse(), ...queuedMessagesOf(queued)];
+    },
+    notice_seq: async ({ threadId, at }) => {
+      let before: string | undefined;
+      for (let page = 0; page < NOTICE_SEQ_PAGES; page += 1) {
+        const events = (await bb.sdk.threads.events.list({ threadId, order: "desc", limit: String(TURNS_PAGE), types: MESSAGE_EVENTS, ...(before ? { beforeSeq: before } : {}) } as never)) as unknown as { seq: number; type: string; createdAt?: number; data?: unknown }[];
+        const seq = messageSeqAt(events, at);
+        if (seq !== null) return seq;
+        if (events.length < TURNS_PAGE) return null;
+        before = String(events[events.length - 1]!.seq);
+      }
+      return null;
     },
     thread_message: async ({ id, seq }) => {
       const events = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: "1", types: MESSAGE_EVENTS, beforeSeq: String(seq + 1) } as never)) as unknown as { seq?: unknown; type?: unknown; data?: unknown }[];
@@ -705,8 +847,9 @@ export default async function plugin(bb: BbPluginApi) {
         publish({ kind: "pins", pins: value });
         return null;
       }),
-    thread_send: async ({ id, text }) => {
-      await bb.sdk.threads.send({ threadId: id, input: [{ type: "text", text, mentions: [] }], mode: "queue-if-active", originPluginId: bb.pluginId });
+    thread_send: async ({ id, text, attachments }) => {
+      const input = [...(text ? [{ type: "text" as const, text, mentions: [] }] : []), ...attachments];
+      await bb.sdk.threads.send({ threadId: id, input: input as never, mode: "queue-if-active", originPluginId: bb.pluginId });
       return null;
     },
     thread_work: async ({ environmentId, environmentIds }) => {
@@ -717,6 +860,25 @@ export default async function plugin(bb: BbPluginApi) {
       const [git, pulls] = await Promise.all([rows("bb--git", "status"), rows(PR_PLUGIN, "pullRequests")]);
       return readWork(environmentIds, git, pulls, environmentId);
     },
+    notices_head: async () => {
+      const [stored, open] = await Promise.all([kv.get(NOTICE_HEAD), kv.get(NOTICES_OPEN)]);
+      return { ...readNoticeHead(stored), open: open === true };
+    },
+    notices_open: ({ open }) =>
+      serial(async () => {
+        await kv.set(NOTICES_OPEN, open);
+        return null;
+      }),
+    notices_chunk: async ({ chunk }) => readNoticeChunk(await kv.get(`${NOTICE_PREFIX}${chunk}`)),
+    notices_seen: () =>
+      serial(async () => {
+        const head = readNoticeHead(await kv.get(NOTICE_HEAD));
+        if (head.unseen === 0) return null;
+        const next = { ...head, unseen: 0 };
+        await kv.set(NOTICE_HEAD, next);
+        bb.realtime.publish(NOTICES_CHANNEL, { kind: "seen", head: next } satisfies NoticeChange);
+        return null;
+      }),
     set_text: async ({ key, value }) => {
       await settings.experimental_set({ [key]: value } as never);
       return null;

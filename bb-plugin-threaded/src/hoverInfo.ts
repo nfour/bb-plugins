@@ -2,6 +2,16 @@
 import type { ThreadDetails } from "./shared.ts";
 
 /** Against the sidebar's edge, kept on a narrow screen. */
+/**
+ * Turns the card's glide on after its first place. The browser has to have seen that place first, or the glide
+ * starts from the top of the page.
+ */
+export function startGlide(card: HTMLElement) {
+  void card.offsetHeight;
+  const frame = requestAnimationFrame(() => (card.dataset.placed = ""));
+  return () => cancelAnimationFrame(frame);
+}
+
 export const cardLeft = (edge: number, width: number, screenWidth: number) => Math.max(0, Math.min(edge, screenWidth - width));
 
 /** Level with its row, moved up only as far as it takes to stay on screen. */

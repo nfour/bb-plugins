@@ -1,5 +1,5 @@
 // Where each setting sits in the panel, and what the find box matches. Pure.
-import { SETTINGS, TEXT_TARGETS } from "./shared.ts";
+import { SETTINGS, TEXT_TARGETS, type BooleanKey } from "./shared.ts";
 
 export type SettingKey = keyof typeof SETTINGS;
 
@@ -9,57 +9,70 @@ export type PanelGroup = {
   keys: readonly SettingKey[];
   /** What the find box should also match, for a group whose controls are not settings. */
   words?: string;
-  closed?: boolean;
+  /** What this thing is, under its box. */
+  about?: string;
 };
 
-const textKeys = Object.values(TEXT_TARGETS).flatMap((target) => Object.values(target)) as SettingKey[];
+const textOf = (target: keyof typeof TEXT_TARGETS) => Object.values(TEXT_TARGETS[target]) as SettingKey[];
 
+/** The rail's pages, one per thing in the sidebar; each page's groups are its tabs. */
 export const PANEL = [
   {
-    tab: "Layout",
+    tab: "Sidebar",
     groups: [
-      { id: "rows", title: "Rows", keys: ["density", "rowHeight", "indent"] },
-      { id: "sections", title: "Sections", keys: ["activeSort", "needsYou", "superStubs"], words: "per project order pinned working active settled folded off" },
-      { id: "long", title: "Long Lists", keys: ["capSections", "capUnit", "capView", "capPixels", "capChildren", "capChildUnit", "capChildView", "capChildPixels", "stickWorking"] },
-      { id: "search", title: "Search", keys: ["searchBox", "searchPlace"] },
-      { id: "row", title: "On Each Row", keys: ["projectIcons", "sectionNames", "showCounts", "rowButtons", "showPorts", "showMenu"] },
+      { id: "general", title: "General", keys: ["groupDivider", "showMenu"] },
+      { id: "motion", title: "Motion", keys: ["spinner", "phaseLines", "foldMotion"], words: "working spinner circle animation" },
+    ],
+  },
+  { tab: "Search", groups: [{ id: "search", title: "Search", keys: ["searchBox", "searchPlace"], words: "Filter find", about: "Narrows the list as you type, by thread title, branch or project. Matching threads keep their parents, and folded groups open while you search. Escape clears it." }] },
+  { tab: "Notifications", groups: [{ id: "notifications", title: "Notifications", keys: ["noticesBox", "noticesTwoRows", "noticesColor", "noticesTipWidth"], words: "bell alerts history unseen background two line tooltip width", about: "Keeps a history of BB notifications behind a bell beside the search box. Recording starts when this is on, so earlier notifications are not listed." }] },
+  { tab: "Needs You", groups: [{ id: "needs", title: "Needs You", keys: ["needsYou", "needsTitle"], about: "Collects every thread waiting on your answer, or failed and unread, at the top of the sidebar, so nothing sits blocked inside a folded project. Each thread also stays in its project, and a click opens it." }] },
+  { tab: "Super Pins", groups: [{ id: "super", title: "Super Pins", keys: ["superPinsOn", "superTitle", "superStubs"], words: "star", about: "Keeps your most important threads at the top of the sidebar, across every project. Super-pin a thread from its menu or hover card, or drag it onto the Super Pins header. Its children come with it, and settling it ends the Super Pin." }] },
+  {
+    tab: "Projects",
+    groups: [
+      { id: "title", title: "Title", keys: ["projectIcons", "showCounts", ...textOf("project")], words: "project font colour color weight case" },
+      { id: "sections", title: "Sections", keys: ["activeSort", "sectionNames", "capSections", "capUnit", "capView", "capPixels"], words: "per project order pinned active settled folded off long grouped ungrouped default" },
+      { id: "sectionText", title: "Section Text", keys: textOf("section"), words: "section font colour color weight case" },
+      { id: "projects", title: "Your Projects", keys: [], words: "colour color rename remove show manage custom sections" },
     ],
   },
   {
-    tab: "Appearance",
+    tab: "Threads",
     groups: [
-      { id: "text", title: "Text", keys: textKeys, words: "project section thread title font colour color weight case" },
-      { id: "fade", title: "Activity Fade", keys: ["activityFade", "fadeColor", "fadeHours"] },
-      { id: "guides", title: "Guide Lines", keys: ["guideLines", "phaseLines"] },
-      { id: "motion", title: "Motion", keys: ["foldMotion"] },
+      { id: "rows", title: "Rows", keys: ["density", "rowHeight", "indent", "rowButtons", "showPorts", "stickWorking"] },
+      { id: "highlights", title: "Highlights", keys: ["rowActiveColor", "rowActiveAlpha", "rowHoverColor", "rowHoverAlpha"], words: "selected current alpha opacity background" },
+      { id: "children", title: "Children", keys: ["guideLines", "expandOnChild", "countNested", "capChildren", "capChildUnit", "capChildView", "capChildPixels"], words: "long lines" },
+      { id: "text", title: "Text", keys: textOf("thread"), words: "thread title font colour color weight case" },
+      { id: "fade", title: "Activity Fade", keys: ["activityFade", "fadeColor", "fadeHours"], words: "quiet age dim" },
     ],
   },
   {
     tab: "Hover Card",
     groups: [
-      { id: "opening", title: "Opening", keys: ["hoverCard", "hoverProjects", "hoverDelay", "hoverWidth"] },
-      { id: "content", title: "Card Content", keys: ["hoverActions", "hoverTimes", "hoverLocation", "hoverAgent", "hoverChanges", "hoverFamily", "hoverPorts"] },
+      { id: "opening", title: "Opening", keys: ["hoverCard", "hoverProjects", "hoverAbovePins", "hoverDelay", "hoverWidth"] },
+      { id: "content", title: "Content", keys: ["hoverActions", "hoverTimes", "hoverLocation", "hoverAgent", "hoverChanges", "hoverFamily", "hoverPorts"] },
       { id: "timeline", title: "Timeline", keys: ["hoverReply", "hoverMessages", "hoverMessagesHeight", "hoverMessageLines", "hoverMessageTip"] },
-      { id: "kept", title: "Composer And Kept Cards", keys: ["hoverComposer", "hoverAbovePins"] },
+      { id: "kept", title: "Composer", keys: ["hoverComposer"], words: "kept cards" },
     ],
   },
-  {
-    tab: "Automation",
-    groups: [{ id: "settling", title: "Settling", keys: ["cleanOnSettle", "autoSettleMerged", "autoSettleQuiet", "autoSettleDays"] }],
-  },
-  {
-    tab: "Data",
-    groups: [
-      { id: "projects", title: "Projects", keys: [], words: "colour color rename remove show manage" },
-      { id: "import", title: "Import", keys: [], words: "bb sidebar settled order" },
-      { id: "reset", title: "Reset", keys: [], words: "defaults everything" },
-    ],
-  },
+  { tab: "Automation", groups: [{ id: "settling", title: "Settling", keys: ["cleanOnSettle", "autoSettleMerged", "autoSettleQuiet", "autoSettleDays"] }, { id: "collapsing", title: "Collapsing", keys: ["autoCollapse", "autoCollapseHours"], words: "fold auto" }] },
+  { tab: "Data", groups: [{ id: "data", title: "Data", keys: [], words: "import bb sidebar settled order reset defaults everything" }] },
 ] as const satisfies readonly { tab: string; groups: readonly PanelGroup[] }[];
 
 export type PanelTab = (typeof PANEL)[number]["tab"];
 export type GroupId = (typeof PANEL)[number]["groups"][number]["id"];
 export const PANEL_TABS = PANEL.map((page) => page.tab) as PanelTab[];
+
+/** Evenly spread labels under a slider, each placed at its real value. */
+export function sliderTicks(min: number, max: number, count = 5) {
+  const ticks: { value: number; at: number }[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const value = Math.round(min + ((max - min) * index) / (count - 1));
+    if (ticks.at(-1)?.value !== value) ticks.push({ value, at: max === min ? 0 : (value - min) / (max - min) });
+  }
+  return ticks;
+}
 
 const wordsOf = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);
 const hasAll = (haystack: string, words: readonly string[]) => words.every((word) => haystack.includes(word));
@@ -76,3 +89,55 @@ export function matchGroup(group: PanelGroup, tab: string, query: string): "all"
   const found = group.keys.filter((key) => hasAll(keyText(key), words));
   return found.length > 0 ? new Set(found) : null;
 }
+
+const SHOWN: readonly [string, string] = ["Shown", "Hidden"];
+/** For a feature that is either working or not; a word like Steady would read as another way of it being on. */
+const ON: readonly [string, string] = ["On", "Off"];
+
+/** What each switch's two states are called, on then off. Title Case, so the build reads none of them as a utility. */
+export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
+  foldMotion: ON,
+  capSections: ON,
+  capChildren: ON,
+  stickWorking: ON,
+  activityFade: ON,
+  projectSlant: ["Italic", "Upright"],
+  sectionSlant: ["Italic", "Upright"],
+  threadSlant: ["Italic", "Upright"],
+  projectIcons: ["Icon Shown", "Icon Hidden"],
+  rowButtons: ["Buttons", "Status"],
+  showPorts: SHOWN,
+  cleanOnSettle: ON,
+  guideLines: SHOWN,
+  phaseLines: ON,
+  sectionNames: ["Names", "Icons Only"],
+  expandOnChild: ON,
+  countNested: ["All Nested", "Direct Only"],
+  showCounts: SHOWN,
+  needsYou: SHOWN,
+  groupDivider: SHOWN,
+  needsTitle: ["Title", "Icon Only"],
+  superPinsOn: SHOWN,
+  superTitle: ["Title", "Icon Only"],
+  superStubs: ["Greyed Row", "No Row"],
+  searchBox: SHOWN,
+  noticesBox: SHOWN,
+  noticesTwoRows: ON,
+  hoverCard: ON,
+  hoverProjects: ON,
+  hoverAbovePins: ["Above", "Behind"],
+  hoverComposer: SHOWN,
+  hoverActions: SHOWN,
+  hoverLocation: SHOWN,
+  hoverAgent: SHOWN,
+  hoverChanges: SHOWN,
+  hoverReply: SHOWN,
+  hoverMessageTip: ON,
+  hoverFamily: SHOWN,
+  hoverPorts: SHOWN,
+  hoverTimes: SHOWN,
+  autoSettleMerged: ON,
+  autoSettleQuiet: ON,
+  autoCollapse: ON,
+  showMenu: SHOWN,
+};

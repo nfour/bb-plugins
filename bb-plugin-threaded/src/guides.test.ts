@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createGuidePaint, derivePaint, guideBackground, livePaths, onPath, QUIET } from "./guides.ts";
 import { markGuides, type Item } from "./layout.ts";
 
-const row = (id: string, depth: number, folded = false) => ({ kind: "row", key: `r:${id}`, id, depth, foldKey: null, folded, urgent: null }) as Item;
+const row = (id: string, depth: number, folded = false) => ({ kind: "row", key: `r:${id}`, id, depth, foldKey: null, folded }) as Item;
 const stub = (id: string, depth: number) => ({ kind: "stub", key: `stub:${id}`, id, depth }) as Item;
 const header = { kind: "section", key: "s", foldKey: "s", section: "active", count: 1, folded: false, foldedByDefault: false } as Item;
 

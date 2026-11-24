@@ -8,8 +8,8 @@ export type Cap = { from: number; to: number; height: number; inner?: readonly C
 export type Flow = { caps: readonly Cap[]; itemHeight: number; count: number };
 export type FlowSegment = { kind: "item"; index: number } | { kind: "gap"; from: number; to: number } | { kind: "cap"; cap: Cap };
 
-const isHeader = (item: Item) => item.kind === "section" || item.kind === "project" || item.kind === "super" || item.kind === "needs";
-const isTop = (item: Item) => item.kind === "project" || item.kind === "super" || item.kind === "needs";
+const isHeader = (item: Item) => item.kind === "divider" || item.kind === "section" || item.kind === "project" || item.kind === "super" || item.kind === "needs";
+const isTop = (item: Item) => item.kind === "divider" || item.kind === "project" || item.kind === "super" || item.kind === "needs";
 
 /** Whole rows only, and never fewer than three, so a capped run always reads as a list. */
 export function capHeightFor(viewPercent: number, pixels: number, screen: number, itemHeight: number) {
@@ -54,7 +54,9 @@ export function makeFlow(items: readonly Item[], itemHeight: number, sectionHeig
       while (end < items.length && !isHeader(items[end]!)) end += 1;
       const rows = end - index - 1;
       let inner = childCaps(items, index + 1, end, itemHeight, childHeight);
-      const inSection = items[index]!.kind === "section" && sectionHeight > 0;
+      const first = items[index + 1];
+      const headerless = items[index]!.kind === "project" && (first?.kind === "row" || first?.kind === "stub") && first.bare !== undefined;
+      const inSection = (items[index]!.kind === "section" || headerless) && sectionHeight > 0;
       // A child box as tall as the section's would leave two scrollbars over the same rows: keep its parent in view.
       if (inSection && inner.length && ownHeight(rows, inner, itemHeight) > sectionHeight) {
         const roomy = Math.max(3 * itemHeight, sectionHeight - 2 * itemHeight);

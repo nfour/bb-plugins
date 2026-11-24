@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeFold, readFolds, readProjects, readSettled, applyChange, mergeSettled, readSectionConfig, readPins } from "./saved.ts";
+import { expandParent, mergeFold, readFolds, readProjects, readSettled, applyChange, mergeSettled, readSectionConfig, readPins } from "./saved.ts";
 import { EMPTY_STATE, MAX_FOLDS, MAX_SETTLED, NUMBER_KEYS, SETTINGS, isFoldKey, readNumber } from "./shared.ts";
 
 test("fold keys", () => {
@@ -56,7 +56,7 @@ test("a change that changes nothing keeps the object", () => {
 });
 
 test("a saved section config is completed, and junk is refused", () => {
-  assert.deepEqual(readSectionConfig({ order: ["settled", "nope"], off: ["working", 3], folded: "x" }), { order: ["settled", "pinned", "working", "active"], off: ["working"], folded: [] });
+  assert.deepEqual(readSectionConfig({ order: ["settled", "working", "nope"], off: ["working", "active", 3], folded: "x" }), { order: ["settled", "pinned", "active"], off: ["active"], folded: [] });
   assert.equal(readSectionConfig("x"), null);
   assert.equal(readSectionConfig({ off: [] }), null);
 });
@@ -88,4 +88,11 @@ test("kept cards change only when they differ", () => {
   const state = { ...EMPTY_STATE, pins };
   assert.equal(applyChange(state, { kind: "pins", pins: [{ key: "a", x: 1, y: 2 }] }), state);
   assert.deepEqual(applyChange(state, { kind: "pins", pins: [{ key: "a", x: 3, y: 2 }] }).pins, [{ key: "a", x: 3, y: 2 }]);
+});
+
+test("a new child opens its folded parent once", () => {
+  const folds = ["p:x"];
+  const opened = expandParent(folds, "thr_a");
+  assert.deepEqual(opened, ["p:x", "t:thr_a"]);
+  assert.equal(expandParent(opened, "thr_a"), opened);
 });

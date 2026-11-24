@@ -144,6 +144,42 @@ export function messageOf(event: MessageEvent): ThreadMessage | null {
   return preview ? { role: "agent", text: preview, at, seq } : null;
 }
 
+/** The message a moment in the thread belongs to: the newest at or before it. `events` run newest first. */
+export function messageSeqAt(events: readonly MessageEvent[], at: number): number | null {
+  for (const event of events) {
+    if (typeof event.createdAt !== "number" || event.createdAt > at) continue;
+    const seq = messageOf(event)?.seq;
+    if (typeof seq === "number") return seq;
+  }
+  return null;
+}
+
+/** What is waiting to go, oldest first. One being sent now is left out, as is bb's own retry of a failed turn. */
+export function queuedMessagesOf(entries: readonly unknown[]): ThreadMessage[] {
+  return entries.flatMap((raw) => {
+    const entry = obj(raw);
+    const state = text(entry.state);
+    if (state === "claimed" || obj(entry.payload).kind === "retry" || !text(entry.id)) return [];
+    const content = Array.isArray(entry.content) ? entry.content : [];
+    const preview = replyPreview(withoutMarker(spoken(content)));
+    const attached = attachedLabel(content);
+    if (!preview && !attached) return [];
+    const failed = state === "failed_exhausted" || state === "failed_retrying";
+    const due = typeof entry.sendAt === "number" ? entry.sendAt : undefined;
+    const message: ThreadMessage = {
+      role: "queued",
+      label: failed ? "Not sent" : due === undefined ? "Queued" : "Scheduled",
+      text: preview,
+      queuedId: text(entry.id),
+      ...(attached ? { attached } : {}),
+      ...(due === undefined ? {} : { sendAt: due }),
+      at: null,
+      seq: null,
+    };
+    return [message];
+  });
+}
+
 /** The whole message an event carries, as written, for the full view. */
 export function fullTextOf(event: MessageEvent): string | null {
   const data = obj(event.data);

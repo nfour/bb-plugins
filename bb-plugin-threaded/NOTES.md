@@ -38,6 +38,8 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 
 With Clean On Settle on, settling a real thread closes its terminals and stops its processes. Probes must not settle a thread that has either.
 
+Do not click a fold header either. A held `fold` request in a probe did not stop the fold being saved to the real list (seen 2026-11-23, cause not found); drive folds through a faked `state` answer instead.
+
 - A probe that moves a settings slider saves the user's real setting. Stop only after it has put the value back (a shortened panel probe left Row height at 40 on 2026-11-22; restored to 30).
 
 ## Checking it
@@ -55,6 +57,8 @@ Activity Fade (`src/fade.ts`): titles register with `fadePaint`, which writes `-
 A project title has its own hover card (`src/ProjectCard.tsx`, pure counts in `src/projectStats.ts`) on the same hover logic, keyed `project:<id>`: actions, activity, its colour and its own sections. It holds while its colour picker is open.
 
 A hover card can be kept on screen (`src/PinnedCard.tsx`): an overlay with a title bar, one per thread or project, saved in kv key `pins` so a reload brings it back (not drawn on touch screens). Composer drafts stay in `sessionStorage`. Kept cards live in one `.threaded-pin-layer`; the saved order is back to front, and pressing, dragging or focusing a card raises it by z-index only (moving it in the page would reset its scroll). Dragging writes its style and renders nothing. Messages link through BB's `#msg=<seq>` address; the card's composer sends through `thread_send`.
+
+Card messages read every kind the timeline shows: people, the agent, other threads (`relay`, from `senderThreadId`), bb and automation notices, errors and stopped turns, questions and their answers; parts marked `agent-only` are left out. The card composer takes files by paste, drop or picker: `src/attachments.ts` keeps them per thread outside React, so a hover card can close during an upload; the picker input is created outside the card for the same reason. Uploads go through `sdk.projects.attachments.upload`, and `readSendAttachments` (`src/shared.ts`) checks them again on the backend.
 
 The card's timeline shows `hoverMessageLines` of each message. Resting on one opens `src/MessageTip.tsx` (one host for the page, listening only while a card is open): BB's `Markdown` with the whole message, read on demand through `thread_message`, on the side of the card with room (`tipPlace`).
 
@@ -78,3 +82,7 @@ The dragged item is held by key, not index: the list can rebuild during a drag. 
 - Both the list and capped boxes use Threaded's thin scrollbar (`CapThumb`), so no scrollbar takes width from the rows. bb's wrapper keeps an empty scrollbar lane; `Windowed` turns it off while mounted and puts it back on unmount.
 - `src/foldMotion.ts` shrinks mounted rows and then commits the fold; opening commits first and grows them. Both respect reduced motion.
 - The event name for a window size change is a utility word: it is split as `WINDOW_SIZE` in `src/List.tsx`.
+
+## Sections
+
+Pinned, Active, Settled. Off on Pinned or Active removes the header only: rows carry `bare` (`src/layout.ts`), come first under the project title, and drag, Alt+arrow and caps treat each bare list as its own. Off on Settled leaves the list. Working threads sit in Active.

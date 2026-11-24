@@ -1,6 +1,6 @@
 // What a drag or an Alt+arrow means: from the flat items and a pointer position to a list of effects. Pure.
 import type { Item } from "./layout.ts";
-import { BUSY_STATUSES, isId, type Change, type Section } from "./shared.ts";
+import { isId, type Change, type Section } from "./shared.ts";
 
 export type Effect =
   | { do: "super"; ids: string[] }
@@ -11,7 +11,8 @@ export type Effect =
   | { do: "settle"; id: string; on: boolean }
   | { do: "parent"; id: string; parent: string | null };
 
-export type Drop = { index: number; edge: "before" | "after" | "on"; effects: Effect[] };
+/** `note` says why a drop changes nothing, for the drag to show; such a drop has no effects. */
+export type Drop = { index: number; edge: "before" | "after" | "on"; effects: Effect[]; note?: string };
 
 export type DropThread = { id: string; projectId: string; parentThreadId: string | null; isPinned: boolean; status: string };
 export type DropContext = {
@@ -23,6 +24,8 @@ export type DropContext = {
   projectOrder: readonly string[];
   /** Whether Active is in manual order; in any other sort a position inside it means nothing. */
   manual: boolean;
+  /** The Active sort's name, for saying why a position cannot be kept. */
+  sortName?: string;
 };
 
 type Place = { zone: "super" } | { zone: "section"; projectId: string; section: Section } | null;
@@ -34,20 +37,34 @@ function placeOf(items: readonly Item[], index: number): Place {
     const item = items[at]!;
     if (item.kind === "super") return { zone: "super" };
     if (item.kind === "section") section ??= item.section;
+    if ((item.kind === "row" || item.kind === "stub") && item.bare) section ??= item.bare;
     if (item.kind === "project") return section ? { zone: "section", projectId: item.projectId, section } : null;
   }
   return null;
 }
 
-/** The depth-one ids of the group around `index`, in order. */
+/** A drop on a child's edge: the same parent, at that spot. A parent's child order is saved like a project's. */
+function siblingDrop(items: readonly Item[], thread: DropThread, targetId: string, over: number, edge: "before" | "after", context: DropContext): Drop | null {
+  const parent = context.thread(targetId)?.parentThreadId;
+  if (!parent || context.thread(parent)?.projectId !== thread.projectId || wouldLoop(thread.id, parent, context)) return null;
+  const ids = new Set<string>();
+  for (const item of items) {
+    if ((item.kind === "row" || item.kind === "stub") && context.thread(item.id)?.parentThreadId === parent) ids.add(item.id);
+  }
+  const effects: Effect[] = thread.parentThreadId === parent ? [] : [{ do: "parent", id: thread.id, parent }];
+  effects.push({ do: "order", projectId: parent, ids: placed([...ids], thread.id, targetId, edge === "after") });
+  return { index: over, edge, effects };
+}
+
+/** The depth-one ids of the list around `index`. Two lists without headers can touch, so each row says which it is in. */
 function siblings(items: readonly Item[], index: number): string[] {
+  const inList = (item: Item | undefined) => (item?.kind === "row" || item?.kind === "stub") && item.bare === (items[index] as { bare?: Section }).bare;
   let start = index;
-  while (start > 0 && (items[start]!.kind === "row" || items[start]!.kind === "stub")) start -= 1;
+  while (start > 0 && inList(items[start - 1])) start -= 1;
   const ids: string[] = [];
-  for (let at = start + 1; at < items.length; at += 1) {
+  for (let at = start; at < items.length && inList(items[at]); at += 1) {
     const item = items[at]!;
-    if (item.kind !== "row" && item.kind !== "stub") break;
-    if (item.depth === 1) ids.push(item.id);
+    if ((item.kind === "row" || item.kind === "stub") && item.depth === 1) ids.push(item.id);
   }
   return ids;
 }
@@ -64,8 +81,6 @@ function intoSection(thread: DropThread, section: Section, context: DropContext)
   const settled = context.isSettled ? context.isSettled(id) : context.settled[id] !== undefined;
   const effects: Effect[] = [];
   if (context.superPins.includes(id)) effects.push({ do: "super", ids: context.superPins.filter((item) => item !== id) });
-  if (section === "working") return null;
-  if (section === "active" && BUSY_STATUSES.has(thread.status)) return null;
   if (isPinned !== (section === "pinned")) effects.push({ do: "pin", id, on: section === "pinned" });
   if (settled !== (section === "settled")) effects.push({ do: "settle", id, on: section === "settled" });
   return effects;
@@ -97,7 +112,7 @@ export function resolveDrop(items: readonly Item[], from: number, over: number, 
   const target = items[over];
   if (!dragged || !target) return null;
   // Needs You follows bb's state: nothing can be dragged into it, out of it or inside it.
-  if (target.kind === "needs" || target.kind === "needsRow") return null;
+  if (target.kind === "needs" || target.kind === "needsRow" || target.kind === "divider") return null;
   if (dragged.kind === "project") return projectDrop(items, from, over, fraction, context);
   if (dragged.kind !== "row" && dragged.kind !== "stub") return null;
   const thread = context.thread(dragged.id);
@@ -120,7 +135,8 @@ export function resolveDrop(items: readonly Item[], from: number, over: number, 
 
   const edge = fraction < 0.25 ? "before" : fraction > 0.75 ? "after" : null;
   if (target.id === id) return null;
-  if (edge === null || target.depth > 1) {
+  if (edge !== null && target.depth > 1) return siblingDrop(items, thread, target.id, over, edge, context);
+  if (edge === null) {
     if (target.kind !== "row" || thread.parentThreadId === target.id) return null;
     if (context.thread(target.id)?.projectId !== thread.projectId || wouldLoop(id, target.id, context)) return null;
     return { index: over, edge: "on", effects: [{ do: "parent", id, parent: target.id }] };
@@ -139,7 +155,45 @@ export function resolveDrop(items: readonly Item[], from: number, over: number, 
     const at = ids.indexOf(id);
     effects.push({ do: "pinOrder", id, previous: ids[at - 1] ?? null, next: ids[at + 1] ?? null });
   }
-  return effects.length > 0 ? { index: over, edge, effects } : null;
+  if (effects.length > 0) return { index: over, edge, effects };
+  return place.section === "active" && !context.manual ? { index: over, edge, effects: [], note: `Sorted by ${context.sortName ?? "date"}` } : null;
+}
+
+/** Where the dragged item would land: beside which item, how deep, and under which parent when it would nest. */
+export type Ghost = { anchor: number; place: "before" | "after"; depth: number; parent: number | null };
+
+const isThreadRow = (item: Item | undefined): item is Extract<Item, { kind: "row" | "stub" }> => item?.kind === "row" || item?.kind === "stub";
+
+/** The last row of the family that starts at `index`. */
+function familyEnd(items: readonly Item[], index: number) {
+  const top = items[index];
+  if (!isThreadRow(top)) return index;
+  let end = index;
+  while (isThreadRow(items[end + 1]) && (items[end + 1] as { depth: number }).depth > top.depth) end += 1;
+  return end;
+}
+
+/** What the list shows for a drop, read from the same items the drop was resolved on. */
+export function ghostOf(items: readonly Item[], from: number, drop: Drop): Ghost | null {
+  const target = items[drop.index];
+  const dragged = items[from];
+  if (!target || !dragged) return null;
+  if (dragged.kind === "project") {
+    if (drop.edge === "before") return { anchor: drop.index, place: "before", depth: 0, parent: null };
+    let end = drop.index;
+    while (end + 1 < items.length && items[end + 1]!.kind !== "project") end += 1;
+    return { anchor: end, place: "after", depth: 0, parent: null };
+  }
+  if (target.kind === "super") {
+    let end = drop.index;
+    while (isThreadRow(items[end + 1])) end += 1;
+    return { anchor: end, place: "after", depth: 1, parent: null };
+  }
+  if (target.kind === "section") return { anchor: drop.index, place: "after", depth: 1, parent: null };
+  if (!isThreadRow(target)) return null;
+  if (drop.edge === "on") return { anchor: drop.index, place: "after", depth: target.depth + 1, parent: drop.index };
+  if (drop.edge === "before") return { anchor: drop.index, place: "before", depth: target.depth, parent: null };
+  return { anchor: familyEnd(items, drop.index), place: "after", depth: target.depth, parent: null };
 }
 
 /** Alt+arrow: the row one place up or down among its depth-one neighbours. */
@@ -148,7 +202,7 @@ export function stepDrop(items: readonly Item[], from: number, by: -1 | 1, conte
   if ((item?.kind !== "row" && item?.kind !== "stub") || item.depth !== 1) return null;
   for (let at = from + by; at >= 0 && at < items.length; at += by) {
     const near = items[at]!;
-    if (near.kind !== "row" && near.kind !== "stub") return null;
+    if ((near.kind !== "row" && near.kind !== "stub") || near.bare !== item.bare) return null;
     if (near.depth === 1) return resolveDrop(items, from, at, by < 0 ? 0 : 1, context);
   }
   return null;

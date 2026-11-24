@@ -11,6 +11,8 @@ export type StoreThread = {
   parentThreadId: string | null;
   status: string;
   hasPendingInteraction: boolean;
+  /** What the thread still has going in the background; absent on older hosts. */
+  activity?: { workflows: number; backgroundAgents: number; backgroundCommands: number };
   providerId?: string;
   updatedAt?: number;
   isUnread?: boolean;
@@ -28,8 +30,21 @@ export type StoreThread = {
 /** Whether a thread is working; an unknown status counts as idle, as bb's types ask. */
 export const isWorking = (thread: Pick<StoreThread, "status">) => BUSY_STATUSES.has(thread.status);
 
+/** Its turn is over but a background command, agent or workflow it started is still going. */
+export const isTasked = ({ activity }: Pick<StoreThread, "activity">) => !!activity && activity.workflows + activity.backgroundAgents + activity.backgroundCommands > 0;
+
 /** Waits on the reader's answer, or failed and has not been read. */
 export const needsYou = (thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread">) => thread.hasPendingInteraction || (thread.status === "error" && thread.isUnread === true);
+
+/** The one thing a thread most needs noticed for: the same order a row's status follows, so every count agrees. */
+export type AttentionKind = "asking" | "working" | "failed" | "tasks" | "unread";
+export function attentionKind(thread: StoreThread, settled: Readonly<Record<string, number>>): AttentionKind | null {
+  if (thread.hasPendingInteraction) return "asking";
+  if (isWorking(thread)) return "working";
+  if (thread.status === "error" && thread.isUnread) return "failed";
+  if (isTasked(thread)) return "tasks";
+  return thread.isUnread && !restsSettled(thread, settled) ? "unread" : null;
+}
 
 /**
  * Settled and still resting: not woken by a question, queued work or anything new since it was settled (the rule
@@ -71,6 +86,7 @@ export function createStore<T extends StoreThread>() {
   let hasLoaded = false;
   /** Set while the Active sort reads attention times. */
   let attentionSort = false;
+  let superPinsOn = true;
   const activeListeners = new Set<Listener>();
   let saved: SavedState = EMPTY_STATE;
   /** Fold keys with a write of ours on its way; another window's word on them waits until it lands. */
@@ -115,6 +131,10 @@ export function createStore<T extends StoreThread>() {
       if (changed.length > 0) changeListeners.forEach((listener) => listener(changed));
       if (layout) bumpLayout();
       return { changed, layout };
+    },
+    superOn: () => superPinsOn,
+    setSuperOn(on: boolean) {
+      superPinsOn = on;
     },
     setAttentionSort(on: boolean) {
       attentionSort = on;

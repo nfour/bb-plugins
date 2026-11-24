@@ -1,17 +1,17 @@
 // What a project's hover card counts. Pure.
 import { activityTimes, projectFadeKey } from "./fade.ts";
 import { sectionOf } from "./layout.ts";
-import { isWorking, needsYou, type StoreThread } from "./store.ts";
+import { attentionKind, type StoreThread } from "./store.ts";
 
-export type ProjectStats = { total: number; working: number; waiting: number; unread: number; settled: number; lastActive: number | null };
+export type ProjectStats = { total: number; working: number; waiting: number; failed: number; tasks: number; unread: number; settled: number; lastActive: number | null };
 
 export function projectStats(threads: Iterable<StoreThread>, projectId: string, settled: Readonly<Record<string, number>>, now: number): ProjectStats {
   const own = [...threads].filter((thread) => thread.projectId === projectId && !thread.isArchived && !thread.isHidden);
-  const stats: ProjectStats = { total: own.length, working: 0, waiting: 0, unread: 0, settled: 0, lastActive: activityTimes(own, now).get(projectFadeKey(projectId)) ?? null };
+  const stats: ProjectStats = { total: own.length, working: 0, waiting: 0, failed: 0, tasks: 0, unread: 0, settled: 0, lastActive: activityTimes(own, now).get(projectFadeKey(projectId)) ?? null };
   for (const thread of own) {
-    if (isWorking(thread)) stats.working += 1;
-    else if (needsYou(thread)) stats.waiting += 1;
-    if (thread.isUnread) stats.unread += 1;
+    const kind = attentionKind(thread, settled);
+    if (kind === "asking") stats.waiting += 1;
+    else if (kind) stats[kind] += 1;
     if (sectionOf(thread, settled) === "settled") stats.settled += 1;
   }
   return stats;

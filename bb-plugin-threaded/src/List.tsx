@@ -15,8 +15,9 @@ import { attachDrag } from "./drag";
 import { changeOf, resolveDrop, stepDrop, type Drop, type DropContext } from "./drop";
 import { ProjectMenu, openProjectMenu } from "./ProjectMenu";
 import { CleanNoteHost, HoverHost, attachHover, rowActions } from "./Hover";
-import { CountsOn, NamesOn, GuideLines, IconsOn, Header, Row, Stub, UNSEEN, sectionTitle, type Toggle } from "./Items";
+import { CountsOn, NamesOn, NeedsTitleOn, SuperTitleOn, GuideLines, IconsOn, Header, Row, Stub, UNSEEN, sectionTitle, type Toggle } from "./Items";
 import { attachFade } from "./fade";
+import { attachProjectActivity } from "./projectActivity";
 import { derivePaint, guidePaint, livePaths } from "./guides";
 import { attachPhaseSync, syncPhase } from "./phase";
 import { textLook, type TextLook } from "./typography";
@@ -25,8 +26,9 @@ import { SearchSlot, useSearch } from "./SearchBox";
 import { CapThumb, CappedRun, useRange } from "./Capped";
 import { capChain, capHeightFor, flowSegments, foldRun, makeFlow, subFlow, topOf } from "./flow";
 import { collapse, expand } from "./foldMotion";
+import { setSpinnerStyle } from "./Spinner";
 import { buildLayout, type Item } from "./layout";
-import { CHANNEL, FULL_EXTRA, readBoolean, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
+import { CHANNEL, FULL_EXTRA, SETTINGS, readBoolean, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
 import { createStore, isWorking, restsSettled } from "./store";
 import { JUMP_ROWS, gapNav, keptIndexes } from "./window";
 
@@ -38,15 +40,17 @@ if (navigator.webdriver) (window as unknown as { __threaded: unknown }).__thread
 function attachActivePaint(list: HTMLElement) {
   const paint = (id: string | null, on: boolean) => {
     if (id === null) return;
-    const row = list.querySelector<HTMLElement>(`.threaded-row:not(.threaded-stub)[data-threaded-id="${CSS.escape(id)}"]`);
-    if (!row) return;
-    const link = row.querySelector(":scope > .threaded-link");
-    if (on) {
-      row.setAttribute("data-active", "true");
-      link?.setAttribute("aria-current", "page");
-    } else {
-      row.removeAttribute("data-active");
-      link?.removeAttribute("aria-current");
+    const row = list.querySelectorAll<HTMLElement>(`.threaded-row:not([data-live])[data-threaded-id="${CSS.escape(id)}"]`);
+    // A Super Pin has two rows: its own, and the greyed one in its project.
+    for (const item of row) {
+      const link = item.querySelector(":scope > .threaded-link");
+      if (on) {
+        item.setAttribute("data-active", "true");
+        link?.setAttribute("aria-current", "page");
+      } else {
+        item.removeAttribute("data-active");
+        link?.removeAttribute("aria-current");
+      }
     }
   };
   let shown = store.getActive();
@@ -104,8 +108,10 @@ const edgeStyle = (item: Item) => ("edge" in item && item.edge ? ({ "--threaded-
 
 const edgeLive = (item: Item) => "edgeLive" in item && item.edgeLive;
 
-const guideFor = (item: Item) =>
-  (item.kind === "row" || item.kind === "stub") && item.depth >= 1 ? <GuideLines itemKey={item.key} depth={item.depth} rails={item.rails} more={item.more} opens={item.opens} /> : null;
+const guideFor = (item: Item) => {
+  if (item.kind === "needsRow") return <GuideLines itemKey={item.key} depth={1} />;
+  return (item.kind === "row" || item.kind === "stub") && item.depth >= 1 ? <GuideLines itemKey={item.key} depth={item.depth} rails={item.rails} more={item.more} opens={item.opens} /> : null;
+};
 
 const rowUnder = (event: SyntheticEvent) => (event.target as Element).closest?.("[data-threaded-id]")?.getAttribute("data-threaded-id") ?? null;
 
@@ -285,9 +291,10 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
         const thread = store.getThread(id);
         return thread !== undefined && restsSettled(thread, saved.settled);
       };
-      return { thread: (id) => store.getThread(id), isSettled, settled: saved.settled, superPins: saved.superPins, projectOrder: saved.projects.order, manual: latest.current.sort === "manual" };
+      return { thread: (id) => store.getThread(id), isSettled, settled: saved.settled, superPins: store.superOn() ? saved.superPins : [], projectOrder: saved.projects.order, manual: latest.current.sort === "manual", sortName: SETTINGS.activeSort.experimental_optionLabels[latest.current.sort] };
     };
     const commit = (drop: Drop) => {
+      if (drop.effects.length === 0) return;
       const now = Date.now();
       for (const effect of drop.effects) {
         const change = changeOf(effect, now);
@@ -352,18 +359,20 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
   const style = useMemo(() => ({ "--threaded-row-height": `${itemHeight}px`, "--threaded-indent": `${indent}px`, ...text.vars }) as CSSProperties, [itemHeight, indent, text]);
   const renderContent = (item: Item, index: number) => {
     switch (item.kind) {
+      case "divider":
+        return <div className="threaded-divider"><span className="threaded-rule" /></div>;
       case "needs":
-        return <Header level="top" title="Needs You" count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
+        return <Header level="top" group="needs" title="Needs You" count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
       case "needsRow":
         return <Stub store={store} id={item.id} depth={1} reveal={reveal} onNavigate={onNavigate} live />;
       case "super":
-        return <Header level="top" title="Super Pins" count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
+        return <Header level="top" group="super" title="Super Pins" count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
       case "project":
         return <Header level="top" title={item.title} color={item.color} projectId={item.projectId} count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
       case "section":
         return <Header level="section" section={item.section} title={sectionTitle(item.section)} count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
       case "row":
-        return <Row store={store} id={item.id} depth={item.depth} foldKey={item.foldKey} folded={item.folded} urgent={item.urgent} settled={item.settled} kids={item.kids} kidProviders={item.kidProviders} jump={jumpRows.has(item.id)} full={full} toggle={toggle} onNavigate={onNavigate} />;
+        return <Row store={store} id={item.id} depth={item.depth} foldKey={item.foldKey} folded={item.folded} settled={item.settled} kids={item.kids} jump={jumpRows.has(item.id)} full={full} toggle={toggle} onNavigate={onNavigate} />;
       case "stub":
         return <Stub store={store} id={item.id} depth={item.depth} reveal={reveal} onNavigate={onNavigate} />;
       default:
@@ -381,19 +390,6 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
     );
   };
 
-  // bb's wrapper keeps its own scrollbar lane, which stays empty because this list does the scrolling.
-  useLayoutEffect(() => {
-    let outer = scroller?.parentElement ?? null;
-    for (let step = 0; outer && step < 4 && !getComputedStyle(outer).scrollbarGutter.includes("stable"); step += 1) outer = outer.parentElement;
-    if (!outer || !getComputedStyle(outer).scrollbarGutter.includes("stable")) return;
-    const wrapper = outer;
-    const before = wrapper.style.scrollbarGutter;
-    wrapper.style.scrollbarGutter = "auto";
-    return () => {
-      wrapper.style.scrollbarGutter = before;
-    };
-  }, [scroller]);
-
   // Rows mounted by a scroll join the phase already running.
   useLayoutEffect(() => {
     if (guides && phase) syncPhase(scroller);
@@ -401,7 +397,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
 
   return (
     <>
-    <div className="threaded-list" {...text.attrs} data-searching={searching ? "" : undefined} data-phase={(guides && phase) || undefined} data-fade={fade > 0 ? "" : undefined} data-plain-rows={rowButtons ? undefined : ""} style={style} ref={setScroller}>
+    <div className="threaded-list" {...text.attrs} data-searching={searching ? "" : undefined} data-phase={phase || undefined} data-fade={fade > 0 ? "" : undefined} data-plain-rows={rowButtons ? undefined : ""} style={style} ref={setScroller}>
       {parts.map((part) =>
         part.kind === "gap" ? (
           <div
@@ -458,12 +454,21 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   // Drawn once with what was saved: drawn before it, every row mounted again when the folds and settings landed.
   const ready = arrived || gaveUp;
   const stubs = readBoolean(values, "superStubs");
+  const spinner = readChoice(values, "spinner");
+  useLayoutEffect(() => setSpinnerStyle(spinner), [spinner]);
   const sort = readChoice(values, "activeSort") as ActiveSort;
   useEffect(() => store.setAttentionSort(sort === "recent" || sort === "waiting"), [sort]);
   const needs = readBoolean(values, "needsYou");
+  const superOn = readBoolean(values, "superPinsOn");
+  useLayoutEffect(() => {
+    store.setSuperOn(superOn);
+    return attachProjectActivity(store, undefined, superOn);
+  }, [superOn]);
+  const divider = readBoolean(values, "groupDivider");
+  const countNested = readBoolean(values, "countNested");
   const query = useSearch();
   const only = useMemo(() => searchIds(store.threads(), projects, query), [version, projects, query]);
-  const items = useMemo(() => (ready ? buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only }) : NO_ITEMS), [ready, version, projects, saved, stubs, sort, needs, only]);
+  const items = useMemo(() => (ready ? buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only, divider, countNested, superOn }) : NO_ITEMS), [ready, version, projects, saved, stubs, sort, needs, only, divider, countNested, superOn]);
   const full = readChoice(values, "density") === "full";
   // By value: a settings refetch hands over a new object with the same numbers, and the window must not render for it.
   const look = textLook(values);
@@ -475,7 +480,7 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   const childUnit = readChoice(values, "capChildUnit");
   if (!ready) return null;
   if (only && items.length === 0) return <div className="threaded-search-empty">No threads match</div>;
-  return <IconsOn.Provider value={readBoolean(values, "projectIcons")}><NamesOn.Provider value={readBoolean(values, "sectionNames")}><CountsOn.Provider value={readBoolean(values, "showCounts")}><Windowed rowButtons={readBoolean(values, "rowButtons")} fade={readBoolean(values, "activityFade") ? readNumber(values, "fadeHours") : 0} items={items} full={full} hover={readBoolean(values, "hoverCard")} itemHeight={readNumber(values, "rowHeight") + (full ? FULL_EXTRA : 0)} indent={readNumber(values, "indent")} guides={readBoolean(values, "guideLines")} phase={readBoolean(values, "phaseLines")} motion={readBoolean(values, "foldMotion")} stick={readBoolean(values, "stickWorking")} text={text} searching={only !== null} capView={capped && capUnit === "view" ? readNumber(values, "capView") : 0} capPixels={capped && capUnit === "pixels" ? readNumber(values, "capPixels") : 0} childView={childCapped && childUnit === "view" ? readNumber(values, "capChildView") : 0} childPixels={childCapped && childUnit === "pixels" ? readNumber(values, "capChildPixels") : 0} sort={sort} toggle={toggle} onNavigate={onNavigate} /></CountsOn.Provider></NamesOn.Provider></IconsOn.Provider>;
+  return <IconsOn.Provider value={readBoolean(values, "projectIcons")}><NamesOn.Provider value={readBoolean(values, "sectionNames")}><NeedsTitleOn.Provider value={readBoolean(values, "needsTitle")}><SuperTitleOn.Provider value={readBoolean(values, "superTitle")}><CountsOn.Provider value={readBoolean(values, "showCounts")}><Windowed rowButtons={readBoolean(values, "rowButtons")} fade={readBoolean(values, "activityFade") ? readNumber(values, "fadeHours") : 0} items={items} full={full} hover={readBoolean(values, "hoverCard")} itemHeight={readNumber(values, "rowHeight") + (full ? FULL_EXTRA : 0)} indent={readNumber(values, "indent")} guides={readBoolean(values, "guideLines")} phase={readBoolean(values, "phaseLines")} motion={readBoolean(values, "foldMotion")} stick={readBoolean(values, "stickWorking")} text={text} searching={only !== null} capView={capped && capUnit === "view" ? readNumber(values, "capView") : 0} capPixels={capped && capUnit === "pixels" ? readNumber(values, "capPixels") : 0} childView={childCapped && childUnit === "view" ? readNumber(values, "capChildView") : 0} childPixels={childCapped && childUnit === "pixels" ? readNumber(values, "capChildPixels") : 0} sort={sort} toggle={toggle} onNavigate={onNavigate} /></CountsOn.Provider></SuperTitleOn.Provider></NeedsTitleOn.Provider></NamesOn.Provider></IconsOn.Provider>;
 });
 
 type BodyProps = { onNavigate: () => void };
@@ -499,8 +504,22 @@ function AutoSettle() {
 const Body = memo(function Body({ onNavigate }: BodyProps) {
   const hasThreads = useSyncExternalStore(store.subscribeLayout, () => store.size > 0);
   const layout = <Layout onNavigate={onNavigate} />;
+  const [shell, setShell] = useState<HTMLElement | null>(null);
+  // bb's wrapper keeps its own scrollbar lane, which stays empty because this list does the scrolling.
+  // Held here, not by the rows, so a search with no results keeps the full width.
+  useLayoutEffect(() => {
+    let outer = shell?.parentElement ?? null;
+    for (let step = 0; outer && step < 5 && !getComputedStyle(outer).scrollbarGutter.includes("stable"); step += 1) outer = outer.parentElement;
+    if (!outer || !getComputedStyle(outer).scrollbarGutter.includes("stable")) return;
+    const wrapper = outer;
+    const before = wrapper.style.scrollbarGutter;
+    wrapper.style.scrollbarGutter = "auto";
+    return () => {
+      wrapper.style.scrollbarGutter = before;
+    };
+  }, [shell]);
   return hasThreads ? (
-    <div className="threaded-shell">
+    <div ref={setShell} className="threaded-shell">
       <SearchSlot at="top" />
       <Interactions>
         {layout}

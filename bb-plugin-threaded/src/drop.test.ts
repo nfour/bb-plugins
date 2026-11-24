@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeOf, readEffects, resolveDrop, stepDrop, type DropContext, type DropThread } from "./drop.ts";
+import { changeOf, ghostOf, readEffects, resolveDrop, stepDrop, type DropContext, type DropThread } from "./drop.ts";
 import type { Item } from "./layout.ts";
 
 const header = (kind: "project", projectId: string): Item => ({ kind, key: `p:${projectId}`, foldKey: `p:${projectId}`, projectId, title: projectId, color: null, count: 1, folded: false, foldedByDefault: false });
-const section = (name: "pinned" | "active" | "settled" | "working"): Item => ({ kind: "section", key: `s:${name}`, foldKey: `s:${name}`, section: name, count: 1, folded: false, foldedByDefault: false });
-const row = (id: string, depth = 1): Item => ({ kind: "row", key: `r:${id}`, id, depth, foldKey: null, folded: false, urgent: null });
+const section = (name: "pinned" | "active" | "settled"): Item => ({ kind: "section", key: `s:${name}`, foldKey: `s:${name}`, section: name, count: 1, folded: false, foldedByDefault: false });
+const row = (id: string, depth = 1): Item => ({ kind: "row", key: `r:${id}`, id, depth, foldKey: null, folded: false });
 const superHeader: Item = { kind: "super", key: "super", foldKey: "p:super", count: 1, folded: false, foldedByDefault: false };
 
 const thread = (id: string, over: Partial<DropThread> = {}): DropThread => ({ id, projectId: "a", parentThreadId: null, isPinned: false, status: "idle", ...over });
@@ -55,9 +55,14 @@ test("a child dropped on the Active header leaves its parent", () => {
   assert.deepEqual(resolveDrop(items, 8, 6, 0.5, base)?.effects, [{ do: "parent", id: "kid", parent: null }]);
 });
 
-test("a working thread cannot be put in Active or Working", () => {
-  const busy = context([...all.filter((item) => item.id !== "y"), thread("y", { status: "active" })], { superPins: ["s1"] });
-  assert.equal(resolveDrop(items, 9, 6, 0.5, busy), null);
+test("rows in lists without headers stay in their own list", () => {
+  const bare = (id: string, list: "pinned" | "active"): Item => ({ ...row(id), bare: list }) as Item;
+  const flat: Item[] = [header("project", "a"), bare("p", "pinned"), bare("x", "active"), bare("z", "active")];
+  const ctx = context([thread("p", { isPinned: true }), thread("x", { status: "active" }), thread("z")]);
+  assert.equal(stepDrop(flat, 2, -1, ctx), null);
+  assert.deepEqual(resolveDrop(flat, 3, 2, 0.1, ctx)?.effects, [{ do: "order", projectId: "a", ids: ["z", "x"] }]);
+  assert.deepEqual(resolveDrop(flat, 2, 3, 0.9, ctx)?.effects, [{ do: "order", projectId: "a", ids: ["z", "x"] }]);
+  assert.deepEqual(resolveDrop(flat, 3, 1, 0.1, ctx)?.effects[0], { do: "pin", id: "z", on: true });
 });
 
 test("Super Pins take a thread at the end or between rows, and a section takes it back", () => {
@@ -71,7 +76,9 @@ test("a pinned row moves through bb's order with its neighbours", () => {
 });
 
 test("in a sorted Active a drop keeps the sort: no position is saved", () => {
-  assert.equal(resolveDrop(items, 10, 7, 0.1, { ...base, manual: false }), null);
+  const drop = resolveDrop(items, 10, 7, 0.1, { ...base, manual: false, sortName: "Recent" });
+  assert.deepEqual(drop?.effects, []);
+  assert.equal(drop?.note, "Sorted by Recent");
 });
 
 test("projects reorder among themselves and keep the ones not shown", () => {
@@ -96,4 +103,33 @@ test("the backend refuses malformed effects", () => {
   assert.throws(() => readEffects([{ do: "order", projectId: "../x", ids: [] }]));
   assert.throws(() => readEffects([{ do: "pin", id: "x", on: "yes" }]));
   assert.deepEqual(readEffects([{ do: "parent", id: "x", parent: null, extra: 1 }]), [{ do: "parent", id: "x", parent: null }]);
+});
+
+test("the ghost shows a nest one level in, and a sibling past the target's whole family", () => {
+  const flat: Item[] = [header("project", "a"), section("active"), row("t"), row("c", 2), row("d", 3), row("n"), row("x")];
+  assert.deepEqual(ghostOf(flat, 6, { index: 2, edge: "on", effects: [] }), { anchor: 2, place: "after", depth: 2, parent: 2 });
+  assert.deepEqual(ghostOf(flat, 6, { index: 3, edge: "on", effects: [] }), { anchor: 3, place: "after", depth: 3, parent: 3 });
+  assert.deepEqual(ghostOf(flat, 6, { index: 2, edge: "after", effects: [] }), { anchor: 4, place: "after", depth: 1, parent: null });
+  assert.deepEqual(ghostOf(flat, 6, { index: 2, edge: "before", effects: [] }), { anchor: 2, place: "before", depth: 1, parent: null });
+  assert.deepEqual(ghostOf(flat, 6, { index: 1, edge: "on", effects: [] }), { anchor: 1, place: "after", depth: 1, parent: null });
+});
+
+test("a dragged project lands past the other project's rows", () => {
+  const flat: Item[] = [header("project", "a"), section("active"), row("t"), header("project", "b"), row("u")];
+  assert.deepEqual(ghostOf(flat, 3, { index: 0, edge: "after", effects: [] }), { anchor: 2, place: "after", depth: 0, parent: null });
+  assert.deepEqual(ghostOf(flat, 3, { index: 0, edge: "before", effects: [] }), { anchor: 0, place: "before", depth: 0, parent: null });
+});
+
+test("a child's edge places the thread beside it under the same parent", () => {
+  const list: Item[] = [header("project", "a"), section("active"), row("p"), row("c1", 2), row("c2", 2), row("x")];
+  const threads = [
+    { id: "p", projectId: "a", parentThreadId: null, isPinned: false, status: "idle" },
+    { id: "c1", projectId: "a", parentThreadId: "p", isPinned: false, status: "idle" },
+    { id: "c2", projectId: "a", parentThreadId: "p", isPinned: false, status: "idle" },
+    { id: "x", projectId: "a", parentThreadId: null, isPinned: false, status: "idle" },
+  ];
+  const known = context(threads);
+  assert.deepEqual(resolveDrop(list, 5, 4, 0.1, known)?.effects, [{ do: "parent", id: "x", parent: "p" }, { do: "order", projectId: "p", ids: ["c1", "x", "c2"] }]);
+  assert.deepEqual(resolveDrop(list, 4, 3, 0.1, known)?.effects, [{ do: "order", projectId: "p", ids: ["c2", "c1"] }]);
+  assert.equal(resolveDrop(list, 2, 3, 0.1, known), null);
 });

@@ -38,6 +38,12 @@ export function textLook(values: Values): TextLook {
     if (letters !== "asis") attrs[`data-${target}-case`] = letters;
     if (readBoolean(values, keys.slant)) attrs[`data-${target}-slant`] = "";
   }
+  for (const [variable, color, strength] of [["row-active", "rowActiveColor", "rowActiveAlpha"], ["row-hover", "rowHoverColor", "rowHoverAlpha"]] as const) {
+    const chosen = readText(values, color);
+    if (chosen) vars[`--threaded-${variable}-color`] = chosen;
+    const amount = readNumber(values, strength);
+    if (amount !== SETTINGS[strength].default) vars[`--threaded-${variable}-alpha`] = `${amount}%`;
+  }
   const faded = readText(values, "fadeColor");
   if (faded) vars["--threaded-fade-color"] = faded;
   return { vars, attrs };

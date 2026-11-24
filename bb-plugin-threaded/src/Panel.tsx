@@ -1,16 +1,25 @@
 // The settings, floating over the page from a thread action, and the same content as a section of bb's settings
 // page. Mounted only while open. Sliders write the list's custom properties while dragged and save once on release.
+import { Spinner } from "./Spinner";
 import { titleColors } from "./layout";
-import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { experimental_useSidebarThreads, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import type { ImportPreview, rpcContract } from "../server";
 import { store } from "./List";
-import { PANEL, PANEL_TABS, matchGroup, type GroupId, type PanelGroup, type PanelTab, type SettingKey } from "./panelLayout";
-import { FADE_STOPS, fadeStopIndex, fadeStopLabel, ALL_PROJECTS, DEFAULT_SECTIONS, SECTIONS, SETTINGS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText, type TextKey, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey, type Section, type SectionConfig } from "./shared";
+import { PANEL, matchGroup, sliderTicks, type GroupId, type PanelGroup, type PanelTab, type SettingKey, STATE_WORDS } from "./panelLayout";
+import { FADE_STOPS, fadeStopIndex, fadeStopLabel, ALL_PROJECTS, DEFAULT_SECTIONS, SETTINGS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText, type TextKey, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey, type SectionConfig } from "./shared";
+import { DESCRIBED, helpFor, type HelpNote } from "./panelHelp";
+import { Pair, SectionRows } from "./SectionRows";
 
-const TITLES: Record<Section, string> = { pinned: "Pinned", working: "Working", active: "Active", settled: "Settled" };
 // The tab stays where it was when the panel is opened again.
-let lastTab: PanelTab = "Layout";
+let lastTab: PanelTab = "Sidebar";
+const lastInner: Partial<Record<PanelTab, GroupId>> = {};
+
+type PanelPage = { tab: PanelTab; groups: readonly (PanelGroup & { id: GroupId })[] };
+const PAGES = PANEL as readonly PanelPage[];
+// Their name says it all, so they carry no (?).
+const NO_HELP = /(Slant|Size)$/;
 
 /** Which settings the find box leaves showing in the group being drawn. */
 const Shown = createContext<(key: SettingKey) => boolean>(() => true);
@@ -32,29 +41,122 @@ const subscribeOpen = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-const VARS: Partial<Record<NumberKey, string>> = { rowHeight: "--threaded-row-height", indent: "--threaded-indent", projectSize: "--threaded-project-size", sectionSize: "--threaded-section-size", threadSize: "--threaded-thread-size" };
+const VARS: Partial<Record<NumberKey, string>> = { rowActiveAlpha: "--threaded-row-active-alpha", rowHoverAlpha: "--threaded-row-hover-alpha", rowHeight: "--threaded-row-height", indent: "--threaded-indent", projectSize: "--threaded-project-size", sectionSize: "--threaded-section-size", threadSize: "--threaded-thread-size" };
 const previewVar = (key: NumberKey, value: number) => {
   const name = VARS[key];
-  if (name) document.querySelectorAll<HTMLElement>(".threaded-list").forEach((list) => list.style.setProperty(name, `${value}px`));
+  if (name) document.querySelectorAll<HTMLElement>(".threaded-list").forEach((list) => list.style.setProperty(name, `${value}${SETTINGS[key].unit === "%" ? "%" : "px"}`));
 };
 
 function Switch({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange: () => void }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className="threaded-switch" onClick={onChange} />;
 }
 
+const HELP_WIDTH = 300;
+const HELP_GAP = 22;
+
+/** A (?) whose note is a styled card, drawn only while it is pointed at or focused. */
+function Help({ title, note }: { title: string; note: HelpNote }) {
+  const [spot, setSpot] = useState<{ left: number; top: number; arrow: number; flipped: boolean } | null>(null);
+  const id = useId();
+  const card = useRef<HTMLDivElement>(null);
+  // A long note can reach past the window: measured once it is drawn, and the arrow stays on the icon.
+  useLayoutEffect(() => {
+    const node = card.current;
+    if (!node || !spot) return;
+    const top = Math.max(8, Math.min(spot.top, innerHeight - node.offsetHeight - 8));
+    if (top === spot.top) return;
+    node.style.top = `${top}px`;
+    node.style.setProperty("--threaded-help-arrow", `${spot.arrow + spot.top - top}px`);
+  }, [spot]);
+  const show = (node: HTMLElement) => {
+    const rect = node.getBoundingClientRect();
+    // Clear of the pointer, on whichever side has room; the arrow stays on the icon when the card is pushed up.
+    const flipped = rect.right + HELP_GAP + HELP_WIDTH + 8 > innerWidth;
+    const top = Math.max(8, Math.min(rect.top - 8, innerHeight - 120));
+    setSpot({ left: flipped ? Math.max(8, rect.left - HELP_GAP - HELP_WIDTH) : rect.right + HELP_GAP, top, arrow: rect.top + rect.height / 2 - top, flipped });
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="threaded-help"
+        aria-label={`About ${title}`}
+        aria-describedby={spot ? id : undefined}
+        onPointerEnter={(event) => show(event.currentTarget)}
+        onPointerLeave={() => setSpot(null)}
+        onFocus={(event) => show(event.currentTarget)}
+        onBlur={() => setSpot(null)}
+      >
+        ?
+      </button>
+      {spot
+        ? createPortal(
+            <div ref={card} id={id} role="tooltip" className="threaded-help-card" data-flipped={spot.flipped || undefined} style={{ left: spot.left, top: spot.top, "--threaded-help-arrow": `${spot.arrow}px` } as CSSProperties}>
+              <b>{title}</b>
+              {note.lead ? <p>{note.lead}</p> : null}
+              {note.points ? (
+                <dl>
+                  {note.points.map(([term, text]) => (
+                    <Fragment key={term}>
+                      <dt>{term}</dt>
+                      <dd>{text}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              ) : null}
+              {note.note ? <small>{note.note}</small> : null}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+function Label({ title, help, about }: { title: string; help?: HelpNote | string; about?: string }) {
+  return (
+    <div className="threaded-opt-label">
+      <div className="threaded-opt-head">
+        <b>{title}</b>
+        {help ? <Help title={title} note={typeof help === "string" ? { lead: help } : help} /> : null}
+      </div>
+      {about ? <p className="threaded-opt-about">{about}</p> : null}
+    </div>
+  );
+}
+
+const labelOf = (name: SettingKey) => {
+  const { short, label } = SETTINGS[name] as { short?: string; label: string };
+  if (NO_HELP.test(name)) return <Label title={short ?? label} />;
+  const note = helpFor(name);
+  if (!DESCRIBED.has(name)) return <Label title={short ?? label} help={note} />;
+  // The sentence is on the row, so the (?) only opens when it has more to say.
+  return <Label title={short ?? label} about={note.lead} help={note.points || note.note ? { ...note, lead: "" } : undefined} />;
+};
+
 const Toggle = found(ToggleControl);
 function ToggleControl({ name, indent, dim }: { name: BooleanKey; indent?: boolean; dim?: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const on = readBoolean(values, name);
-  const { short, hint } = SETTINGS[name];
+  const { short } = SETTINGS[name];
+  const write = (value: boolean) => {
+    if (value !== on) void rpc.call("set_setting", { key: name, value }).catch(() => undefined);
+  };
+  const toggle = <Switch on={on} label={short} disabled={dim} onChange={() => write(!on)} />;
   return (
     <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined}>
-      <div className="threaded-opt-text">
-        <b>{short}</b>
-        <span>{hint}</span>
-      </div>
-      <Switch on={on} label={short} disabled={dim} onChange={() => void rpc.call("set_setting", { key: name, value: !on }).catch(() => undefined)} />
+      {labelOf(name)}
+      <span className="threaded-opt-end">
+        <span className="threaded-segment threaded-state" role="radiogroup" aria-label={short}>
+          {STATE_WORDS[name].map((word, index) => (
+            <button key={word} type="button" role="radio" aria-checked={on === (index === 0)} disabled={dim} onClick={() => write(index === 0)}>
+              {word}
+            </button>
+          ))}
+        </span>
+        <span className="threaded-state-switch">{toggle}</span>
+      </span>
     </div>
   );
 }
@@ -65,26 +167,25 @@ function SearchControls() {
   return (
     <>
       <Toggle name="searchBox" />
-      <Segment name="searchPlace" indent dim={off} />
+      <Segment name="searchPlace" dim={off && !readBoolean(values, "noticesBox")} />
+    </>
+  );
+}
+
+function NoticeControls() {
+  const { values } = useSettings();
+  const off = !readBoolean(values, "noticesBox");
+  return (
+    <>
+      <Toggle name="noticesBox" />
+      <Toggle name="noticesTwoRows" indent dim={off} />
+      <TextColor name="noticesColor" target="notices" indent dim={off} />
+      <Slider name="noticesTipWidth" indent dim={off} />
     </>
   );
 }
 
 const CARD_PARTS = ["hoverActions", "hoverTimes", "hoverLocation", "hoverAgent", "hoverChanges", "hoverFamily", "hoverPorts"] as const;
-
-/** One on/off word for a part of the card, so seven switches take two lines. */
-const Chip = found(ChipControl);
-function ChipControl({ name, dim }: { name: BooleanKey; dim?: boolean }) {
-  const rpc = useRpc<typeof rpcContract>();
-  const { values } = useSettings();
-  const on = readBoolean(values, name);
-  const { short, hint } = SETTINGS[name];
-  return (
-    <button type="button" className="threaded-chip" aria-pressed={on} title={hint} disabled={dim} onClick={() => void rpc.call("set_setting", { key: name, value: !on }).catch(() => undefined)}>
-      {short}
-    </button>
-  );
-}
 
 function OpeningControls() {
   const { values } = useSettings();
@@ -93,6 +194,7 @@ function OpeningControls() {
     <>
       <Toggle name="hoverCard" />
       <Toggle name="hoverProjects" indent dim={off} />
+      <Toggle name="hoverAbovePins" indent dim={off} />
       <Slider name="hoverDelay" indent dim={off} />
       <Slider name="hoverWidth" indent dim={off} />
     </>
@@ -103,9 +205,9 @@ function CardContent() {
   const { values } = useSettings();
   const off = !readBoolean(values, "hoverCard");
   return (
-    <div className="threaded-chips" data-dim={off || undefined}>
-      {CARD_PARTS.map((name) => <Chip key={name} name={name} dim={off} />)}
-    </div>
+    <>
+      {CARD_PARTS.map((name) => <Toggle key={name} name={name} dim={off} />)}
+    </>
   );
 }
 
@@ -127,70 +229,13 @@ function TimelineControls() {
 function KeptControls() {
   const { values } = useSettings();
   const off = !readBoolean(values, "hoverCard");
-  return (
-    <>
-      <Toggle name="hoverComposer" dim={off} />
-      <Toggle name="hoverAbovePins" dim={off} />
-    </>
-  );
+  return <Toggle name="hoverComposer" dim={off} />;
 }
 
-/** A switch over one shared set of controls. While finding, every choice with a match is drawn under its name. */
-function Choice<T extends string>({ options, query, matches, children }: { options: readonly { id: T; label: string }[]; query: string; matches: (id: T) => boolean; children: (id: T) => ReactNode }) {
-  const [picked, setPicked] = useState<T>(options[0]!.id);
-  if (query.trim()) {
-    return (
-      <>
-        {options.filter((option) => matches(option.id)).map((option) => (
-          <Fragment key={option.id}>
-            <h5 className="threaded-choice-title">{option.label}</h5>
-            {children(option.id)}
-          </Fragment>
-        ))}
-      </>
-    );
-  }
-  return (
-    <>
-      <div className="threaded-segment threaded-choice" role="radiogroup">
-        {options.map((option) => (
-          <button key={option.id} type="button" role="radio" aria-checked={option.id === picked} onClick={() => setPicked(option.id)}>
-            {option.label}
-          </button>
-        ))}
-      </div>
-      <Fragment key={picked}>{children(picked)}</Fragment>
-    </>
-  );
-}
-
-const TEXT_CHOICES = [{ id: "project", label: "Project" }, { id: "section", label: "Section" }, { id: "thread", label: "Thread" }] as const;
-const CAP_CHOICES = [{ id: "sections", label: "Sections" }, { id: "children", label: "Children" }] as const;
 const CAP_KEYS = {
   sections: { on: "capSections", unit: "capUnit", view: "capView", pixels: "capPixels" },
   children: { on: "capChildren", unit: "capChildUnit", view: "capChildView", pixels: "capChildPixels" },
 } as const;
-
-function TextChoice({ query }: { query: string }) {
-  const shown = useContext(Shown);
-  return (
-    <Choice options={TEXT_CHOICES} query={query} matches={(id) => Object.values(TEXT_TARGETS[id]).some((key) => shown(key as SettingKey))}>
-      {(id) => <TextControls target={id} />}
-    </Choice>
-  );
-}
-
-function LongLists({ query }: { query: string }) {
-  const shown = useContext(Shown);
-  return (
-    <>
-      <Choice options={CAP_CHOICES} query={query} matches={(id) => Object.values(CAP_KEYS[id]).some((key) => shown(key))}>
-        {(id) => <CapControls {...CAP_KEYS[id]} />}
-      </Choice>
-      <StickToggle />
-    </>
-  );
-}
 
 function GroupReset({ keys }: { keys: readonly SettingKey[] }) {
   const rpc = useRpc<typeof rpcContract>();
@@ -201,7 +246,7 @@ function GroupReset({ keys }: { keys: readonly SettingKey[] }) {
     <button
       type="button"
       className="threaded-group-reset"
-      title="Back to this group's defaults"
+      title="Back to this tab's defaults"
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -213,33 +258,48 @@ function GroupReset({ keys }: { keys: readonly SettingKey[] }) {
   );
 }
 
-/** A titled, foldable group of settings; the find box opens it and leaves only what matched. */
-function Group({ group, tab, query, children }: { group: PanelGroup; tab: string; query: string; children: ReactNode }) {
+/** One group the find box matched, under the name of where it lives. */
+function FoundGroup({ group, tab, query }: { group: PanelPage["groups"][number]; tab: string; query: string }) {
   const match = matchGroup(group, tab, query);
   const shown = useMemo(() => (key: SettingKey) => match === "all" || match?.has(key) === true, [match]);
   if (!match) return null;
-  const finding = query.trim() !== "";
   return (
     <Shown.Provider value={shown}>
-      <details className="threaded-group" open={finding || !group.closed}>
-        <summary>
-          <span>{finding ? `${tab} · ${group.title}` : group.title}</span>
+      <section className="threaded-tabbox" data-found="">
+        <h5 className="threaded-found-title">
+          <span>{tab === group.title ? tab : `${tab} › ${group.title}`}</span>
           <GroupReset keys={group.keys} />
-        </summary>
-        <div className="threaded-group-body">{children}</div>
-      </details>
+        </h5>
+        <GroupBody id={group.id} />
+      </section>
     </Shown.Provider>
   );
 }
 
 const TextColor = found(TextColorControl);
-function TextColorControl({ name, target, indent, dim }: { name: TextKey; target: TextTarget | "fade"; indent?: boolean; dim?: boolean }) {
+/** What the notifications box shows with no colour picked, as the hex a colour input needs. */
+function noticeDefaultHex(): string | null {
+  const dock = document.querySelector(".threaded-dock");
+  const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!dock || !paint) return null;
+  const sample = document.createElement("span");
+  sample.style.background = "var(--threaded-dock-surface)";
+  dock.append(sample);
+  paint.fillStyle = getComputedStyle(sample).backgroundColor;
+  sample.remove();
+  paint.fillRect(0, 0, 1, 1);
+  const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
+  return `#${[red, green, blue].map((part) => (part ?? 0).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function TextColorControl({ name, target, indent, dim }: { name: TextKey; target: TextTarget | "fade" | "row-active" | "row-hover" | "notices"; indent?: boolean; dim?: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const saved = readText(values, name);
   const input = useRef<HTMLInputElement>(null);
+  const swatch = useMemo(() => saved || (target === "notices" ? noticeDefaultHex() : null) || "#808080", [saved, target]);
   const variable = `--threaded-${target}-color`;
-  const paint = (value: string) => document.querySelectorAll<HTMLElement>(".threaded-list").forEach((list) => (value ? list.style.setProperty(variable, value) : list.style.removeProperty(variable)));
+  const paint = (value: string) => document.querySelectorAll<HTMLElement>(target === "notices" ? ".threaded-dock" : ".threaded-list").forEach((list) => (value ? list.style.setProperty(variable, value) : list.style.removeProperty(variable)));
   const save = (value: string) => {
     paint(value);
     rpc.call("set_text", { key: name, value }).catch(() => paint(saved));
@@ -256,10 +316,7 @@ function TextColorControl({ name, target, indent, dim }: { name: TextKey; target
   }, []);
   return (
     <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined}>
-      <div className="threaded-opt-text">
-        <b>{SETTINGS[name].short}</b>
-        <span>{SETTINGS[name].hint}</span>
-      </div>
+      {labelOf(name)}
       <span className="threaded-color">
         {saved ? (
           <button type="button" aria-label="Back to the theme's colour" title="Back to the theme's colour" onClick={() => save("")}>
@@ -268,8 +325,29 @@ function TextColorControl({ name, target, indent, dim }: { name: TextKey; target
         ) : (
           <span className="threaded-color-source">Theme</span>
         )}
-        <input ref={input} type="color" aria-label={SETTINGS[name].label} key={saved || "theme"} defaultValue={saved || "#808080"} onInput={(event) => paint(event.currentTarget.value)} />
+        <input ref={input} type="color" aria-label={SETTINGS[name].label} key={swatch} defaultValue={swatch} onInput={(event) => paint(event.currentTarget.value)} />
       </span>
+    </div>
+  );
+}
+
+/** Each spinner drawn live, so the choice is made by looking at them. */
+function SpinnerPick() {
+  const rpc = useRpc<typeof rpcContract>();
+  const { values } = useSettings();
+  const value = readChoice(values, "spinner");
+  const { label, options, experimental_optionLabels: labels } = SETTINGS.spinner;
+  return (
+    <div className="threaded-opt" data-stack="">
+      {labelOf("spinner")}
+      <div className="threaded-spinner-picks" role="radiogroup" aria-label={label}>
+        {options.map((option) => (
+          <button key={option} type="button" role="radio" aria-checked={option === value} className="threaded-spinner-pick" onClick={() => void rpc.call("set_choice", { key: "spinner", value: option }).catch(() => undefined)}>
+            <span className="threaded-spinner-sample"><Spinner look={option} /></span>
+            {(labels as Record<string, string>)[option]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -299,11 +377,8 @@ function FontNameControl({ name, dim }: { name: TextKey; dim?: boolean }) {
     if (valid && draft !== saved) void rpc.call("set_text", { key: name, value: draft.trim() }).catch(() => setDraft(saved));
   };
   return (
-    <div className="threaded-opt" data-stack="" data-indent="" data-dim={dim || undefined}>
-      <div className="threaded-opt-text">
-        <b>{SETTINGS[name].short}</b>
-        <span>{SETTINGS[name].hint}</span>
-      </div>
+    <div className="threaded-opt" data-indent="" data-dim={dim || undefined}>
+      {labelOf(name)}
       <input
         className="threaded-font-name"
         aria-label={SETTINGS[name].label}
@@ -339,6 +414,7 @@ function TextControls({ target }: { target: TextTarget }) {
   );
 }
 
+
 function CapControls({ on, unit, view, pixels }: { on: BooleanKey; unit: ChoiceKey; view: NumberKey; pixels: NumberKey }) {
   const { values } = useSettings();
   const off = !readBoolean(values, on);
@@ -356,9 +432,21 @@ function StickToggle() {
   return <Toggle name="stickWorking" dim={!readBoolean(values, "capSections") && !readBoolean(values, "capChildren")} />;
 }
 
-function PhaseToggle() {
+function SuperControls() {
   const { values } = useSettings();
-  return <Toggle name="phaseLines" indent dim={!readBoolean(values, "guideLines")} />;
+  const off = !readBoolean(values, "superPinsOn");
+  return (
+    <>
+      <Toggle name="superPinsOn" />
+      <Toggle name="superTitle" indent dim={off} />
+      <Toggle name="superStubs" indent dim={off} />
+    </>
+  );
+}
+
+function NeedsTitleToggle() {
+  const { values } = useSettings();
+  return <Toggle name="needsTitle" indent dim={!readBoolean(values, "needsYou")} />;
 }
 
 const Slider = found(SliderControl);
@@ -388,15 +476,14 @@ function SliderControl({ name, indent, dim, stops, label }: { name: NumberKey; i
     element?.addEventListener("change", commit);
     return () => element?.removeEventListener("change", commit);
   }, [rpc, name]);
-  const { short, hint, min, max, unit } = SETTINGS[name];
+  const { short, min, max, unit } = SETTINGS[name];
   const shown = draft ?? saved;
+  const ticks = stops ? sliderTicks(0, stops.length - 1) : sliderTicks(min, max);
   return (
-    <div className="threaded-opt" data-stack="" data-indent={indent || undefined} data-dim={dim || undefined}>
-      <div className="threaded-opt-text">
-        <b>{short}</b>
-        <span>{hint}</span>
-      </div>
+    <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined}>
+      {labelOf(name)}
       <div className="threaded-slide">
+        <span className="threaded-track">
         <input
           ref={input}
           type="range"
@@ -412,6 +499,12 @@ function SliderControl({ name, indent, dim, stops, label }: { name: NumberKey; i
             previewVar(name, value);
           }}
         />
+        <span className="threaded-ticks" aria-hidden="true">
+          {ticks.map((tick) => (
+            <i key={tick.value} style={{ "--threaded-tick": tick.at } as CSSProperties}>{stops ? (label ? label(stops[tick.value]!) : stops[tick.value]) : tick.value}</i>
+          ))}
+        </span>
+        </span>
         <output>
           {label ? label(shown) : shown}
           {label ? null : unit}
@@ -426,13 +519,11 @@ function SegmentControl({ name, indent, dim }: { name: ChoiceKey; indent?: boole
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
   const value = readChoice(values, name);
-  const { short, hint, options, experimental_optionLabels: labels } = SETTINGS[name];
+  const { short, options, experimental_optionLabels: labels } = SETTINGS[name];
+  // Many choices get the row's full width under their label, so they stay on one line.
   return (
-    <div className="threaded-opt" data-stack="" data-indent={indent || undefined} data-dim={dim || undefined}>
-      <div className="threaded-opt-text">
-        <b>{short}</b>
-        <span>{hint}</span>
-      </div>
+    <div className="threaded-opt" data-stack={options.length > 4 ? "" : undefined} data-indent={indent || undefined} data-dim={dim || undefined}>
+      {labelOf(name)}
       <div className="threaded-segment" role="radiogroup" aria-label={short}>
         {options.map((option) => (
           <button key={option} type="button" role="radio" aria-checked={option === value} disabled={dim} onClick={() => void rpc.call("set_choice", { key: name, value: option }).catch(() => undefined)}>
@@ -446,72 +537,21 @@ function SegmentControl({ name, indent, dim }: { name: ChoiceKey; indent?: boole
 
 function SectionsTab() {
   const rpc = useRpc<typeof rpcContract>();
-  const { projects } = experimental_useSidebarThreads();
   const saved = useSyncExternalStore(store.subscribeSaved, store.getSaved);
-  const [scope, setScope] = useState<string>(ALL_PROJECTS);
-  const configs = saved.projects.sections;
-  const own = configs[scope];
-  const config: SectionConfig = own ?? configs[ALL_PROJECTS] ?? DEFAULT_SECTIONS;
+  const own = saved.projects.sections[ALL_PROJECTS];
   const write = (value: SectionConfig | null) => {
-    store.apply({ kind: "sections", projectId: scope, value });
-    rpc.call("sections", { projectId: scope, value }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
-  };
-  const flip = (list: "off" | "folded", section: Section) =>
-    write({ ...config, [list]: config[list].includes(section) ? config[list].filter((item) => item !== section) : [...config[list], section] });
-  const move = (index: number, by: number) => {
-    const order = [...config.order];
-    const [section] = order.splice(index, 1);
-    order.splice(index + by, 0, section!);
-    write({ ...config, order });
+    store.apply({ kind: "sections", projectId: ALL_PROJECTS, value });
+    rpc.call("sections", { projectId: ALL_PROJECTS, value }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
   };
   return (
     <>
-      <div className="threaded-opt" data-stack="">
-        <div className="threaded-opt-text">
-          <b>Applies to</b>
-          <span>{scope === ALL_PROJECTS ? "Every project without its own sections" : own ? "This project's own sections" : "Follows All projects until changed"}</span>
-        </div>
-        <div className="threaded-scope">
-          <select aria-label="Applies to" value={scope} onChange={(event) => setScope(event.target.value)}>
-            <option value={ALL_PROJECTS}>All projects</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-                {configs[project.id] ? " (own)" : ""}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="threaded-reset" disabled={!own} onClick={() => write(null)}>
-            {scope === ALL_PROJECTS ? "Default" : "Follow all"}
-          </button>
-        </div>
+      <div className="threaded-opt">
+        <Label title="Project Sections" about="The defaults for every project. To give one project its own, open it under Your Projects." />
+        <button type="button" className="threaded-reset" disabled={!own} onClick={() => write(null)}>
+          Reset
+        </button>
       </div>
-      <div className="threaded-sections">
-        <div className="threaded-sections-head">
-          <span>Section</span>
-          <span>Shown</span>
-          <span>Folded</span>
-          <span>Order</span>
-        </div>
-        {config.order.map((section, index) => {
-          const shown = !config.off.includes(section);
-          return (
-            <div key={section} className="threaded-section-row" data-dim={shown ? undefined : ""}>
-              <b>{TITLES[section]}</b>
-              <Switch on={shown} label={`Show ${TITLES[section]}`} onChange={() => flip("off", section)} />
-              <Switch on={config.folded.includes(section)} label={`${TITLES[section]} starts folded`} disabled={!shown} onChange={() => flip("folded", section)} />
-              <span className="threaded-order">
-                <button type="button" aria-label={`Move ${TITLES[section]} up`} disabled={index === 0} onClick={() => move(index, -1)}>
-                  ↑
-                </button>
-                <button type="button" aria-label={`Move ${TITLES[section]} down`} disabled={index === SECTIONS.length - 1} onClick={() => move(index, 1)}>
-                  ↓
-                </button>
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      <SectionRows config={own ?? DEFAULT_SECTIONS} write={write} />
     </>
   );
 }
@@ -550,7 +590,7 @@ export function ColorPick({ projectId, name, color, seeded }: { projectId: strin
 }
 
 /** Rename, or remove once its name is typed. */
-function ProjectManage({ projectId, name, close }: { projectId: string; name: string; close: () => void }) {
+function ProjectManage({ projectId, name }: { projectId: string; name: string }) {
   const rpc = useRpc<typeof rpcContract>();
   const [title, setTitle] = useState(name);
   const [typed, setTyped] = useState("");
@@ -559,18 +599,20 @@ function ProjectManage({ projectId, name, close }: { projectId: string; name: st
   const run = (work: Promise<unknown>) => {
     setBusy(true);
     setError(null);
-    work.then(close, (failure: unknown) => setError(failure instanceof Error ? failure.message : "That did not work")).finally(() => setBusy(false));
+    work.then(() => setTyped(""), (failure: unknown) => setError(failure instanceof Error ? failure.message : "That did not work")).finally(() => setBusy(false));
   };
   return (
     <div className="threaded-manage">
+      <b>Name</b>
       <div>
         <input aria-label={`New name for ${name}`} value={title} onChange={(event) => setTitle(event.target.value)} />
         <button type="button" className="threaded-reset" disabled={busy || !title.trim() || title.trim() === name} onClick={() => run(rpc.call("project_rename", { projectId, name: title }))}>
           Rename
         </button>
       </div>
+      <b>Remove Project</b>
       <div>
-        <input aria-label={`Type ${name} to remove it`} placeholder={`Type ${name} to remove`} value={typed} onChange={(event) => setTyped(event.target.value)} />
+        <input aria-label={`Type ${name} to remove it`} placeholder={`Type ${name} to confirm`} value={typed} onChange={(event) => setTyped(event.target.value)} />
         <button type="button" className="threaded-reset" data-danger="" disabled={busy || typed !== name} onClick={() => run(rpc.call("project_remove", { projectId, confirmation: typed }))}>
           Remove
         </button>
@@ -582,94 +624,156 @@ function ProjectManage({ projectId, name, close }: { projectId: string; name: st
 
 /** Which projects the list shows. */
 function ProjectsShown() {
-  const rpc = useRpc<typeof rpcContract>();
   const { projects } = experimental_useSidebarThreads();
   const saved = useSyncExternalStore(store.subscribeSaved, store.getSaved);
-  const omitted = saved.projects.omitted;
-  const [managing, setManaging] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const seededColors = useMemo(() => titleColors(projects, saved.projects.colors), [projects, saved.projects.colors]);
   return (
-    <div className="threaded-opt" data-stack="">
-      <div className="threaded-opt-text">
-        <b>Projects</b>
-        <span>Colour starts From Project Title and marks the project's rows; switched off, a project leaves the list and its threads are untouched</span>
-      </div>
-      <div className="threaded-projects">
-        {projects.map((project) => {
-          const shown = !omitted.includes(project.id);
-          return (
-            <Fragment key={project.id}>
-            <div className="threaded-project-row">
-              <span>{project.name}</span>
-              <button type="button" className="threaded-more" aria-label={`Manage ${project.name}`} aria-expanded={managing === project.id} onClick={() => setManaging(managing === project.id ? null : project.id)}>
-                ⋯
-              </button>
-              <ColorPick projectId={project.id} name={project.name} color={saved.projects.colors[project.id]} seeded={seededColors.get(project.id)} />
-              <Switch
-                on={shown}
-                label={`Show ${project.name}`}
-                onChange={() => {
-                  store.apply({ kind: "omitted", ids: shown ? [...omitted, project.id] : omitted.filter((id) => id !== project.id) });
-                  rpc.call("omit", { projectId: project.id, on: shown }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
-                }}
-              />
-            </div>
-            {managing === project.id ? <ProjectManage projectId={project.id} name={project.name} close={() => setManaging(null)} /> : null}
-            </Fragment>
-          );
-        })}
-      </div>
+    <div className="threaded-accordion">
+      {projects.map((project) => (
+        <ProjectFold
+          key={project.id}
+          project={project}
+          open={open === project.id}
+          toggle={() => setOpen(open === project.id ? null : project.id)}
+          color={saved.projects.colors[project.id]}
+          seeded={seededColors.get(project.id)}
+        />
+      ))}
     </div>
   );
 }
 
-function GroupBody({ id, query }: { id: GroupId; query: string }) {
+/** One project: its name and whether it is listed on the line, everything else inside. */
+function ProjectFold({ project, open, toggle, color, seeded }: { project: { id: string; name: string; isPersonal: boolean }; open: boolean; toggle: () => void; color: string | undefined; seeded: string | undefined }) {
+  const rpc = useRpc<typeof rpcContract>();
+  const saved = useSyncExternalStore(store.subscribeSaved, store.getSaved);
+  const { omitted, sections } = saved.projects;
+  const shown = !omitted.includes(project.id);
+  const own = sections[project.id];
+  const setShown = (on: boolean) => {
+    store.apply({ kind: "omitted", ids: on ? omitted.filter((id) => id !== project.id) : [...omitted, project.id] });
+    rpc.call("omit", { projectId: project.id, on: !on }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
+  };
+  const writeSections = (value: SectionConfig | null) => {
+    store.apply({ kind: "sections", projectId: project.id, value });
+    rpc.call("sections", { projectId: project.id, value }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
+  };
+  return (
+    <div className="threaded-acc" data-open={open || undefined}>
+      <div className="threaded-acc-head">
+        <button type="button" className="threaded-acc-toggle" aria-expanded={open} onClick={toggle}>
+          <span className="threaded-acc-chevron" aria-hidden />
+          <span className="threaded-acc-dot" style={{ background: color ?? seeded ?? "currentColor" }} />
+          <span className="threaded-acc-name">{project.name}</span>
+          {own ? <small>Custom Sections</small> : null}
+        </button>
+        <Pair name={`${project.name}: Shown or Hidden`} first="Shown" second="Hidden" on={shown} pick={setShown} />
+      </div>
+      {open ? (
+        <div className="threaded-acc-body">
+          <div className="threaded-opt">
+            <Label title="Colour" about="Marks this project's rows and lines." />
+            <ColorPick projectId={project.id} name={project.name} color={color} seeded={seeded} />
+          </div>
+          <div className="threaded-opt">
+            <Label title="Sections" about={own ? "This project has its own sections." : "Follows the Project Sections defaults."} />
+            <Pair name={`${project.name}: Default or Custom sections`} first="Default" second="Custom" on={!own} pick={(useDefault) => writeSections(useDefault ? null : (sections[ALL_PROJECTS] ?? DEFAULT_SECTIONS))} />
+          </div>
+          {own ? <SectionRows config={own} write={writeSections} /> : null}
+          {project.isPersonal ? null : <ProjectManage projectId={project.id} name={project.name} />}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function GroupBody({ id }: { id: GroupId }) {
   switch (id) {
+    case "general":
+      return (
+        <>
+          <Toggle name="groupDivider" />
+          <Toggle name="showMenu" />
+        </>
+      );
+    case "search":
+      return <SearchControls />;
+    case "notifications":
+      return <NoticeControls />;
+    case "fade":
+      return <FadeControls />;
+    case "motion":
+      return (
+        <>
+          <SpinnerPick />
+          <Toggle name="phaseLines" />
+          <Toggle name="foldMotion" />
+        </>
+      );
+    case "needs":
+      return (
+        <>
+          <Toggle name="needsYou" />
+          <NeedsTitleToggle />
+        </>
+      );
+    case "super":
+      return (
+        <SuperControls />
+      );
+    case "title":
+      return (
+        <>
+          <Toggle name="projectIcons" />
+          <Toggle name="showCounts" />
+          <TextControls target="project" />
+        </>
+      );
+    case "sections":
+      return (
+        <>
+          <SectionsTab />
+          <Segment name="activeSort" />
+          <Toggle name="sectionNames" />
+          <CapControls {...CAP_KEYS.sections} />
+        </>
+      );
+    case "sectionText":
+      return <TextControls target="section" />;
+    case "projects":
+      return <ProjectsShown />;
     case "rows":
       return (
         <>
           <Segment name="density" />
           <Slider name="rowHeight" />
           <Slider name="indent" />
-        </>
-      );
-    case "sections":
-      return (
-        <>
-          <Segment name="activeSort" />
-          <SectionsTab />
-          <Toggle name="needsYou" />
-          <Toggle name="superStubs" />
-        </>
-      );
-    case "long":
-      return <LongLists query={query} />;
-    case "search":
-      return <SearchControls />;
-    case "row":
-      return (
-        <>
-          <Toggle name="projectIcons" />
-          <Toggle name="sectionNames" />
-          <Toggle name="showCounts" />
           <Toggle name="rowButtons" />
           <Toggle name="showPorts" />
-          <Toggle name="showMenu" />
+          <StickToggle />
         </>
       );
-    case "text":
-      return <TextChoice query={query} />;
-    case "fade":
-      return <FadeControls />;
-    case "guides":
+    case "highlights":
+      return (
+        <>
+          <TextColor name="rowActiveColor" target="row-active" />
+          <Slider name="rowActiveAlpha" />
+          <TextColor name="rowHoverColor" target="row-hover" />
+          <Slider name="rowHoverAlpha" />
+        </>
+      );
+    case "children":
       return (
         <>
           <Toggle name="guideLines" />
-          <PhaseToggle />
+          <Toggle name="expandOnChild" />
+          <Toggle name="countNested" />
+          <CapControls {...CAP_KEYS.children} />
         </>
       );
-    case "motion":
-      return <Toggle name="foldMotion" />;
+    case "text":
+      return <TextControls target="thread" />;
     case "opening":
       return <OpeningControls />;
     case "content":
@@ -687,64 +791,100 @@ function GroupBody({ id, query }: { id: GroupId; query: string }) {
           <QuietDays />
         </>
       );
-    case "projects":
-      return <ProjectsShown />;
-    case "import":
-      return <ImportRow />;
-    case "reset":
-      return <ResetAll />;
+    case "collapsing":
+      return (
+        <>
+          <Toggle name="autoCollapse" />
+          <CollapseAfter />
+        </>
+      );
+    case "data":
+      return (
+        <>
+          <ImportRow />
+          <ResetAll />
+        </>
+      );
   }
 }
 
-function Content() {
+/** The rail, the open page's tabs and their box. `head` draws the title bar around the find box, which searches every page. */
+function Content({ head }: { head: (find: ReactNode) => ReactNode }) {
   const rpc = useRpc<typeof rpcContract>();
   const [tab, setTabState] = useState<PanelTab>(lastTab);
+  const [inner, setInner] = useState(lastInner);
   const [query, setQuery] = useState("");
   const setTab = (next: PanelTab) => {
     lastTab = next;
     setTabState(next);
     setQuery("");
   };
+  const pickInner = (id: GroupId) => {
+    lastInner[tab] = id;
+    setInner({ ...lastInner });
+  };
   // The settings page can open with no list on the page, so the saved state may not be loaded.
   useEffect(() => {
     if (!store.listMounted()) rpc.call("state", {}).then(store.load, () => undefined);
   }, [rpc]);
   const finding = query.trim() !== "";
-  const pages = finding ? PANEL : PANEL.filter((page) => page.tab === tab);
-  const anything = !finding || PANEL.some((page) => page.groups.some((group) => matchGroup(group, page.tab, query)));
+  const page = PAGES.find((item) => item.tab === tab) ?? PAGES[0]!;
+  const group = page.groups.find((item) => item.id === inner[page.tab]) ?? page.groups[0]!;
+  const anything = !finding || PAGES.some((item) => item.groups.some((candidate) => matchGroup(candidate, item.tab, query)));
+  const find = (
+    <div className="threaded-panel-find">
+      <input
+        title=""
+        type="search"
+        aria-label="Find a setting"
+        placeholder="Find a setting"
+        spellCheck={false}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !query) return;
+          event.stopPropagation();
+          setQuery("");
+        }}
+      />
+    </div>
+  );
   return (
     <>
-      <div className="threaded-tabs" role="tablist">
-        {PANEL_TABS.map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={!finding && tab === name} onClick={() => setTab(name)}>
-            {name}
-          </button>
-        ))}
-      </div>
-      <div className="threaded-panel-find">
-        <input
-          type="search"
-          aria-label="Find a setting"
-          placeholder="Find a setting"
-          spellCheck={false}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || !query) return;
-            event.stopPropagation();
-            setQuery("");
-          }}
-        />
-      </div>
-      <div className="threaded-page">
-        {pages.flatMap((page) =>
-          page.groups.map((group) => (
-            <Group key={group.id} group={group} tab={page.tab} query={query}>
-              <GroupBody id={group.id} query={query} />
-            </Group>
-          )),
-        )}
-        {anything ? null : <p className="threaded-panel-none">No setting matches</p>}
+      {head(find)}
+      <div className="threaded-panel-body">
+        <div className="threaded-rail" role="tablist" aria-orientation="vertical" aria-label="Settings pages">
+          {PAGES.map((item) => (
+            <button key={item.tab} type="button" role="tab" aria-selected={!finding && item.tab === page.tab} onClick={() => setTab(item.tab)}>
+              {item.tab}
+            </button>
+          ))}
+        </div>
+        <div className="threaded-page">
+          {finding ? (
+            <>
+              {PAGES.flatMap((item) => item.groups.map((candidate) => <FoundGroup key={candidate.id} group={candidate} tab={item.tab} query={query} />))}
+              {anything ? null : <p className="threaded-panel-none">No setting matches</p>}
+            </>
+          ) : (
+            <div className="threaded-tabset">
+              <div className="threaded-subtabs" data-single={page.groups.length > 1 ? undefined : ""} role={page.groups.length > 1 ? "tablist" : undefined} aria-label={page.groups.length > 1 ? page.tab : undefined}>
+                {page.groups.length > 1
+                  ? page.groups.map((item) => (
+                      <button key={item.id} type="button" role="tab" aria-selected={item.id === group.id} onClick={() => pickInner(item.id)}>
+                        {item.title}
+                      </button>
+                    ))
+                  : null}
+                <span className="threaded-subtabs-end"><GroupReset keys={group.keys} /></span>
+              </div>
+              <section className="threaded-tabbox" role="tabpanel" aria-label={group.title}>
+                <GroupBody key={group.id} id={group.id} />
+              </section>
+              {group.about ? <p className="threaded-tab-about">{group.about}</p> : null}
+            </div>
+          )}
+        </div>
       </div>
     </>
   );
@@ -792,6 +932,11 @@ function ImportRow() {
       </button>
     </div>
   );
+}
+
+function CollapseAfter() {
+  const { values } = useSettings();
+  return <Slider name="autoCollapseHours" stops={FADE_STOPS} label={fadeStopLabel} indent dim={!readBoolean(values, "autoCollapse")} />;
 }
 
 function QuietDays() {
@@ -850,7 +995,7 @@ function Floating() {
   }, []);
   const down = (event: ReactPointerEvent<HTMLElement>) => {
     const rect = box.current?.getBoundingClientRect();
-    if (!rect || event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    if (!rect || event.button !== 0 || (event.target as HTMLElement).closest("button, input")) return;
     grab.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top, width: rect.width };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -863,13 +1008,17 @@ function Floating() {
   };
   return (
     <div ref={box} className="threaded-panel" role="dialog" aria-label="Threaded settings" style={{ left: spot.x, top: spot.y, "--threaded-panel-top": `${spot.y}px` } as CSSProperties}>
-      <div className="threaded-titlebar" title="Drag to move" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <b>Threaded settings</b>
-        <button type="button" aria-label="Close" onClick={() => setPanelOpen(false)}>
-          ✕
-        </button>
-      </div>
-      <Content />
+      <Content
+        head={(find) => (
+          <div className="threaded-titlebar" title="Drag to move" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+            <b>Threaded settings</b>
+            {find}
+            <button type="button" aria-label="Close" onClick={() => setPanelOpen(false)}>
+              ✕
+            </button>
+          </div>
+        )}
+      />
     </div>
   );
 }
@@ -884,10 +1033,14 @@ export function PanelHost() {
 export function SettingsPage() {
   return (
     <div className="threaded-panel" data-page="">
-      <div className="threaded-titlebar" data-page="">
-        <b>Settings</b>
-      </div>
-      <Content />
+      <Content
+        head={(find) => (
+          <div className="threaded-titlebar" data-page="">
+            <b>Settings</b>
+            {find}
+          </div>
+        )}
+      />
     </div>
   );
 }

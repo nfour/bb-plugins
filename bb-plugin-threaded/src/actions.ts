@@ -39,7 +39,7 @@ export const superPinAction: PluginThreadActionRegistration<Data> = {
   order: 10,
   useData,
   item: ({ thread, data: { rpc, saved } }) => {
-    if (!store.listMounted()) return null;
+    if (!store.listMounted() || !store.superOn()) return null;
     const on = !saved.superPins.includes(thread.id);
     return {
       label: on ? "Super Pin" : "Remove Super Pin",

@@ -1,19 +1,21 @@
-import { createContext, memo, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from "react";
+import { FLOAT_ICON, isPinnedKey, subscribePins } from "./PinnedCard";
+import { ThreadGlyph } from "./Spinner";
+import { createContext, memo, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, useId } from "react";
 import {
   ThreadTitle,
   experimental_ThreadRowMetadata as RowMetadata,
-  experimental_ThreadStatusGlyph as StatusGlyph,
   useBbNavigate,
   useSidebarThreadRowStatus,
   useSidebarThreadShortcut,
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
 import { monogram } from "./icons";
+import { activityLabel, activityPaint, NOTHING, pillKinds, readActivity, showsTopStatus } from "./projectActivity";
 import type { ThreadLimit } from "./shared";
 import { fadePaint, projectFadeKey, threadFadeKey } from "./fade";
 import { guideBackground, guidePaint, onPath, QUIET } from "./guides";
 import { syncPhase } from "./phase";
-import { SECTION_TITLES, ageLabel, statusWord, type Section, type Urgency } from "./layout";
+import { SECTION_TITLES, ageLabel, statusWord, type Section } from "./layout";
 import type { Store } from "./store";
 
 type ListStore = Store<PluginSidebarThread>;
@@ -32,7 +34,6 @@ const Chevron = memo(function Chevron({ folded }: { folded: boolean }) {
 
 const SECTION_PATHS: Record<Section, string> = {
   pinned: "M9.5 2.5l4 4-2.5 1-2 3-1 1-5-5 1-1 3-2zM5.5 10.5L2.5 13.5",
-  working: "M8 2.5a5.5 5.5 0 1 1-5.5 5.5",
   active: "M1.5 8h3l2-5 3 10 2-5h3",
   settled: "M3 8.5l3.5 3.5L13 4.5",
 };
@@ -47,6 +48,8 @@ function SectionIcon({ section }: { section: Section }) {
 
 export const IconsOn = createContext(true);
 export const NamesOn = createContext(true);
+export const SuperTitleOn = createContext(true);
+export const NeedsTitleOn = createContext(true);
 export const CountsOn = createContext(false);
 
 export function ProjectIcon({ projectId, title }: { projectId: string; title: string }) {
@@ -57,8 +60,102 @@ export function ProjectIcon({ projectId, title }: { projectId: string; title: st
   return <img className="threaded-icon" src={`/api/v1/plugins/threaded/http/project-icon?projectId=${encodeURIComponent(projectId)}`} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setMissing(true)} />;
 }
 
+const NO_SUBSCRIPTION = () => () => {};
+
+/**
+ * The one fold control, on project titles, sections and threads. An empty ring, or one filled circle per kind of status
+ * folded inside: a notice to look there, so no counts per kind. Only a folded one listens, and only to its own line.
+ */
+/** A pill shows the same icon a row in that state shows. */
+const KIND_ICONS = { asking: "waiting-for-input", working: "runtime", failed: "unread-error", tasks: "background-command", unread: "unread-success" } as const;
+
+export const FoldPill = memo(function FoldPill({ foldKey, count, folded, name, toggle }: { foldKey: string; count?: number; folded: boolean; name?: string; toggle?: Toggle }) {
+  const top = showsTopStatus(foldKey);
+  const live = folded || top;
+  const subscribe = useCallback((listener: () => void) => (live ? activityPaint.subscribe(foldKey, listener) : NO_SUBSCRIPTION()), [foldKey, live]);
+  const packed = useSyncExternalStore(subscribe, () => (live ? activityPaint.get(foldKey) : NOTHING));
+  const activity = readActivity(packed);
+  const kinds = pillKinds(activity, top);
+  const note = activityLabel(activity);
+  const body = (
+    <>
+      <span className="threaded-pill-marks" {...(note ? { role: "img", "aria-label": note, title: note } : null)}>
+        {kinds.length ? kinds.map((kind) => <i key={kind} className="threaded-pill-mark" data-status={kind}><ThreadGlyph indicator={KIND_ICONS[kind]} size="compact" /></i>) : <i className="threaded-pill-mark" />}
+      </span>
+      {count === undefined ? null : <span className="threaded-pill-count">{count}</span>}
+      <Chevron folded={folded} />
+    </>
+  );
+  if (!toggle) return <span className="threaded-pill">{body}</span>;
+  return (
+    <button type="button" className="threaded-pill" aria-expanded={!folded} aria-label={`${folded ? "Show" : "Fold"} ${name ?? "child threads"}${note ? `, ${note}` : ""}`} onClick={() => toggle(foldKey, true, folded)}>
+      {body}
+    </button>
+  );
+});
+
+/** The icon already says these, so a row leaves the word out. */
+const QUIET_WORDS: ReadonlySet<string> = new Set(["work", "task"]);
+
+/** A row's status word; a thread waiting on the reader also says for how long. */
+function StatusLabel({ status, thread, now }: { status: ReturnType<typeof statusWord>; thread: { latestAttentionAt?: number; updatedAt?: number }; now: number }) {
+  const since = status.tone === "ask" ? thread.latestAttentionAt ?? thread.updatedAt : undefined;
+  return (
+    <span className="threaded-status" data-tone={status.tone}>
+      {status.word}
+      {since ? <span className="threaded-status-age">{ageLabel(since, now)}</span> : null}
+    </span>
+  );
+}
+
+const GROUP_MARKS = {
+  super: "M8 2.2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.4l-3.6 1.9.7-4L2.2 6.5l4-.6z",
+  needs: "M8 1.8c-2.4 0-4.1 1.4-4.3 3.6h2.4c.1-1 .8-1.6 1.9-1.6s1.8.6 1.8 1.5c0 .8-.5 1.3-1.4 1.8-1.3.8-1.6 1.6-1.6 2.9v.5h2.4v-.3c0-.8.3-1.2 1.3-1.8 1.1-.7 1.9-1.6 1.9-3.1 0-2.2-1.8-3.5-4.4-3.500zm-1.300 9.900v2.500h2.600v-2.500z",
+};
+
+/** Where the small pin sits on the Super Pins star. */
+const PIN_ON_STAR = { x: 7.2, y: 6.4, width: 9.6, height: 9.6, viewBox: "0 0 16 16" };
+const SMALL_PIN = "M5.5 2h5v1.2l-.8.6v3.4l2 2v1.300H8.700V14L8 15l-.7-1v-3.500H4.300V9.200l2-2V3.800l-.8-.6z";
+
+/** On a thread whose hover card is floating. Every row listens, but only the row whose answer changed renders. */
+function FloatMark({ id }: { id: string }) {
+  const floating = useSyncExternalStore(subscribePins, () => isPinnedKey(id));
+  return floating ? <span className="threaded-float-mark" title="Floating card">{FLOAT_ICON}</span> : null;
+}
+
+/** The star with a pin on it: the Super Pins header, and the greyed row that points there. */
+export function SuperPinIcon() {
+  const cut = useId();
+  return (
+    <svg viewBox="0 0 16 16" {...UNSEEN}>
+      <mask id={cut}>
+        <rect width="16" height="16" fill="white" />
+        <svg {...PIN_ON_STAR}><path d={SMALL_PIN} fill="black" stroke="black" strokeWidth="3" strokeLinejoin="round" /></svg>
+      </mask>
+      <path d={GROUP_MARKS.super} fill="currentColor" mask={`url(#${cut})`} />
+      <svg {...PIN_ON_STAR}><path d={SMALL_PIN} fill="currentColor" /></svg>
+    </svg>
+  );
+}
+
+/** The tile on the two groups that sit above the projects. */
+function GroupIcon({ group, titled }: { group: keyof typeof GROUP_MARKS; titled: boolean }) {
+  const on = useContext(IconsOn);
+  if (!on && titled) return null;
+  return (
+    <span className="threaded-mono threaded-super-mark">
+      {group === "super" ? (
+        <SuperPinIcon />
+      ) : (
+        <svg viewBox="0 0 16 16" {...UNSEEN}><path d={GROUP_MARKS[group]} fill="currentColor" fillRule="evenodd" /></svg>
+      )}
+    </span>
+  );
+}
+
 export const Header = memo(function Header(props: {
   level: "top" | "section";
+  group?: "super" | "needs";
   section?: Section;
   title: string;
   color?: string | null;
@@ -69,31 +166,23 @@ export const Header = memo(function Header(props: {
   foldedByDefault: boolean;
   toggle: Toggle;
 }) {
-  const { level, section, title, projectId, count, foldKey, folded, foldedByDefault, toggle } = props;
+  const { level, group, section, title, projectId, count, foldKey, folded, foldedByDefault, toggle } = props;
   const counts = useContext(CountsOn);
   const names = useContext(NamesOn);
-  const iconOnly = Boolean(section) && !names;
+  const superTitle = useContext(SuperTitleOn);
+  const needsTitle = useContext(NeedsTitleOn);
+  const groupTitled = group === "needs" ? needsTitle : superTitle;
+  const iconOnly = group ? !groupTitled : Boolean(section) && !names;
   const element = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => (projectId && level === "top" && element.current ? fadePaint.register(projectFadeKey(projectId), element.current) : undefined), [projectId, level]);
   return (
-    <button ref={element} type="button" className="threaded-header" data-level={level} data-threaded-project={projectId} aria-label={iconOnly ? title : undefined} aria-expanded={!folded} onClick={() => toggle(foldKey, foldedByDefault, folded)}>
+    <button ref={element} type="button" className="threaded-header" data-level={level} data-group={group} data-threaded-project={projectId} aria-label={iconOnly ? title : undefined} aria-expanded={!folded} onClick={() => toggle(foldKey, foldedByDefault, folded)}>
       {projectId ? <ProjectIcon projectId={projectId} title={title} /> : null}
+      {group ? <GroupIcon group={group} titled={groupTitled} /> : null}
       {section ? <span className="threaded-section-mark" data-name={iconOnly ? title : undefined}><SectionIcon section={section} /></span> : null}
       {iconOnly ? null : <span className="threaded-label">{title}</span>}
-      {section ? (
-        <>
-          <span className="threaded-rule" />
-          <span className="threaded-pill">
-            <span className="threaded-pill-count">{count}</span>
-            <Chevron folded={folded} />
-          </span>
-        </>
-      ) : (
-        <>
-          {counts ? <span className="threaded-count">{count}</span> : null}
-          <span className="threaded-header-fold"><Chevron folded={folded} /></span>
-        </>
-      )}
+      {section ? <span className="threaded-rule" /> : null}
+      <FoldPill foldKey={foldKey} count={section || counts ? count : undefined} folded={folded} />
     </button>
   );
 });
@@ -114,7 +203,7 @@ export const sectionTitle = (section: Section) => SECTION_TITLES[section];
 
 // A row renders when it becomes the open one; its title and glyph have not changed, so they stay out of that render.
 const Title = memo(ThreadTitle);
-const Glyph = memo(StatusGlyph);
+const Glyph = ThreadGlyph;
 
 function JumpKey({ id }: { id: string }) {
   const shortcut = useSidebarThreadShortcut(id);
@@ -136,10 +225,8 @@ export const Row = memo(function Row(props: {
   depth: number;
   foldKey: string | null;
   folded: boolean;
-  urgent: Urgency;
   settled?: boolean;
   kids?: number;
-  kidProviders?: string;
   /** One of the first nine rows, the only ones bb gives a jump key. */
   jump: boolean;
   /** Full density: a second line with the branch and age. */
@@ -147,7 +234,7 @@ export const Row = memo(function Row(props: {
   toggle: Toggle;
   onNavigate: () => void;
 }) {
-  const { store, id, depth, foldKey, folded, urgent, settled, kids, kidProviders, jump, full, toggle, onNavigate } = props;
+  const { store, id, depth, foldKey, folded, settled, kids, jump, full, toggle, onNavigate } = props;
   const subscribe = useCallback((listener: () => void) => store.subscribeThread(id, listener), [store, id]);
   const thread = useSyncExternalStore(subscribe, () => store.getThread(id));
   // Read, not subscribed: `attachActivePaint` moves the highlight on a switch without rendering a row.
@@ -161,7 +248,7 @@ export const Row = memo(function Row(props: {
   if (!thread) return null;
   const status = statusWord(thread, Date.now());
   return (
-      <div ref={element} className="threaded-row" data-threaded-id={id} data-active={active || undefined} data-unread={thread.isUnread || undefined} data-working={status.tone === "work" || undefined} style={{ "--threaded-depth": depth } as CSSProperties}>
+      <div ref={element} className="threaded-row" data-threaded-id={id} data-active={active || undefined} data-unread={thread.isUnread || undefined} data-working={status.tone === "work" || undefined} data-asking={status.tone === "ask" || undefined} style={{ "--threaded-depth": depth } as CSSProperties}>
         <a
           className="threaded-link"
           href={thread.href}
@@ -186,8 +273,9 @@ export const Row = memo(function Row(props: {
           </span>
           {ports ? <span className="threaded-limit" style={PORT_STYLE} title={ports.map((item) => `:${item.port} ${item.name}`).join("\n")}>:{ports[0]!.port}{ports.length > 1 ? ` +${ports.length - 1}` : ""}</span> : null}
           {limit ? <span className="threaded-limit" title={limitNote(limit)}>{limitLabel(limit)}</span> : null}
+          <FloatMark id={id} />
           {jump ? <MemoJumpKey id={id} /> : null}
-          {status.word ? <span className="threaded-status" data-tone={status.tone}>{status.word}</span> : null}
+          {status.word && !QUIET_WORDS.has(status.tone) ? <StatusLabel status={status} thread={thread} now={Date.now()} /> : null}
         </a>
         <span className="threaded-actions">
           <button type="button" data-threaded-act="pin" data-threaded-for={id} title={thread.isPinned ? "Unpin" : "Pin"} aria-label={thread.isPinned ? "Unpin" : "Pin"}>
@@ -197,25 +285,7 @@ export const Row = memo(function Row(props: {
             <svg viewBox="0 0 16 16" {...UNSEEN}><path d={settled ? "M3 8h10" : SECTION_PATHS.settled} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
         </span>
-        {foldKey && kids ? (
-          <button
-            type="button"
-            className="threaded-pill"
-            data-urgent={urgent ?? undefined}
-            aria-expanded={!folded}
-            aria-label={`${folded ? "Show" : "Fold"} ${kids} child threads${urgent === "pending" ? ", one needs you" : urgent === "working" ? ", some working" : ""}`}
-            onClick={() => toggle(foldKey, true, folded)}
-          >
-            {kidProviders ? <span className="threaded-pill-ring" /> : null}
-            <span className="threaded-pill-count">{kids}</span>
-            <Chevron folded={folded} />
-          </button>
-        ) : null}
-        {foldKey && !kids ? (
-          <button type="button" className="threaded-fold" aria-expanded={!folded} aria-label={folded ? "Show child threads" : "Fold child threads"} onClick={() => toggle(foldKey, true, folded)}>
-            <Chevron folded={folded} />
-          </button>
-        ) : null}
+        {foldKey ? <FoldPill foldKey={foldKey} count={kids || undefined} folded={folded} name={kids ? `${kids} child threads` : undefined} toggle={toggle} /> : null}
       </div>
   );
 });
@@ -227,6 +297,9 @@ export const Stub = memo(function Stub(props: { store: ListStore; id: string; de
   const thread = useSyncExternalStore(subscribe, () => store.getThread(id));
   const navigate = useBbNavigate();
   if (!thread) return null;
+  // A live stub is a row of Needs You, where the status is the point of the row.
+  const now = Date.now();
+  const status = live ? statusWord(thread, now) : null;
   const open = (event: MouseEvent) => {
     event.preventDefault();
     navigate.toThread(id);
@@ -234,13 +307,15 @@ export const Stub = memo(function Stub(props: { store: ListStore; id: string; de
     onNavigate();
   };
   return (
-    <button type="button" className="threaded-row threaded-stub" data-threaded-id={id} style={{ "--threaded-depth": depth, ...(live ? { opacity: 1 } : null) } as CSSProperties} title={live ? "Needs you" : "In Super Pins"} data-working={statusWord(thread, 0).tone === "work" || undefined} onClick={open}>
+    <button type="button" className="threaded-row threaded-stub" data-threaded-id={id} data-live={live || undefined} data-active={!live && store.getActive() === id ? "true" : undefined} style={{ "--threaded-depth": depth, ...(live ? { opacity: 1 } : null) } as CSSProperties} title={live ? "Needs you" : "In Super Pins"} data-asking={status?.tone === "ask" || undefined} data-working={statusWord(thread, 0).tone === "work" || undefined} onClick={open}>
       <span className="threaded-glyph">
         <Glyph indicator={thread.indicator} size="compact" />
       </span>
       <span className="threaded-label">
         <Title threadId={id} />
       </span>
+      <FloatMark id={id} />
+      {status ? <StatusLabel status={status} thread={thread} now={now} /> : <span className="threaded-stub-mark"><SuperPinIcon /></span>}
     </button>
   );
 });

@@ -1,11 +1,13 @@
 // Hover cards kept on screen: which are open, their title bar and its drag. They are saved, so a reload brings them back.
 // A drag writes the card's position straight to its style, so moving one renders nothing.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { experimental_Icon as Icon, useRpc } from "@get-bb/plugin-sdk/app";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { experimental_Icon as Icon, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
+import { createAttachments } from "./attachments";
+import { Spinner } from "./Spinner";
 import { clampPin, PIN_BAR, pinPlace } from "./hoverInfo";
 import { samePins } from "./saved";
-import { MAX_PINS, type PinnedSpot } from "./shared";
+import { MAX_PINS, type PinnedSpot, type SendAttachment } from "./shared";
 
 export type Pinned = PinnedSpot;
 
@@ -52,6 +54,16 @@ export function syncPins(saved: readonly PinnedSpot[]) {
 export function removePin(key: string) {
   publish(pins.filter((pin) => pin.key !== key));
   save();
+}
+
+let calledOut: HTMLElement | null = null;
+/** Lights up a kept card while its row is pointed at, in place of opening a second card. Touches only that element. */
+export function callOutPin(key: string | null) {
+  const card = key === null ? null : document.querySelector<HTMLElement>(`.threaded-pin-bar[data-pin-key="${CSS.escape(key)}"]`)?.closest<HTMLElement>(".threaded-hover") ?? null;
+  if (card === calledOut) return;
+  calledOut?.removeAttribute("data-called");
+  card?.setAttribute("data-called", "");
+  calledOut = card;
 }
 
 /** Keeps the open card where it is, its new title bar just above it. */
@@ -104,9 +116,10 @@ export function raisePin(event: { currentTarget: HTMLElement }) {
   save();
 }
 
-const TACK = (
+// An arrow out of a box: the card leaves the sidebar and floats. A pin here read as BB's Pin.
+export const FLOAT_ICON = (
   <svg viewBox="0 0 16 16" role="presentation" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M9.6 2.2l4.2 4.2-1.3.5-2.4 2.4-.3 2.7-1 1-5.8-5.8 1-1 2.7-.3 2.4-2.4zM5.6 10.4l-3.2 3.2" />
+    <path d="M9.5 2.5h4v4M13.5 2.500L8 8M6.500 3.500h-3v9h9v-3" />
   </svg>
 );
 
@@ -116,14 +129,14 @@ export function PinButton({ onPin }: { onPin: (card: HTMLElement) => void }) {
     <button
       type="button"
       className="threaded-hover-keep"
-      title="Keep on top"
-      aria-label="Keep this card on top"
+      title="Float this card"
+      aria-label="Float this card on top"
       onClick={(event) => {
         const card = event.currentTarget.closest<HTMLElement>(".threaded-hover");
         if (card) onPin(card);
       }}
     >
-      {TACK}
+      {FLOAT_ICON}
     </button>
   );
 }
@@ -221,8 +234,43 @@ const drafts = {
 };
 
 /** Input and a send button. The draft outlives the card. */
-export function MiniComposer({ id, title, details, working, onSent }: { id: string; title: string; details?: ReactNode; working: boolean; onSent: () => void }) {
+type Upload = (projectId: string, file: File) => Promise<SendAttachment>;
+let uploadFile: Upload = () => Promise.reject(new Error("No composer yet"));
+const attachments = createAttachments<File>({
+  upload: (projectId, file) => uploadFile(projectId, file),
+  makeUrl: (file) => URL.createObjectURL(file),
+  dropUrl: (url) => URL.revokeObjectURL(url),
+});
+
+/** Not in the card's tree: a hover card can close while the file dialog is up, and the choice still lands. */
+function pickFiles(onPick: (files: File[]) => void) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = true;
+  input.onchange = () => onPick([...(input.files ?? [])]);
+  input.click();
+}
+
+const carriesFiles = (event: DragEvent) => [...event.dataTransfer.types].includes("Files");
+
+export function MiniComposer({ id, projectId, title, details, working, onSent }: { id: string; projectId: string; title: string; details?: ReactNode; working: boolean; onSent: () => void }) {
   const rpc = useRpc<typeof rpcContract>();
+  const sdk = useSdk();
+  uploadFile = (project, file) =>
+    sdk.projects.attachments.upload({ projectId: project, clientFile: file, filename: file.name || "pasted-image.png", ...(file.type ? { mimeType: file.type } : {}) }) as Promise<SendAttachment>;
+  const attached = useSyncExternalStore(
+    (listener) => attachments.subscribe(id, listener),
+    () => attachments.list(id),
+  );
+  const [dropping, setDropping] = useState(false);
+  const [tooMany, setTooMany] = useState(false);
+  const attach = (files: readonly File[]) => {
+    if (files.length === 0) return;
+    setFailed(false);
+    setTooMany(attachments.add(id, projectId, files) > 0);
+  };
+  const uploading = attached.some((item) => item.state === "uploading");
+  const hasFiles = attached.some((item) => item.state === "ready");
   const [text, setText] = useState(() => drafts.get(id) ?? "");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -258,11 +306,14 @@ export function MiniComposer({ id, title, details, working, onSent }: { id: stri
   };
   const send = () => {
     const message = text.trim();
-    if (!message || sending) return;
+    const files = attachments.ready(id);
+    if ((!message && files.length === 0) || sending || attachments.busy(id)) return;
     setSending(true);
-    rpc.call("thread_send", { id, text: message }).then(
+    rpc.call("thread_send", { id, text: message, attachments: files }).then(
       () => {
         write("");
+        attachments.clearSent(id);
+        setTooMany(false);
         setSending(false);
         requestAnimationFrame(fit);
         onSent();
@@ -277,11 +328,43 @@ export function MiniComposer({ id, title, details, working, onSent }: { id: stri
     <form
       className="threaded-mini-composer"
       data-failed={failed || undefined}
+      data-dropping={dropping || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         send();
       }}
+      onDragEnter={(event) => {
+        if (carriesFiles(event)) setDropping(true);
+      }}
+      onDragOver={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        setDropping(false);
+        attach([...event.dataTransfer.files]);
+      }}
     >
+      {attached.length ? (
+        <div className="threaded-mini-files">
+          {attached.map((item) => (
+            <span key={item.key} className="threaded-mini-file" data-state={item.state} data-image={item.url ? "" : undefined} title={item.state === "failed" ? `${item.name} did not upload` : item.name}>
+              {item.url ? <img src={item.url} alt={item.name} /> : <span className="threaded-mini-file-name">{item.name}</span>}
+              {item.state === "uploading" ? <span className="threaded-mini-file-wait" aria-label="Uploading"><Spinner /></span> : null}
+              <button type="button" aria-label={`Remove ${item.name}`} onClick={() => attachments.remove(id, item.key)}>
+                <Icon name="X" aria-hidden />
+              </button>
+            </span>
+          ))}
+          {tooMany ? <span className="threaded-mini-file-note">Up to 10 files</span> : null}
+        </div>
+      ) : null}
       <textarea
         ref={box}
         rows={1}
@@ -293,6 +376,12 @@ export function MiniComposer({ id, title, details, working, onSent }: { id: stri
           write(event.target.value);
           fit();
         }}
+        onPaste={(event) => {
+          const pasted = [...event.clipboardData.files];
+          if (pasted.length === 0) return;
+          event.preventDefault();
+          attach(pasted);
+        }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
@@ -301,14 +390,19 @@ export function MiniComposer({ id, title, details, working, onSent }: { id: stri
       />
       <div className="threaded-mini-footer">
         <div className="threaded-mini-details">{details}</div>
+        <button type="button" className="threaded-mini-attach" title="Attach files" aria-label="Attach files" onClick={() => pickFiles(attach)}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m21 12-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3" />
+          </svg>
+        </button>
         {working ? (
           <button type="button" className="threaded-mini-stop" data-failed={stopFailed || undefined} disabled={stopping} title={stopFailed ? "Not stopped. Try again" : stopping ? "Stopping" : "Stop run"} aria-label="Stop run" onClick={stop}>
             <Icon name="Square" aria-hidden />
           </button>
         ) : null}
         {/* While it works, the send button appears for a draft, which queues. Never a submit button: the model control beside it must not send. */}
-        {!working || text.trim() ? (
-          <button type="button" className="threaded-mini-send" disabled={sending || !text.trim()} title={failed ? "Not sent. Try again" : working ? "Queue" : "Send"} aria-label={working ? "Queue" : "Send"} onClick={send}>
+        {!working || text.trim() || hasFiles ? (
+          <button type="button" className="threaded-mini-send" disabled={sending || uploading || (!text.trim() && !hasFiles)} title={failed ? "Not sent. Try again" : uploading ? "Uploading" : working ? "Queue" : "Send"} aria-label={working ? "Queue" : "Send"} onClick={send}>
             <Icon name="CornerDownLeft" aria-hidden />
           </button>
         ) : null}

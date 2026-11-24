@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Item } from "./layout.ts";
 import { gapNav, keptIndexes, rangeAt, segments } from "./window.ts";
 
-const row = (id: string): Item => ({ kind: "row", key: id, id, depth: 1, foldKey: null, folded: false, urgent: null });
+const row = (id: string): Item => ({ kind: "row", key: id, id, depth: 1, foldKey: null, folded: false });
 const project = (id: string): Item => ({ kind: "project", key: id, foldKey: id, projectId: id, title: id, color: null, count: 1, folded: false, foldedByDefault: false });
 const section = (id: string): Item => ({ kind: "section", key: id, foldKey: id, section: "active", count: 1, folded: false, foldedByDefault: false });
 

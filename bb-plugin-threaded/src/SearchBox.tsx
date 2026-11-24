@@ -1,6 +1,7 @@
 // The search box. Its text lives here, so typing renders the box and the layout and nothing else.
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, useRef } from "react";
 import { useSettings } from "@get-bb/plugin-sdk/app";
+import { NoticeDock } from "./NoticeBox";
 import { setPanelOpen } from "./Panel";
 import { readBoolean, readChoice } from "./shared";
 
@@ -24,16 +25,26 @@ export function useSearch() {
 
 function SearchBox() {
   const text = useSyncExternalStore(subscribe, () => query);
+  const input = useRef<HTMLInputElement>(null);
   return (
     <div className="threaded-search">
-      <svg viewBox="0 0 16 16" role="presentation">
+      <svg
+        className="threaded-search-icon"
+        viewBox="0 0 16 16"
+        role="presentation"
+        onMouseDown={(event) => {
+          // Otherwise the press takes focus straight back off the input.
+          event.preventDefault();
+          input.current?.focus();
+        }}
+      >
         <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
         <path d="M10.5 10.5 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
       </svg>
       <input
+        ref={input}
         type="text"
         aria-label="Search threads"
-        placeholder="Search threads"
         spellCheck={false}
         value={text}
         onChange={(event) => setQuery(event.target.value)}
@@ -62,6 +73,8 @@ function SearchBox() {
 /** Stands at both ends of the list and shows only at the chosen one. */
 export function SearchSlot({ at }: { at: "top" | "bottom" }) {
   const { values } = useSettings();
-  if (!readBoolean(values, "searchBox") || readChoice(values, "searchPlace") !== at) return null;
-  return <SearchBox />;
+  const search = readBoolean(values, "searchBox");
+  const notices = readBoolean(values, "noticesBox");
+  if ((!search && !notices) || readChoice(values, "searchPlace") !== at) return null;
+  return <NoticeDock at={at} on={notices} search={search ? <SearchBox /> : null} />;
 }

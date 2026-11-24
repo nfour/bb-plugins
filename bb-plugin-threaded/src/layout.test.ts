@@ -15,7 +15,7 @@ const shape = (items: Item[]) => items.map((item) => (item.kind === "row" || ite
 
 test("Pinned wins over Working; a settled thread comes back when it works or asks", () => {
   assert.equal(sectionOf(thread("x", { isPinned: true, status: "active" }), {}), "pinned");
-  assert.equal(sectionOf(thread("x", { status: "active" }), { x: 1 }), "working");
+  assert.equal(sectionOf(thread("x", { status: "active" }), { x: 1 }), "active");
   assert.equal(sectionOf(thread("x", { hasPendingInteraction: true }), { x: 1 }), "active");
   assert.equal(sectionOf(thread("x"), { x: 1 }), "settled");
   assert.equal(sectionOf(thread("x", { status: "something-new" }), {}), "active");
@@ -25,7 +25,7 @@ test("projects hold their sections in order, and Settled starts folded", () => {
   const items = build([
     thread("s"), thread("w", { status: "active" }), thread("p", { isPinned: true }), thread("n", { createdAt: 2 }), thread("o", { projectId: "b" }),
   ], { settled: { s: 5 } });
-  assert.deepEqual(shape(items), ["project:a", "section:pinned", "row:p@1", "section:working", "row:w@1", "section:active", "row:n@1", "section:settled", "project:b", "section:active", "row:o@1"]);
+  assert.deepEqual(shape(items), ["project:a", "section:pinned", "row:p@1", "section:active", "row:n@1", "row:w@1", "section:settled", "project:b", "section:active", "row:o@1"]);
 });
 
 test("archived and internal threads are left out; an orphan child is a root", () => {
@@ -33,10 +33,10 @@ test("archived and internal threads are left out; an orphan child is a root", ()
   assert.deepEqual(shape(items), ["project:a", "section:active", "row:c@1"]);
 });
 
-test("a parent starts folded and reports the most urgent thing under it", () => {
+test("a parent starts folded", () => {
   const family = [thread("p"), thread("c", { parentThreadId: "p", status: "active" }), thread("d", { parentThreadId: "c", hasPendingInteraction: true })];
   const row = build(family).find((item) => item.kind === "row")!;
-  assert.deepEqual([row.kind === "row" && row.folded, row.kind === "row" && row.urgent], [true, "pending"]);
+  assert.equal(row.kind === "row" && row.folded, true);
   assert.deepEqual(shape(build(family, { folds: ["t:p", "t:c"] })).slice(2), ["row:p@1", "row:c@2", "row:d@3"]);
 });
 
@@ -76,27 +76,33 @@ test("a settled thread comes back on queued work or anything new since the settl
   assert.equal(sectionOf(thread("x", { queuedWork: "waiting" }), { x: 5 }), "active");
 });
 
-test("a project's sections follow its own order, and a section switched off hands its threads on", () => {
+test("a project's sections follow its own order", () => {
   const threads = [thread("p", { isPinned: true }), thread("w", { status: "active" }), thread("n")];
-  const sections = { a: { order: ["active", "working", "pinned", "settled"] as Section[], off: [], folded: [] } };
-  assert.deepEqual(shape(build(threads, { projects: { order: [], omitted: [], sections, colors: {} } })).filter((text) => text.startsWith("section")), ["section:active", "section:working", "section:pinned"]);
-  assert.equal(placedIn("working", ["working"]), "active");
-  assert.equal(placedIn("pinned", ["pinned", "active"]), null);
-  assert.equal(placedIn("settled", ["settled"]), null);
-  const off = { a: { order: ["pinned", "working", "active", "settled"] as Section[], off: ["pinned", "working"] as Section[], folded: [] } };
-  const items = build(threads, { projects: { order: [], omitted: [], sections: off, colors: {} } });
-  assert.deepEqual(shape(items).filter((text) => text.startsWith("section")), ["section:active"]);
-  assert.equal(items.filter((item) => item.kind === "row").length, 3);
+  const sections = { a: { order: ["active", "pinned", "settled"] as Section[], off: [], folded: [] } };
+  assert.deepEqual(shape(build(threads, { projects: { order: [], omitted: [], sections, colors: {} } })).filter((text) => text.startsWith("section")), ["section:active", "section:pinned"]);
 });
 
-test("a project with every thread switched off is not listed", () => {
-  const sections = { a: { order: ["pinned", "working", "active", "settled"] as Section[], off: ["active"] as Section[], folded: [] } };
-  assert.deepEqual(shape(build([thread("n")], { projects: { order: [], omitted: [], sections, colors: {} } })), []);
+test("Pinned and Active switched off list their threads without a header, above the sections", () => {
+  assert.equal(placedIn("pinned", ["pinned", "active"]), "pinned");
+  assert.equal(placedIn("active", ["active"]), "active");
+  assert.equal(placedIn("settled", ["settled"]), null);
+  const threads = [thread("p", { isPinned: true }), thread("n"), thread("s")];
+  const sections = { a: { order: ["settled", "pinned", "active"] as Section[], off: ["pinned", "active"] as Section[], folded: [] } };
+  const items = build(threads, { settled: { s: 1 }, projects: { order: [], omitted: [], sections, colors: {} } });
+  assert.deepEqual(items.filter((item) => item.kind === "section").map((item) => item.kind === "section" && item.section), ["settled"]);
+  const rows = items.flatMap((item) => (item.kind === "row" && item.bare ? [`${item.bare}:${item.id}`] : []));
+  assert.deepEqual(rows, ["pinned:p", "active:n"]);
+  assert.ok(items.findIndex((item) => item.kind === "section") > items.findIndex((item) => item.kind === "row" && item.id === "n"));
+});
+
+test("a project with only a switched-off Settled is not listed", () => {
+  const sections = { a: { order: ["pinned", "active", "settled"] as Section[], off: ["settled"] as Section[], folded: [] } };
+  assert.deepEqual(shape(build([thread("n")], { settled: { n: 1 }, projects: { order: [], omitted: [], sections, colors: {} } })), []);
 });
 
 test("every project follows the all-projects sections until it has its own", () => {
-  const all = { order: ["active", "pinned", "working", "settled"] as Section[], off: [], folded: [] };
-  const own = { order: ["pinned", "active", "working", "settled"] as Section[], off: [], folded: [] };
+  const all = { order: ["active", "pinned", "settled"] as Section[], off: [], folded: [] };
+  const own = { order: ["pinned", "active", "settled"] as Section[], off: [], folded: [] };
   const threads = [thread("p", { isPinned: true }), thread("n"), thread("q", { projectId: "b", isPinned: true }), thread("r", { projectId: "b" })];
   const sections = shape(build(threads, { projects: { order: [], omitted: [], sections: { __all: all, b: own }, colors: {} } })).filter((text) => text.startsWith("section"));
   assert.deepEqual(sections, ["section:active", "section:pinned", "section:pinned", "section:active"]);
@@ -144,7 +150,7 @@ test("a settled child moves to Settled; a working child leaves a settled parent"
   const open = { folds: ["s:a:settled"] };
   assert.deepEqual(shape(build(family, { ...open, settled: { c: 5 } })).filter((item) => item.startsWith("row") || item.startsWith("section")), ["section:active", "row:p@1", "section:settled", "row:c@1"]);
   const busy = [thread("p"), thread("c", { parentThreadId: "p", status: "active" })];
-  assert.deepEqual(shape(build(busy, { ...open, settled: { p: 5 } })).filter((item) => item.startsWith("row") || item.startsWith("section")), ["section:working", "row:c@1", "section:settled", "row:p@1"]);
+  assert.deepEqual(shape(build(busy, { ...open, settled: { p: 5 } })).filter((item) => item.startsWith("row") || item.startsWith("section")), ["section:active", "row:c@1", "section:settled", "row:p@1"]);
   const both = [thread("p"), thread("c", { parentThreadId: "p" })];
   assert.deepEqual(shape(build(both, { folds: ["s:a:settled", "t:p"], settled: { p: 5, c: 5 } })).filter((item) => item.startsWith("row")), ["row:p@1", "row:c@2"]);
 });
@@ -158,12 +164,14 @@ test("the row's status word puts what needs the reader first", () => {
   assert.equal(statusWord({ status: "idle", hasPendingInteraction: false, updatedAt: now }, now).tone, "quiet");
 });
 
-test("a folded parent counts everything under it and names up to three providers", () => {
+test("a parent counts its direct children, or everything under it when asked", () => {
   const family = [thread("p"), thread("a", { parentThreadId: "p", providerId: "x" }), thread("b", { parentThreadId: "a", providerId: "y" }), thread("c", { parentThreadId: "p", providerId: "x" })];
   const row = build(family).find((item) => item.kind === "row");
   assert.ok(row?.kind === "row");
-  assert.equal(row.kids, 3);
-  assert.deepEqual(row.kidProviders!.split(",").sort(), ["x", "y"]);
+  assert.equal(row.kids, 2);
+  const nested = buildLayout(family, PROJECTS, EMPTY_STATE, { countNested: true }).find((item) => item.kind === "row");
+  assert.ok(nested?.kind === "row");
+  assert.equal(nested.kids, 3);
 });
 
 test("a project without a chosen colour keeps a steady one, and a chosen one wins", () => {
@@ -173,7 +181,7 @@ test("a project without a chosen colour keeps a steady one, and a chosen one win
 });
 
 test("guide lines follow the tree and stop at each level's last child", () => {
-  const row = (id: string, depth: number) => ({ kind: "row", key: id, id, depth, foldKey: null, folded: false, urgent: null }) as Extract<Item, { kind: "row" }>;
+  const row = (id: string, depth: number) => ({ kind: "row", key: id, id, depth, foldKey: null, folded: false }) as Extract<Item, { kind: "row" }>;
   const items: Item[] = [row("p", 1), row("a", 2), row("a1", 3), row("b", 2), row("b1", 3), row("q", 1)];
   markGuides(items);
   const at = (index: number) => items[index] as Extract<Item, { kind: "row" }>;
@@ -185,7 +193,7 @@ test("guide lines follow the tree and stop at each level's last child", () => {
 });
 
 test("a header ends every line", () => {
-  const row = (id: string, depth: number) => ({ kind: "row", key: id, id, depth, foldKey: null, folded: false, urgent: null }) as Extract<Item, { kind: "row" }>;
+  const row = (id: string, depth: number) => ({ kind: "row", key: id, id, depth, foldKey: null, folded: false }) as Extract<Item, { kind: "row" }>;
   const header = { kind: "section", key: "s", foldKey: "s", section: "active", count: 1, folded: false, foldedByDefault: false } as Item;
   const items: Item[] = [row("a", 2), header, row("b", 2)];
   markGuides(items);
@@ -217,4 +225,22 @@ test("a project's outer line is live while any of its threads works, even a fold
   const items = build(family);
   assert.ok(items.filter((item) => "edge" in item && item.edge).every((item) => "edgeLive" in item && item.edgeLive));
   assert.ok(build([thread("p")]).filter((item) => "edge" in item && item.edge).every((item) => "edgeLive" in item && !item.edgeLive));
+});
+
+test("with Super Pins off, a pinned thread is an ordinary row and its pin is kept", () => {
+  const family = [thread("a")];
+  const saved = { ...EMPTY_STATE, superPins: ["a"] };
+  const items = buildLayout(family, PROJECTS, saved, { superOn: false });
+  assert.ok(!items.some((item) => item.kind === "super" || item.kind === "stub"));
+  assert.ok(items.some((item) => item.kind === "row" && item.id === "a"));
+  assert.deepEqual(saved.superPins, ["a"]);
+});
+
+test("a finished turn with background work reads Tasks, below anything more urgent", () => {
+  const busy = { workflows: 0, backgroundAgents: 0, backgroundCommands: 1 };
+  assert.deepEqual(statusWord(thread("a", { status: "idle", activity: busy }), 0), { word: "Tasks", tone: "task" });
+  assert.equal(statusWord(thread("a", { status: "idle", activity: busy, isUnread: true }), 0).word, "Tasks");
+  assert.equal(statusWord(thread("a", { status: "active", activity: busy }), 0).word, "Working");
+  assert.equal(statusWord(thread("a", { status: "error", activity: busy }), 0).word, "Failed");
+  assert.equal(statusWord(thread("a", { status: "idle", activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0 } }), 0).tone, "quiet");
 });
