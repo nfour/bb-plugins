@@ -31,7 +31,7 @@ export const PANEL = [
   {
     tab: "Projects",
     groups: [
-      { id: "title", title: "Title", keys: ["projectIcons", "showCounts", ...textOf("project")], words: "project font colour color weight case" },
+      { id: "title", title: "Title", keys: ["projectIcons", "showCounts", "projectRuleAlpha", "projectRuleLive", "projectRuleLiveAlpha", ...textOf("project")], words: "project font colour color weight case" },
       { id: "sections", title: "Sections", keys: ["activeSort", "sectionNames", "capSections", "capUnit", "capView", "capPixels"], words: "per project order pinned active settled folded off long grouped ungrouped default" },
       { id: "sectionText", title: "Section Text", keys: textOf("section"), words: "section font colour color weight case" },
       { id: "projects", title: "Your Projects", keys: [], words: "colour color rename remove show manage custom sections" },
@@ -50,9 +50,9 @@ export const PANEL = [
   {
     tab: "Hover Card",
     groups: [
-      { id: "opening", title: "Opening", keys: ["hoverCard", "hoverProjects", "hoverAbovePins", "hoverDelay", "hoverWidth"] },
+      { id: "opening", title: "Opening", keys: ["hoverCard", "hoverProjects", "hoverChildCards", "hoverAbovePins", "hoverDelay", "hoverWidth"] },
       { id: "actions", title: "Actions", keys: ["hoverActions", "hoverActionLabels", "hoverActionsInBar", "hoverActionOrder", "hoverActionsOff"], words: "buttons float pin super settle rename split more arrange order", about: "What the card's actions row holds, in order. It wraps onto another line when it runs out of room." },
-      { id: "content", title: "Rows", keys: ["hoverSectionOrder", "hoverTimes", "hoverLocation", "hoverChanges", "hoverFamily", "hoverPorts"], words: "content arrange order sections", about: "The card's rows, top to bottom." },
+      { id: "content", title: "Rows", keys: ["hoverSectionOrder", "hoverTimes", "hoverLocation", "hoverChanges", "hoverFamily", "hoverListProject", "hoverListThread", "hoverListView", "hoverPorts"], words: "children threads list pill content arrange order sections", about: "The card's rows, top to bottom." },
       { id: "timeline", title: "Timeline", keys: ["hoverReply", "hoverMessages", "hoverMessagesUnit", "hoverMessagesView", "hoverMessagesHeight", "hoverMessageLines", "hoverMessageTip"] },
       { id: "kept", title: "Composer", keys: ["hoverComposer", "hoverComposerRows"], words: "kept cards height rows" },
     ],
@@ -115,6 +115,7 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   expandOnChild: ON,
   countNested: ["All Nested", "Direct Only"],
   showCounts: SHOWN,
+  projectRuleLive: ON,
   needsYou: SHOWN,
   groupDivider: SHOWN,
   needsTitle: ["Title", "Icon Only"],
@@ -126,6 +127,7 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   noticesTwoRows: ON,
   hoverCard: ON,
   hoverProjects: ON,
+  hoverChildCards: ON,
   hoverAbovePins: ["Above", "Behind"],
   hoverComposer: SHOWN,
   hoverActions: SHOWN,
@@ -136,6 +138,8 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   hoverReply: SHOWN,
   hoverMessageTip: ON,
   hoverFamily: SHOWN,
+  hoverListProject: ["Open", "Closed"],
+  hoverListThread: ["Open", "Closed"],
   hoverPorts: SHOWN,
   hoverTimes: SHOWN,
   autoSettleMerged: ON,

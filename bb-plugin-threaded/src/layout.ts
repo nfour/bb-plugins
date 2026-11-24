@@ -1,5 +1,5 @@
 // What the list shows, as one flat array of items. Pure.
-import { ALL_PROJECTS, DEFAULT_SECTIONS, type ActiveSort, type SavedState, type Section } from "./shared.ts";
+import { ALL_PROJECTS, DEFAULT_SECTIONS, type ActiveSort, type SavedState, type Section, type SectionConfig } from "./shared.ts";
 import { isTasked, isWorking, needsYou, restsSettled, type StoreThread } from "./store.ts";
 
 export type { Section };
@@ -152,6 +152,17 @@ function activeOrder(sort: ActiveSort, saved: readonly string[] | undefined) {
   return (a: StoreThread, b: StoreThread) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1) || byNewest(a, b);
 }
 
+/** A project's own sections, else the ones every project follows. */
+export const sectionConfigOf = (sections: Readonly<Record<string, SectionConfig>>, projectId: string) => sections[projectId] ?? sections[ALL_PROJECTS] ?? DEFAULT_SECTIONS;
+
+/** Pinned or Active switched off: its threads stay, without a header. */
+const isBareIn = (config: SectionConfig, section: Section) => section !== "settled" && config.off.includes(section);
+
+/** Lists without a header come first, so their rows never read as part of a section above. */
+const sectionRun = (config: SectionConfig) => [...config.order.filter((section) => isBareIn(config, section)), ...config.order.filter((section) => !isBareIn(config, section))];
+
+const sectionSort = (section: Section, sort: ActiveSort, order: readonly string[] | undefined) => (section === "pinned" ? byPin : section === "active" ? activeOrder(sort, order) : byNewest);
+
 /**
  * A child normally sits under its parent. It gets its own place when it is settled and the parent is not, so settling
  * a child moves it to Settled; and when it needs the reader under a settled parent, so it is not lost in a folded group.
@@ -163,11 +174,14 @@ export function standsAlone(child: StoreThread, parent: StoreThread, settled: Re
   return above === "settled" && ((own === "active" && isWorking(child)) || child.hasPendingInteraction);
 }
 
+/** A part of the sidebar drawn in a hover card: a project's sections and rows, or one thread's descendants. */
+export type ListScope = { project: string } | { thread: string };
+
 export function buildLayout(
   all: Iterable<StoreThread>,
   projects: readonly { id: string; name: string }[],
   saved: Pick<SavedState, "folds" | "superPins" | "settled"> & { projects: Omit<SavedState["projects"], "colors"> & Partial<Pick<SavedState["projects"], "colors">> } & Partial<Pick<SavedState, "order">>,
-  { stubs = true, sort = "manual", needs = false, only = null, divider = false, countNested = false, superOn = true }: { superOn?: boolean; stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null; divider?: boolean; countNested?: boolean } = {},
+  { stubs = true, sort = "manual", needs = false, only = null, divider = false, countNested = false, superOn = true, scope = null }: { scope?: ListScope | null; superOn?: boolean; stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null; divider?: boolean; countNested?: boolean } = {},
 ): Item[] {
   const shown = new Map<string, StoreThread>();
   for (const thread of all) if (!thread.isArchived && !thread.isHidden && (!only || only.has(thread.id))) shown.set(thread.id, thread);
@@ -228,6 +242,73 @@ export function buildLayout(
     }
   };
 
+  const intoSections = (list: readonly StoreThread[], config: SectionConfig) => {
+    const bySection = new Map<Section, StoreThread[]>();
+    let listed = 0;
+    for (const thread of list) {
+      if (!stubs && superSet.has(thread.id)) continue;
+      const section = placedIn(sectionOf(thread, saved.settled), config.off);
+      if (!section) continue;
+      listed += 1;
+      const rows = bySection.get(section);
+      if (rows) rows.push(thread);
+      else bySection.set(section, [thread]);
+    }
+    return { bySection, listed };
+  };
+
+  /** Sections in the project's order, each with its rows; `keyOf` names a section's fold, `orderKey` its saved order. */
+  const addSections = (projectId: string, bySection: Map<Section, StoreThread[]>, config: SectionConfig, keyOf: (section: Section) => string, orderKey: string) => {
+    const addRows = (rows: readonly StoreThread[]) => {
+      for (const thread of rows) {
+        if (superSet.has(thread.id)) items.push({ kind: "stub", key: `stub:${thread.id}`, id: thread.id, depth: 1, ...edgeOf(projectId) });
+        else family(thread, 1, new Set());
+      }
+    };
+    for (const section of sectionRun(config)) {
+      const rows = bySection.get(section);
+      if (!rows) continue;
+      rows.sort(sectionSort(section, sort, saved.order?.[orderKey]));
+      if (isBareIn(config, section)) {
+        const start = items.length;
+        addRows(rows);
+        for (let at = start; at < items.length; at += 1) {
+          const item = items[at]!;
+          if (item.kind === "row" || item.kind === "stub") item.bare = section;
+        }
+        continue;
+      }
+      const key = keyOf(section);
+      const foldedByDefault = config.folded.includes(section);
+      const sectionFolded = foldedAt(key, foldedByDefault);
+      items.push({ kind: "section", key, foldKey: key, section, ...edgeOf(projectId), count: rows.length, folded: sectionFolded, foldedByDefault });
+      if (!sectionFolded) addRows(rows);
+    }
+  };
+
+  if (scope) {
+    if ("project" in scope) {
+      const { bySection } = intoSections(roots.get(scope.project) ?? [], sectionConfigOf(saved.projects.sections, scope.project));
+      addSections(scope.project, bySection, sectionConfigOf(saved.projects.sections, scope.project), (section) => sectionFoldKey(scope.project, section), scope.project);
+    } else {
+      const parent = shown.get(scope.thread);
+      if (parent) {
+        const path = new Set([parent.id]);
+        for (const child of children.get(parent.id) ?? []) {
+          if (!superSet.has(child.id)) family(child, 1, path);
+          else if (stubs) items.push({ kind: "stub", key: `stub:${child.id}`, id: child.id, depth: 1, ...edgeOf(child.projectId) });
+        }
+        // Children listed in a section of their own (a settled child of a parent still at work) follow, under that section.
+        const apart = (roots.get(parent.projectId) ?? []).filter((thread) => thread.parentThreadId === parent.id);
+        const config = sectionConfigOf(saved.projects.sections, parent.projectId);
+        const { bySection } = intoSections(apart, { ...config, off: config.off.filter((section) => section === "settled") });
+        addSections(parent.projectId, bySection, { ...config, off: [] }, (section) => sectionFoldKey(parent.id, section), parent.id);
+      }
+    }
+    markGuides(items);
+    return items;
+  }
+
   if (needs) {
     const off = new Set(saved.projects.omitted);
     const waiting = [...shown.values()].filter((thread) => needsYou(thread) && !off.has(thread.projectId)).sort((a, b) => (b.latestAttentionAt ?? 0) - (a.latestAttentionAt ?? 0) || byNewest(a, b));
@@ -253,50 +334,14 @@ export function buildLayout(
   for (const { project } of ordered) {
     const list = roots.get(project.id);
     if (!list || omitted.has(project.id)) continue;
-    const config = saved.projects.sections[project.id] ?? saved.projects.sections[ALL_PROJECTS] ?? DEFAULT_SECTIONS;
-    const bySection = new Map<Section, StoreThread[]>();
-    let listed = 0;
-    for (const thread of list) {
-      if (!stubs && superSet.has(thread.id)) continue;
-      const section = placedIn(sectionOf(thread, saved.settled), config.off);
-      if (!section) continue;
-      listed += 1;
-      const rows = bySection.get(section);
-      if (rows) rows.push(thread);
-      else bySection.set(section, [thread]);
-    }
+    const config = sectionConfigOf(saved.projects.sections, project.id);
+    const { bySection, listed } = intoSections(list, config);
     if (listed === 0) continue;
     const foldKey = projectFoldKey(project.id);
     const folded = foldedAt(foldKey, false);
     items.push({ kind: "project", key: foldKey, foldKey, projectId: project.id, title: project.name, color: saved.projects.colors?.[project.id] ?? null, ...edgeOf(project.id), count: listed, folded, foldedByDefault: false });
     if (folded) continue;
-    const addRows = (rows: readonly StoreThread[]) => {
-      for (const thread of rows) {
-        if (superSet.has(thread.id)) items.push({ kind: "stub", key: `stub:${thread.id}`, id: thread.id, depth: 1, ...edgeOf(project.id) });
-        else family(thread, 1, new Set());
-      }
-    };
-    // Lists without a header come first, straight under the title, so their rows never read as part of a section above.
-    const isBare = (section: Section) => section !== "settled" && config.off.includes(section);
-    for (const section of [...config.order.filter(isBare), ...config.order.filter((section) => !isBare(section))]) {
-      const rows = bySection.get(section);
-      if (!rows) continue;
-      rows.sort(section === "pinned" ? byPin : section === "active" ? activeOrder(sort, saved.order?.[project.id]) : byNewest);
-      if (isBare(section)) {
-        const start = items.length;
-        addRows(rows);
-        for (let at = start; at < items.length; at += 1) {
-          const item = items[at]!;
-          if (item.kind === "row" || item.kind === "stub") item.bare = section;
-        }
-        continue;
-      }
-      const key = sectionFoldKey(project.id, section);
-      const foldedByDefault = config.folded.includes(section);
-      const sectionFolded = foldedAt(key, foldedByDefault);
-      items.push({ kind: "section", key, foldKey: key, section, ...edgeOf(project.id), count: rows.length, folded: sectionFolded, foldedByDefault });
-      if (!sectionFolded) addRows(rows);
-    }
+    addSections(project.id, bySection, config, (section) => sectionFoldKey(project.id, section), project.id);
   }
   if (divider) {
     const firstProject = items.findIndex((item) => item.kind === "project");

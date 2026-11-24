@@ -152,24 +152,6 @@ export const FLOAT_ICON = (
   </svg>
 );
 
-/** Top right of a project's card: turns it into an overlay. A thread's card has Float in its actions row instead. */
-export function PinButton({ onPin }: { onPin: (card: HTMLElement) => void }) {
-  return (
-    <button
-      type="button"
-      className="threaded-hover-keep"
-      data-threaded-tip="Float this card"
-      aria-label="Float this card on top"
-      onClick={(event) => {
-        const card = event.currentTarget.closest<HTMLElement>(".threaded-hover");
-        if (card) onPin(card);
-      }}
-    >
-      {FLOAT_ICON}
-    </button>
-  );
-}
-
 /** `children` sit at the bar's right, outside the handle, so pressing them never starts a drag. */
 export function PinBar({ pin, title, children }: { pin: Pinned; title: string; children?: ReactNode }) {
   const drag = useRef<{ dx: number; dy: number; width: number; card: HTMLElement } | null>(null);

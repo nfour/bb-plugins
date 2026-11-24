@@ -1,14 +1,14 @@
 // The hover card and the card a kept one is drawn from. Its listeners sit on the list; a timer runs only while the
 // pointer is deciding between a row and the card. Rows and actions are arranged in `cardLayout.ts`.
-import { CARD_CHILDREN } from "./shared";
 import { ThreadStatus } from "./Spinner";
 import { CARD_ACTIONS, CARD_ROWS, readCardOff, readCardOrder, type CardAction, type CardRow } from "./cardLayout";
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type Context, type CSSProperties, type MouseEvent, Fragment, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { experimental_Icon as Icon, useBbNavigate, useRealtime, useRpc, useSettings, type PluginSidebarProject, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { aimsAtCard, cardLeft, cardTop, childrenOf, contextLabel, contextShare, workStamp, messageHref, refreshStamp, shortCount, shortPath, startGlide } from "./hoverInfo";
-import { ageLabel, standsAlone, statusWord, titleColors, sectionOf } from "./layout";
+import { aimsAtCard, cardLeft, cardTop, childEdge, childrenOf, contextLabel, contextShare, workStamp, messageHref, refreshStamp, shortCount, shortPath, startGlide } from "./hoverInfo";
+import { ageLabel, statusWord, threadFoldKey, titleColors } from "./layout";
+import { CardList } from "./List";
 import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice, readText } from "./shared";
 import { familyEnvironments } from "./hoverWork";
 import { IconsOn, ProjectIcon, SuperPinIcon } from "./Items";
@@ -17,7 +17,7 @@ import { MessageTipHost } from "./MessageTip";
 import { ProjectCard } from "./ProjectCard";
 import { isWorking, type Store, restsSettled } from "./store";
 import { syncPhase } from "./phase";
-import { words, clock, ago, Act, Chip, ContextRing, AgentChip, Crumb, TitleEdit, LOADING, PrWidget, PrRow, FamilySection, CrumbRow } from "./hoverParts";
+import { words, clock, ago, Act, Chip, ContextRing, AgentChip, Crumb, TitleEdit, LOADING, PrWidget, PrRow, ListPill, CrumbRow } from "./hoverParts";
 import { details, useDetails, useWork, refreshMessages, useMessages } from "./hoverData";
 
 const WIDTH = 300;
@@ -33,7 +33,7 @@ type Open = { id: string; edge: number; rowTop: number };
 
 const HOVER_TARGET = "[data-threaded-id], .threaded-header[data-threaded-project]";
 const PROJECT_KEY = "project:";
-const HOVER_ONLY = ".threaded-hover:not([data-pinned])";
+const HOVER_ONLY = ".threaded-hover:not([data-pinned]):not([data-child])";
 /** What the card is for: a thread's id, or a project's with a prefix no thread id has. */
 const hoverKey = (element: Element | null | undefined) => {
   const thread = element?.getAttribute("data-threaded-id");
@@ -42,16 +42,153 @@ const hoverKey = (element: Element | null | undefined) => {
   return project ? PROJECT_KEY + project : null;
 };
 
+/**
+ * On whole screen pixels. The sidebar's edge is a fraction of one at a display scale like 110%, and a card placed between
+ * pixels draws each of its lines snapped on its own: the title row's edge came out a pixel off the list's below it.
+ */
+const toPixels = (value: number) => Math.round(value * devicePixelRatio) / devicePixelRatio;
+
 /** The one place the card's height is read. Written as a variable, so moving it renders nothing. */
 function placeCard(node: HTMLElement, rowTop: number) {
-  node.style.setProperty("--threaded-hover-y", `${cardTop(rowTop, node.offsetHeight, innerHeight)}px`);
+  let top = cardTop(rowTop, node.offsetHeight, innerHeight);
+  const now = parseFloat(node.style.getPropertyValue("--threaded-hover-y"));
+  // Under the pointer a card only moves up, and only as far as it must to fit. Moving down when its list opens would slide it out from under the pointer.
+  if (pointerOnCard() && Number.isFinite(now) && top > now) top = cardTop(now, node.offsetHeight, innerHeight);
+  node.style.setProperty("--threaded-hover-y", `${toPixels(top)}px`);
+}
+
+/** Places the card again whenever its height changes: messages arriving, or its list opening or shutting. */
+export function useFitCard(node: { current: HTMLElement | null }, rowTop: number, place: (node: HTMLElement, rowTop: number) => void, off: boolean) {
+  const top = useRef(rowTop);
+  top.current = rowTop;
+  useEffect(() => {
+    const card = node.current;
+    if (!card || off) return;
+    const watch = new ResizeObserver(() => place(card, top.current));
+    watch.observe(card);
+    return () => watch.disconnect();
+  }, [node, place, off]);
 }
 let open: Open | null = null;
 const listeners = new Set<() => void>();
 const set = (next: Open | null) => {
   if (next === open) return;
+  if (child && next?.id !== open?.id) closeChild();
   open = next;
   listeners.forEach((listener) => listener());
+};
+
+/*
+ * A child card: the card of a thread in an open card's list, beside that card. One at a time, and only from a main or
+ * kept card, never from another child card. While the pointer is on it the card it came from stays open.
+ */
+let child: Open | null = null;
+const childListeners = new Set<() => void>();
+const setChild = (next: Open | null) => {
+  if (next === child) return;
+  child = next;
+  childListeners.forEach((listener) => listener());
+};
+const subscribeChild = (listener: () => void) => {
+  childListeners.add(listener);
+  return () => void childListeners.delete(listener);
+};
+let childTimer = 0;
+let onChild = false;
+const childClear = () => {
+  if (childTimer) clearTimeout(childTimer);
+  childTimer = 0;
+};
+function closeChild() {
+  childClear();
+  const held = onChild;
+  onChild = false;
+  setChild(null);
+  // Closed under the pointer (floated, or a thread opened from it): no leave comes, so the sidebar's tracker would think
+  // the pointer is still on a card and ignore every row. Hand it back unless the pointer really is on the main card.
+  if (held && !document.querySelector(HOVER_ONLY)?.matches(":hover")) leaveCard();
+}
+const closeChildSoon = () => {
+  childClear();
+  childTimer = window.setTimeout(closeChild, CLOSE_DELAY);
+};
+const CHILD_CARD = ".threaded-hover[data-child]";
+
+function placeChild(node: HTMLElement, rowTop: number) {
+  let top = cardTop(rowTop, node.offsetHeight, innerHeight);
+  const now = parseFloat(node.style.getPropertyValue("--threaded-hover-y"));
+  if (onChild && Number.isFinite(now) && top > now) top = cardTop(now, node.offsetHeight, innerHeight);
+  node.style.setProperty("--threaded-hover-y", `${toPixels(top)}px`);
+}
+
+/** Opens a child card for the rows of a card's list. `delay` is null while hover cards are off. */
+export function attachChildHover(list: HTMLElement, delay: () => number | null) {
+  let over: Element | null = null;
+  const onOver = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return;
+    // A child card's own list opens nothing more: one level is enough to follow a family.
+    if (list.closest(CHILD_CARD)) return;
+    const row = (event.target as Element).closest?.("[data-threaded-id]") ?? null;
+    if (row === over) return;
+    over = row;
+    const wait = delay();
+    const id = row?.getAttribute("data-threaded-id");
+    if (!row || !id || wait === null) {
+      if (child && !onChild) closeChildSoon();
+      else if (!child) childClear();
+      return;
+    }
+    if (child?.id === id) return childClear();
+    const show = () => {
+      childTimer = 0;
+      const card = list.closest<HTMLElement>(".threaded-hover");
+      if (over !== row || !row.isConnected || !card) return;
+      setChild({ id, edge: childEdge(card.getBoundingClientRect(), card.offsetWidth, innerWidth), rowTop: row.getBoundingClientRect().top });
+    };
+    childClear();
+    // Moving between rows with a child card open switches at once, as the sidebar does.
+    if (child) show();
+    else childTimer = window.setTimeout(show, wait);
+  };
+  const onLeave = () => {
+    over = null;
+    if (child && !onChild) closeChildSoon();
+    else if (!child) childClear();
+  };
+  list.addEventListener("pointerover", onOver);
+  list.addEventListener("pointerleave", onLeave);
+  return () => {
+    list.removeEventListener("pointerover", onOver);
+    list.removeEventListener("pointerleave", onLeave);
+    if (child && list.closest(".threaded-hover")?.contains(document.querySelector(CHILD_CARD))) closeChild();
+    else if (!child) childClear();
+  };
+}
+
+/** What a card does with the pointer: the main card answers to the sidebar's tracker, a child card to its own. */
+type CardHooks = { enter: () => void; leave: () => void; close: () => void; place: (node: HTMLElement, rowTop: number) => void; pointerOn: () => boolean };
+const MAIN_HOOKS: CardHooks = {
+  enter: () => enterCard(),
+  leave: () => leaveCard(),
+  close: () => closeCard(),
+  place: (node, rowTop) => placeCard(node, rowTop),
+  pointerOn: () => pointerOnCard(),
+};
+const CHILD_HOOKS: CardHooks = {
+  // The card it came from stays while the pointer is here: it is that card's pointer, one card over.
+  enter: () => {
+    onChild = true;
+    childClear();
+    enterCard();
+  },
+  leave: () => {
+    onChild = false;
+    closeChildSoon();
+    leaveCard();
+  },
+  close: () => closeChild(),
+  place: (node, rowTop) => placeChild(node, rowTop),
+  pointerOn: () => onChild,
 };
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -61,6 +198,8 @@ const subscribe = (listener: () => void) => {
 let closeCard = () => set(null);
 let enterCard = () => {};
 let leaveCard = () => {};
+/** Whether the pointer is on the card, by its own enter and leave: `:hover` can lag a card that just grew under a still pointer. */
+let pointerOnCard = () => false;
 let holdForMenu = (_x: number, _y: number) => {};
 let menuHeld = false;
 
@@ -186,6 +325,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
     onCard = true;
     clear();
   };
+  pointerOnCard = () => onCard;
   leaveCard = () => {
     // A colour picker's popup is outside the card; losing focus calls this again.
     if (document.activeElement?.matches?.(".threaded-hover input[type=color], .threaded-hover textarea, .threaded-hover-title-edit input")) return;
@@ -236,6 +376,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
     close();
     closeCard = () => set(null);
     enterCard = leaveCard = () => {};
+    pointerOnCard = () => false;
     holdForMenu = () => {};
     list.removeEventListener("pointerover", onOver);
     list.removeEventListener("pointerleave", onLeave);
@@ -346,15 +487,16 @@ export function openMessage(threadId: string, href: string, toThread: (id: strin
   requestAnimationFrame(land);
 }
 
-function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thread>; thread: Thread; projects: readonly PluginSidebarProject[]; spot: Open; pin?: Pinned }) {
+function Card({ store, thread: opened, projects, spot, pin, nested }: { store: Store<Thread>; thread: Thread; projects: readonly PluginSidebarProject[]; spot: Open; nested?: boolean; pin?: Pinned }) {
+  const hooks = nested ? CHILD_HOOKS : MAIN_HOOKS;
   // A kept card stays through whatever it opens; only its close button or the thread's deletion ends it.
   const dismiss = () => {
-    if (!pin) closeCard();
+    if (!pin) hooks.close();
   };
   useEffect(() => store.subscribeThread(opened.id, () => {
     if (store.getThread(opened.id)) return;
     if (pin) removePin(pin.key);
-    else closeCard();
+    else hooks.close();
   }), [store, opened.id, pin]);
   // The host only re-renders when the card opens or moves, so read the thread here to follow its changes.
   const thread = store.getThread(opened.id) ?? opened;
@@ -374,9 +516,10 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
     return () => clearTimeout(timer);
   }, [copied]);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [listFlipped, setListFlipped] = useState<string | null>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !menuHeld && !pin) closeCard();
+      if (event.key === "Escape" && !menuHeld && !pin) hooks.close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -392,8 +535,11 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
   const isSuper = superOn && saved.superPins.includes(id);
   const isSettled = restsSettled(thread, saved.settled);
   // A settled child of an unsettled parent is listed in Settled, so the parent's row has no pill for it.
-  const inSettled = (child: Thread) => sectionOf(child, saved.settled) === "settled" && standsAlone(child, thread, saved.settled);
-  const family = childrenOf(store.threads(), id, CARD_CHILDREN, inSettled);
+  const family = childrenOf(store.threads(), id);
+  const listOn = readBoolean(values, "hoverFamily");
+  // Flipped from the setting's default for this card only; another thread's card starts at the default again.
+  const listOpen = (listFlipped === id) !== readBoolean(values, "hoverListThread");
+  const listHeight = Math.round((innerHeight * readNumber(values, "hoverListView")) / 100);
   const status = statusWord(thread, now);
   const ports = store.getPorts(id) ?? [];
   const limit = store.getLimit(id);
@@ -460,12 +606,13 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
     const card = node.current;
     if (!card) return;
     if (pin) return;
-    placeCard(card, spot.rowTop);
+    hooks.place(card, spot.rowTop);
     // The first place is not a move: the glide starts after it.
     if ("placed" in card.dataset) return;
     syncPhase(card);
     return startGlide(card);
   });
+  useFitCard(node, spot.rowTop, hooks.place, Boolean(pin));
 
   const actionOrder = readCardOrder(readText(values, "hoverActionOrder"), CARD_ACTIONS);
   const actionsOff = readCardOff(readText(values, "hoverActionsOff"), CARD_ACTIONS);
@@ -516,9 +663,18 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
     ),
     title: (
       <>
-      <CrumbRow project={project} threadId={id} maxParents={MAX_PARENTS} go={go} phase={show("phaseLines")} icons={show("projectIcons")}>
+      <CrumbRow
+        project={project}
+        threadId={id}
+        maxParents={MAX_PARENTS}
+        go={go}
+        phase={show("phaseLines")}
+        icons={show("projectIcons")}
+        end={listOn ? <ListPill foldKey={threadFoldKey(id)} count={family.length} open={listOpen} onToggle={() => setListFlipped((before) => (before === id ? null : id))} name="child threads" /> : null}
+      >
         {renaming === id ? <TitleEdit thread={thread} onDone={() => setRenaming(null)} /> : <Crumb id={id} go={go} current />}
       </CrumbRow>
+      {listOn && family.length > 0 ? <CardList key={id} threadId={id} maxHeight={listHeight} go={go} open={listOpen} /> : null}
       </>
     ),
     times: (
@@ -685,11 +841,6 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
       ) : null}
       </>
     ),
-    children: (
-      <>
-      {show("hoverFamily") ? <FamilySection family={family} isApart={inSettled} now={now} go={go} /> : null}
-      </>
-    ),
   };
   return createPortal(
     <div
@@ -700,9 +851,10 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
       aria-label={thread.displayTitle}
       data-pinned={pin ? "" : undefined}
       data-over-pins={!pin && readBoolean(values, "hoverAbovePins") ? "" : undefined}
-      style={{ ...(pin ? pinStyle(pin) : { left: cardLeft(spot.edge, width, innerWidth) }), width, "--threaded-hover-row": `${rowHeight}px`, "--threaded-hover-color": color ?? "var(--foreground)" } as CSSProperties}
-      onPointerEnter={pin ? undefined : enterCard}
-      onPointerLeave={pin ? undefined : leaveCard}
+      style={{ ...(pin ? pinStyle(pin) : { left: toPixels(cardLeft(spot.edge, width, innerWidth)) }), width, "--threaded-hover-row": `${rowHeight}px`, "--threaded-hover-color": color ?? "var(--foreground)" } as CSSProperties}
+      data-child={nested ? "" : undefined}
+      onPointerEnter={pin ? undefined : hooks.enter}
+      onPointerLeave={pin ? undefined : hooks.leave}
       onPointerDownCapture={pin ? raisePin : undefined}
       onFocusCapture={pin ? raisePin : undefined}
       onBlurCapture={
@@ -711,7 +863,7 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
           : () => {
               // Left the composer with the pointer already elsewhere: the card goes now.
               requestAnimationFrame(() => {
-                if (node.current && !node.current.matches(":hover")) leaveCard();
+                if (node.current && !hooks.pointerOn()) hooks.leave();
               });
             }
       }
@@ -726,16 +878,24 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
 /** The hover card becomes a kept one where it stands. */
 function keepCard(key: string, card: HTMLElement) {
   addPin(key, card);
-  closeCard();
+  if (card.hasAttribute("data-child")) closeChild();
+  else closeCard();
 }
 
 const noPlace = () => {};
 const enterProjectCard = () => enterCard();
 const leaveProjectCard = () => leaveCard();
+/*
+ * The pointer on a message's tooltip is still on the card the message is in. With a child card open that is the child
+ * card (it may have come from a kept card, which nothing else holds), so the tooltip holds it as the card itself would.
+ */
+const enterTip = () => (child ? CHILD_HOOKS.enter() : enterCard());
+const leaveTip = () => (onChild ? CHILD_HOOKS.leave() : leaveCard());
 const closeProjectCard = () => closeCard();
 
 export function HoverHost({ store, projects }: { store: Store<Thread>; projects: Context<readonly PluginSidebarProject[]> }) {
   const spot = useSyncExternalStore(subscribe, () => open);
+  const childSpot = useSyncExternalStore(subscribeChild, () => child);
   const list = useContext(projects);
   const { values } = useSettings();
   const pinned = useSyncExternalStore(subscribePins, getPins);
@@ -768,15 +928,17 @@ export function HoverHost({ store, projects }: { store: Store<Thread>; projects:
     return held ? <Card key={pin.key} store={store} thread={held} projects={list} spot={{ id: pin.key, edge: 0, rowTop: 0 }} pin={pin} /> : null;
   });
   const tipsOn = canHover && readBoolean(values, "hoverCard") && readBoolean(values, "hoverReply") && readBoolean(values, "hoverMessageTip") && (spot !== null || pinned.length > 0);
-  const kept = [<MessageTipHost key="message-tip" active={tipsOn} hold={enterProjectCard} release={leaveProjectCard} />, ...keptCards];
+  const kept = [<MessageTipHost key="message-tip" active={tipsOn} hold={enterTip} release={leaveTip} />, ...keptCards];
   // One shape whether or not a hover card is open: a different one would remount every kept card.
   const project = spot?.id.startsWith(PROJECT_KEY) ? list.find((item) => item.id === spot.id.slice(PROJECT_KEY.length)) : undefined;
   const thread = spot && !spot.id.startsWith(PROJECT_KEY) ? store.getThread(spot.id) : undefined;
+  const childThread = canHover && childSpot && !isPinnedKey(childSpot.id) ? store.getThread(childSpot.id) : undefined;
   return (
     <>
       {kept}
-      {spot && project ? <ProjectCard key={project.id} project={project} left={cardLeft(spot.edge, readNumber(values, "hoverWidth"), innerWidth)} rowTop={spot.rowTop} place={placeCard} onEnter={enterProjectCard} onLeave={leaveProjectCard} close={closeProjectCard} onPin={(card) => keepCard(spot.id, card)} /> : null}
+      {spot && project ? <ProjectCard key={project.id} project={project} left={toPixels(cardLeft(spot.edge, readNumber(values, "hoverWidth"), innerWidth))} rowTop={spot.rowTop} place={placeCard} onEnter={enterProjectCard} onLeave={leaveProjectCard} close={closeProjectCard} onPin={(card) => keepCard(spot.id, card)} /> : null}
       {spot && thread ? <Card store={store} thread={thread} projects={list} spot={spot} /> : null}
+      {childThread && childSpot ? <Card key="child" store={store} thread={childThread} projects={list} spot={childSpot} nested /> : null}
     </>
   );
 }

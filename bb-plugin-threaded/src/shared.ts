@@ -72,6 +72,9 @@ export const SETTINGS = {
   rowActiveColor: { type: "string", label: "Open thread colour", short: "Open thread colour", hint: "The highlight on the thread you have open; follows the theme until you pick one", default: "" },
   rowActiveAlpha: { type: "number", label: "Open thread strength (percent)", short: "Open thread strength", hint: "How strongly that colour shows, 0 to 100 percent", unit: "%", default: 10, min: 0, max: 100 },
   rowHoverColor: { type: "string", label: "Hover colour", short: "Hover colour", hint: "The highlight on a row under the pointer; follows the theme until you pick one", default: "" },
+  projectRuleAlpha: { type: "number", label: "Project line strength (percent)", short: "Line strength", hint: "The line from a project's title to its pill, 0 to 100 percent", unit: "%", default: 22, min: 0, max: 100 },
+  projectRuleLive: { type: "boolean", label: "Project line lights while working", short: "Line lights while working", hint: "In the project's colour, phasing like the guide lines", default: true },
+  projectRuleLiveAlpha: { type: "number", label: "Working line strength (percent)", short: "Working line strength", hint: "The lit line while the project works, 0 to 100 percent", unit: "%", default: 22, min: 0, max: 100 },
   rowHoverAlpha: { type: "number", label: "Hover strength (percent)", short: "Hover strength", hint: "How strongly that colour shows, 0 to 100 percent", unit: "%", default: 4, min: 0, max: 100 },
   fadeColor: { type: "string", label: "Activity Fade colour", short: "Faded colour", hint: "Where quiet titles end up; dims with the theme until you pick one", default: "#9c9c9c" },
   fadeHours: { type: "number", label: "Activity Fade duration (hours)", short: "Fully faded after", hint: "How long a thread stays quiet before its title reaches the faded colour", unit: "h", default: 24, min: 1, max: 720 },
@@ -119,6 +122,7 @@ export const SETTINGS = {
   noticesTipWidth: { type: "number", label: "Notification tooltip width (px)", short: "Tooltip width", hint: "How wide a notification opens when you rest on it", unit: "px", default: 420, min: 280, max: 720 },
   searchPlace: { type: "select", label: "Search box position", short: "Position", hint: "Which end of the sidebar the search box and bell sit at", default: "bottom", options: ["bottom", "top"], experimental_optionLabels: { bottom: "Bottom", top: "Top" } },
   hoverCard: { type: "boolean", label: "Hover card", short: "Hover card", hint: "A thread's details and actions when you rest on its row", default: true },
+  hoverChildCards: { type: "boolean", label: "Hover cards from a card's list", short: "Child cards", hint: "Rest on a row in a card's list to open its card beside it", default: true },
   hoverProjects: { type: "boolean", label: "Hover card on project titles", short: "On project titles", hint: "Actions, activity and the project's own colour", default: true },
   hoverAbovePins: { type: "boolean", label: "Hover cards above kept cards", short: "Above Kept Cards", hint: "A card from the sidebar opens over cards kept on top", default: true },
   hoverComposer: { type: "boolean", label: "Hover card composer", short: "Composer", hint: "A small box that sends a message to the thread", default: true },
@@ -128,7 +132,7 @@ export const SETTINGS = {
   hoverActionsInBar: { type: "boolean", label: "Actions in the drag bar", short: "On floating cards", hint: "A floating card keeps its actions in its drag bar, on the right", default: true },
   hoverActionOrder: { type: "string", label: "Hover card action order", short: "Action order", hint: "The order of the actions on the card", default: "float,settle,pin,super,rename,split,more" },
   hoverActionsOff: { type: "string", label: "Hover card actions left out", short: "Actions left out", hint: "Actions the card does not show", default: "" },
-  hoverSectionOrder: { type: "string", label: "Hover card row order", short: "Row order", hint: "The order of the rows on the card", default: "actions,title,messages,composer,location,times,ports,children" },
+  hoverSectionOrder: { type: "string", label: "Hover card row order", short: "Row order", hint: "The order of the rows on the card", default: "actions,title,messages,composer,location,times,ports" },
   hoverActions: { type: "boolean", label: "Hover card actions", short: "Actions", hint: "Float, Pin, Super Pin, Settle, Rename, Split and the full menu", default: true },
   hoverLocation: { type: "boolean", label: "Hover card location", short: "Location", hint: "Project, branch, folder and host", default: true },
   hoverChanges: { type: "boolean", label: "Hover card changes and PRs", short: "Changes and PRs", hint: "Uncommitted changes, and pull requests you can expand", default: true },
@@ -148,7 +152,10 @@ export const SETTINGS = {
   },
   hoverMessagesView: { type: "number", label: "Hover card messages height (% of window)", short: "Max height", hint: "A taller timeline scrolls inside the card", unit: "vh", default: 30, min: 10, max: 90 },
   hoverMessagesHeight: { type: "number", label: "Hover card messages height (px)", short: "Max height", hint: "A taller timeline scrolls inside the card", unit: "px", default: 400, min: 80, max: 640 },
-  hoverFamily: { type: "boolean", label: "Hover card children", short: "Children", hint: "Jump to a thread's children, or a project's threads", default: true },
+  hoverFamily: { type: "boolean", label: "Hover card thread list", short: "Thread list", hint: "A pill on the title row opens that part of the sidebar", default: true },
+  hoverListProject: { type: "boolean", label: "Hover card list open on projects", short: "Open on project cards", hint: "A project card starts with its threads showing", default: true },
+  hoverListThread: { type: "boolean", label: "Hover card list open on threads", short: "Open on thread cards", hint: "A thread card starts with its children showing", default: false },
+  hoverListView: { type: "number", label: "Hover card list height (% of window)", short: "List height", hint: "A longer list scrolls inside the card", unit: "vh", default: 50, min: 10, max: 90 },
   hoverPorts: { type: "boolean", label: "Hover card ports", short: "Ports", hint: "Open or stop a thread's ports", default: true },
   hoverTimes: { type: "boolean", label: "Hover card activity", short: "Activity", hint: "Updated, created, turns, context and tokens", default: true },
   autoSettleMerged: { type: "boolean", label: "Settle when the pull request closes", short: "Settle on merged PR", hint: "A thread whose pull request merged or closed after its last work", default: false },
@@ -298,7 +305,6 @@ export function readSendAttachments(value: unknown): SendAttachment[] {
 }
 
 /** How many children a thread's or project's card lists. */
-export const CARD_CHILDREN = 5;
 
 /** How many of a thread's latest messages the card shows. */
 

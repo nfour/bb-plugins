@@ -51,6 +51,11 @@ export function textLook(values: Values): TextLook {
     const amount = readNumber(values, strength);
     if (amount !== SETTINGS[strength].default) vars[`--threaded-${variable}-alpha`] = `${amount}%`;
   }
+  const ruleAlpha = readNumber(values, "projectRuleAlpha");
+  if (ruleAlpha !== SETTINGS.projectRuleAlpha.default) vars["--threaded-project-rule-alpha"] = `${ruleAlpha}%`;
+  const liveAlpha = readNumber(values, "projectRuleLiveAlpha");
+  if (liveAlpha !== SETTINGS.projectRuleLiveAlpha.default) vars["--threaded-project-rule-live-alpha"] = `${liveAlpha}%`;
+  if (!readBoolean(values, "projectRuleLive")) attrs["data-project-rule-quiet"] = "";
   const faded = readText(values, "fadeColor");
   if (faded) vars["--threaded-fade-color"] = faded;
   return { vars, attrs };

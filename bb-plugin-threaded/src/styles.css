@@ -14,8 +14,20 @@
 
 .threaded-item {
   height: var(--threaded-row-height);
-  contain: layout style paint;
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--threaded-edge, transparent) 38%, transparent);
+  /* No paint containment: the project line and guides reach 1px into the next row (see below). */
+  position: relative;
+  contain: layout style;
+}
+
+/* At a display scale like 110% a row is a fraction of a screen pixel tall, and lines ending at its edge can stop a
+   pixel short of the next row's. Each line runs 1px past its row; both are solid, so the overlap does not show. */
+.threaded-item::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto -1px 0;
+  width: 2px;
+  background: color-mix(in srgb, var(--threaded-edge, transparent) 38%, var(--threaded-surface));
+  pointer-events: none;
 }
 
 /* A section row with only its rule: same height, inset and ink. */
@@ -28,14 +40,23 @@
   color: color-mix(in srgb, currentColor 62%, transparent);
 }
 
-.threaded-item[data-project-live] {
-  --threaded-edge-live: var(--threaded-live-full);
-  box-shadow: inset 2px 0 0 var(--threaded-edge-live);
+/* A section's opaque background would cover the line coming from the row above, so its own line starts a pixel early. */
+.threaded-item[data-kind="section"]::before {
+  top: -1px;
 }
 
-.threaded-item[data-kind="super"],
-.threaded-item[data-kind="needs"] {
-  box-shadow: none;
+.threaded-item[data-project-live] {
+  --threaded-edge-live: var(--threaded-live-full);
+}
+
+.threaded-item[data-project-live]::before {
+  --threaded-edge-live: inherit;
+  background: var(--threaded-edge-live);
+}
+
+.threaded-item[data-kind="super"]::before,
+.threaded-item[data-kind="needs"]::before {
+  content: none;
 }
 
 .threaded-item[data-kind="needs"],
@@ -695,6 +716,11 @@ button.threaded-fold {
   flex: none;
 }
 
+/* A project's title gives the rest of its row to the line, and still shortens before the pill when long. */
+.threaded-header[data-threaded-project] .threaded-label {
+  flex: 0 1 auto;
+}
+
 .threaded-section-icon {
   flex: none;
   width: 13px;
@@ -795,7 +821,7 @@ button.threaded-fold {
   --threaded-elbow-reach: calc(var(--threaded-indent) - 10px);
   --threaded-drop: 10px;
   position: absolute;
-  inset: 0;
+  inset: 0 0 -1px;
   pointer-events: none;
 }
 
@@ -1396,41 +1422,10 @@ button.threaded-fold {
   color: color-mix(in oklab, var(--foreground) 50%, transparent);
 }
 
-.threaded-hover-children {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.threaded-hover-family {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 2px 5px;
-  margin-inline: -5px;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.threaded-hover-family:hover,
 .threaded-hover-port button:hover {
   background: color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 
-.threaded-hover-family-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.threaded-hover-family-status,
 .threaded-hover-more {
   flex: none;
   font-size: 10.5px;
@@ -1558,7 +1553,6 @@ button.threaded-fold {
 .threaded-hover-chips,
 .threaded-hover-meta,
 .threaded-hover-section h4,
-.threaded-hover-family,
 .threaded-hover-more,
 .threaded-hover-ports {
   box-sizing: border-box;
@@ -1616,14 +1610,6 @@ button.threaded-fold {
   display: flex;
   align-items: center;
   margin: 0;
-}
-
-.threaded-hover-children {
-  gap: 0 12px;
-}
-
-.threaded-hover-family {
-  padding-block: 0;
 }
 
 .threaded-hover-more {
@@ -2051,44 +2037,6 @@ button.threaded-fold {
   color: color-mix(in srgb, var(--threaded-project-color, currentColor) calc((1 - var(--threaded-age, 0)) * 100%), var(--threaded-fade-color, color-mix(in srgb, currentColor 38%, transparent)));
 }
 
-/* The project title's hover card. */
-.threaded-project-stat[data-tone="work"] {
-  color: var(--info, #4aa8ff);
-}
-.threaded-project-stat[data-tone="fail"] {
-  color: var(--destructive);
-}
-
-.threaded-project-stat[data-tone="ask"] {
-  color: #e5a50a;
-}
-
-.threaded-project-card .threaded-hover-chips {
-  flex-wrap: wrap;
-  height: auto;
-  min-height: var(--threaded-hover-row);
-}
-
-.threaded-project-line {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: var(--threaded-hover-row);
-  padding-inline: 12px;
-  border-block-start: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
-}
-
-.threaded-project-line b {
-  font-weight: 500;
-}
-
-.threaded-project-line small {
-  font-size: 11px;
-  color: color-mix(in oklab, var(--foreground) 48%, transparent);
-}
-
 /* A hover card kept on screen. */
 .threaded-hover[data-over-pins] {
   z-index: 49;
@@ -2117,37 +2065,6 @@ button.threaded-fold {
 
 .threaded-hover[data-moving] {
   user-select: none;
-}
-
-.threaded-hover-keep {
-  position: absolute;
-  top: calc((var(--threaded-hover-row) - 20px) / 2);
-  right: 8px;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: color-mix(in oklab, var(--foreground) 52%, transparent);
-  cursor: pointer;
-}
-
-.threaded-hover-keep svg {
-  width: 13px;
-  height: 13px;
-}
-
-.threaded-hover-keep:hover {
-  background: color-mix(in oklab, var(--foreground) 11%, transparent);
-  color: var(--foreground);
-}
-
-.threaded-hover:not([data-pinned]) > .threaded-hover-keep + * {
-  padding-inline-end: 34px;
 }
 
 .threaded-pin-bar {
@@ -4105,19 +4022,35 @@ button.threaded-fold {
   clip-path: inset(-48px -48px -48px 0);
 }
 
-/* A child's status icon, whatever the status, in its project's colour. */
-.threaded-hover-family .threaded-glyph {
+/* A tall card gives way in its messages, so opening a card's list never puts a second bar on the card and shifts it. */
+.threaded-hover .threaded-hover-messages-frame {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 96px;
+}
+
+.threaded-hover .threaded-hover-messages {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* A project card's title line: the name gives way, its numbers stay at the right. */
+.threaded-project-head {
+  gap: 10px;
+}
+
+.threaded-project-head .threaded-hover-project {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.threaded-project-stats {
   flex: none;
-  color: var(--threaded-hover-color);
-}
-
-.threaded-hover-family .threaded-glyph :is(svg, svg *, .threaded-unread-glyph, .threaded-task-glyph, .threaded-spinner) {
-  color: inherit;
-}
-
-.threaded-hover-family .threaded-glyph:empty::before {
-  border-color: currentColor;
-  opacity: 1;
+  margin-inline-start: auto;
+  font-size: 11px;
+  white-space: nowrap;
+  color: color-mix(in srgb, currentColor 50%, transparent);
 }
 
 /* A floating card's actions, in its drag bar. The title gives way first; a long row wraps and the bar grows with it. */
@@ -4245,4 +4178,159 @@ button.threaded-fold {
 
 .threaded-project-name[data-project-case="lower"] {
   text-transform: lowercase;
+}
+
+/* A part of the sidebar inside a hover card: the list's own rules on the card's surface, scrolling in its own box. */
+.threaded-card-list {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.threaded-card-list > .threaded-list {
+  --threaded-surface: var(--surface-raised-solid, var(--background));
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* Shutting or opening under its pill, its rows stay inside the moving edge. */
+.threaded-card-list[data-folding] {
+  overflow: clip;
+}
+
+.threaded-card-list:hover > .threaded-capped-thumb[data-outer] {
+  opacity: 1;
+}
+
+/* The title row's pill sits at its right end. */
+.threaded-hover-crumbs > .threaded-card-pill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-inline-start: auto;
+  /* The title row is padded 12px, a list row 6px: lined up with the pills in the list below. */
+  margin-inline-end: -6px;
+  padding-inline-start: 8px;
+}
+
+/* A project card keeps its numbers at the right, beside the pill. */
+.threaded-project-head > .threaded-project-stats + .threaded-card-pill {
+  margin-inline-start: 0;
+}
+
+.threaded-card-pill[data-empty] {
+  opacity: 0.45;
+}
+
+/* In a card the list has no project header above its sections, so a section header stays at the box's top. */
+.threaded-card-list .threaded-item[data-kind="section"] {
+  top: 0;
+}
+
+/* The list's left edge carries on up beside the title row, drawn as a list row draws it: the project's 2px line, with
+   the first guide line on it 1px in. Each lights and phases as it does on the rows below. */
+.threaded-hover-crumbs {
+  --threaded-guide-live: var(--threaded-live-full);
+  --threaded-edge-live: var(--threaded-live-full);
+  --threaded-title-rail: var(--threaded-line-solid);
+  --threaded-title-edge: color-mix(in srgb, var(--threaded-hover-color) 38%, var(--surface-raised-solid, var(--background)));
+  position: relative;
+}
+
+.threaded-hover-crumbs[data-line-live] {
+  --threaded-title-rail: var(--threaded-guide-live);
+}
+
+.threaded-hover-crumbs[data-edge-live] {
+  --threaded-title-edge: var(--threaded-edge-live);
+}
+
+.threaded-hover-crumbs::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto -1px 0;
+  width: 2px;
+  background: linear-gradient(var(--threaded-title-rail), var(--threaded-title-rail)) 1px 0 / 1px 100% no-repeat, var(--threaded-title-edge);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .threaded-hover-crumbs[data-phase]:is([data-line-live], [data-edge-live]) {
+    animation: threaded-phase-guide 2.4s steps(18) infinite, threaded-phase-edge 2.4s steps(18) infinite;
+  }
+}
+
+
+/* A child card floats beside the card it came from, so it keeps all four edges. It is where the pointer is, so it sits over kept cards too. */
+.threaded-hover[data-child] {
+  z-index: 49;
+  border-radius: 10px;
+  clip-path: none;
+}
+
+/* Only a title row that can open a list of children carries the list's edge: not a notification's or a tooltip's, and not a card whose list is off or has nothing in it. */
+.threaded-hover-crumbs:not(:has(> .threaded-card-pill:not([data-empty])))::before {
+  content: none;
+}
+
+/* With nothing under the title row its edge stops at the card's bottom: a pixel past it would give the card a scrollbar. */
+.threaded-hover-crumbs:last-child::before {
+  bottom: 0;
+}
+
+/* A project title's line to its pill: its own strength, and in the project's colour, phasing, while the project works. */
+.threaded-header[data-threaded-project] .threaded-rule {
+  background: color-mix(in srgb, currentColor var(--threaded-project-rule-alpha, 22%), transparent);
+}
+
+.threaded-list:not([data-project-rule-quiet]) .threaded-item[data-project-live] .threaded-header[data-threaded-project] .threaded-rule {
+  --threaded-edge-live: var(--threaded-live-full);
+  background: color-mix(in srgb, var(--threaded-edge-live) var(--threaded-project-rule-live-alpha, 22%), transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .threaded-list[data-phase]:not([data-project-rule-quiet]) .threaded-item[data-project-live] .threaded-header[data-threaded-project] .threaded-rule {
+    animation: threaded-phase-edge 2.4s steps(18) infinite;
+  }
+}
+
+/* A project card's title row reads as the project's row in the sidebar: it opens and shuts the list below. */
+.threaded-project-head[data-folds] {
+  cursor: pointer;
+}
+
+.threaded-project-head[data-folds]:hover {
+  background: color-mix(in srgb, var(--threaded-row-hover-color, currentColor) var(--threaded-row-hover-alpha, 4%), transparent);
+}
+
+.threaded-project-head > .threaded-project-rule {
+  margin-inline: 8px 4px;
+  background: color-mix(in srgb, currentColor var(--threaded-project-rule-alpha, 22%), transparent);
+}
+
+.threaded-project-head > .threaded-project-rule[data-live] {
+  --threaded-edge-live: var(--threaded-live-full);
+  background: color-mix(in srgb, var(--threaded-edge-live) var(--threaded-project-rule-live-alpha, 22%), transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .threaded-project-head[data-phase] > .threaded-project-rule[data-live] {
+    animation: threaded-phase-edge 2.4s steps(18) infinite;
+  }
+}
+
+/* With the line taking the room, the time and pill sit at its end. */
+.threaded-project-head > .threaded-project-rule ~ .threaded-project-stats,
+.threaded-project-head > .threaded-project-rule ~ .threaded-card-pill {
+  margin-inline-start: 0;
+}
+
+.threaded-project-head > .threaded-project-rule + .threaded-card-pill {
+  padding-inline-start: 4px;
+}
+
+.threaded-project-head > .threaded-project-stats {
+  margin-inline-end: 4px;
 }

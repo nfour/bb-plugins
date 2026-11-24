@@ -5,7 +5,7 @@ import { SETTINGS } from "./shared.ts";
 
 test("the defaults name every action and row, in the order asked for", () => {
   assert.deepEqual(readCardOrder(SETTINGS.hoverActionOrder.default, CARD_ACTIONS), ["float", "settle", "pin", "super", "rename", "split", "more"]);
-  assert.deepEqual(readCardOrder(SETTINGS.hoverSectionOrder.default, CARD_ROWS), ["actions", "title", "messages", "composer", "location", "times", "ports", "children"]);
+  assert.deepEqual(readCardOrder(SETTINGS.hoverSectionOrder.default, CARD_ROWS), ["actions", "title", "messages", "composer", "location", "times", "ports"]);
 });
 
 test("a saved order drops unknown names and repeats, and gains what it lacks", () => {

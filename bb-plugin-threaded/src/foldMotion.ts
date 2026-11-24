@@ -54,3 +54,26 @@ export function expand(list: HTMLElement, range: Run) {
   if (stillMotion()) return;
   run(targets(list, range), (height) => [{ height: "0px" }, { height: `${height}px` }], "none");
 }
+
+/** A card's list growing or shrinking with a fold inside it, in step with the fold's rows. */
+export function resizeBox(box: HTMLElement, from: number, to: number) {
+  if (stillMotion() || from === to) return null;
+  return box.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: DURATION, easing: EASING, fill: "forwards" });
+}
+
+/** A whole box opening from nothing or shutting to nothing, like a fold: a hover card's list under its pill. `done` runs once. */
+export function slideBox(box: HTMLElement, opening: boolean, done?: () => void) {
+  if (stillMotion()) return done?.();
+  const height = box.offsetHeight;
+  box.dataset.folding = "";
+  const frames = opening ? [{ height: "0px" }, { height: `${height}px` }] : [{ height: `${height}px` }, { height: "0px" }];
+  const animation = box.animate(frames, { duration: DURATION, easing: EASING, fill: opening ? "none" : "forwards" });
+  const end = () => delete box.dataset.folding;
+  animation.finished.then(
+    () => {
+      end();
+      done?.();
+    },
+    end,
+  );
+}

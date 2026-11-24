@@ -3,7 +3,7 @@
 // `Hover.tsx`. Saved lists need no migration: anything they do not name joins the end.
 export const CARD_ACTIONS = ["float", "pin", "super", "settle", "rename", "split", "more"] as const;
 export type CardAction = (typeof CARD_ACTIONS)[number];
-export const CARD_ROWS = ["actions", "title", "times", "location", "messages", "composer", "ports", "children"] as const;
+export const CARD_ROWS = ["actions", "title", "times", "location", "messages", "composer", "ports"] as const;
 export type CardRow = (typeof CARD_ROWS)[number];
 
 const itemsOf = <T extends string>(value: string, all: readonly T[]): T[] => [...new Set(value.split(",").map((item) => item.trim()))].filter((item): item is T => (all as readonly string[]).includes(item));

@@ -1,13 +1,14 @@
 // The small pieces a hover card is drawn from. Status icons come from `Spinner.tsx`, so they match the list.
 import { ThreadStatus } from "./Spinner";
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { experimental_Icon as Icon, experimental_ProviderIcon as ProviderIcon, experimental_ProviderModelPicker as ModelPicker, experimental_ThreadRowMetadata as RowMetadata, type PluginSidebarThread, useSdk } from "@get-bb/plugin-sdk/app";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { experimental_Icon as Icon, experimental_ProviderIcon as ProviderIcon, experimental_ProviderModelPicker as ModelPicker, experimental_ThreadRowMetadata as RowMetadata, type PluginSidebarThread, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
 import type { PluginSidebarProject } from "@get-bb/plugin-sdk/app";
-import { IconsOn, ProjectIcon, ProjectName } from "./Items";
-import { agentName, ancestorsOf, shortCount } from "./hoverInfo";
+import { FoldPill, IconsOn, ProjectIcon, ProjectName } from "./Items";
+import { textLook } from "./typography";
+import { agentName, ancestorsOf, childrenOf, shortCount } from "./hoverInfo";
 import { store, useThread, useWorkingFacts } from "./threads";
 import { ageLabel, statusWord } from "./layout";
-import type { ThreadDetails, WorkPullRequest } from "./shared";
+import { readBoolean, readChoice, readNumber, type ActiveSort, type ThreadDetails, type WorkPullRequest } from "./shared";
 import { checksWord, prStateWord, reviewWord } from "./hoverWork";
 
 type Thread = PluginSidebarThread;
@@ -74,13 +75,13 @@ export function AgentChip({ thread, info }: { thread: Thread; info: ThreadDetail
 }
 
 /** project — parents — thread, each opening its thread. Reads them all by id, so it stays current wherever it is reused. `children` replaces the last crumb, for renaming it. */
-export function CrumbRow({ project, threadId, maxParents, go, phase, icons, children }: { project: PluginSidebarProject | undefined; threadId: string; maxParents: number; go: (id: string) => void; phase: boolean; icons: boolean; children?: ReactNode }) {
+export function CrumbRow({ project, threadId, maxParents, go, phase, icons, children, end }: { end?: ReactNode; project: PluginSidebarProject | undefined; threadId: string; maxParents: number; go: (id: string) => void; phase: boolean; icons: boolean; children?: ReactNode }) {
   const thread = useThread(threadId);
   const { lit, projects } = useWorkingFacts();
   if (!thread) return null;
   const parents = ancestorsOf((other) => store.getThread(other), thread, maxParents);
   return (
-    <div className="threaded-hover-crumbs" data-phase={phase ? "" : undefined}>
+    <div className="threaded-hover-crumbs" data-phase={phase ? "" : undefined} data-line-live={childrenOf(store.threads(), threadId).some((child) => lit.has(child.id)) || undefined} data-edge-live={projects.has(thread.projectId) || undefined}>
       {project ? (
         <span className="threaded-hover-project" data-live={projects.has(thread.projectId) || undefined} data-threaded-tip={`Project ${project.name}`}>
           <IconsOn.Provider value={icons}>
@@ -97,6 +98,7 @@ export function CrumbRow({ project, threadId, maxParents, go, phase, icons, chil
         </span>
       ))}
       {children ?? <Crumb id={thread.id} go={go} current />}
+      {end}
     </div>
   );
 }
@@ -217,31 +219,25 @@ export function PrRow({ pr, open }: { pr: WorkPullRequest; open: (url: string) =
   );
 }
 
-function FamilyRow({ id, now, go, apart }: { id: string; now: number; go: (id: string) => void; apart: boolean }) {
-  const thread = useThread(id);
-  if (!thread) return null;
-  const status = statusWord(thread, now);
-  return (
-    <button type="button" className="threaded-hover-family" onClick={() => go(thread.id)}>
-      <ThreadStatus id={thread.id} />
-      <span className="threaded-hover-family-title">{thread.displayTitle}</span>
-      <span className="threaded-hover-family-status">{apart ? `In Settled · ${status.word}` : status.word}</span>
-    </button>
-  );
-}
+const NOTHING_TO_DO = () => {};
 
-/** The Children section of a thread's card and a project's card. */
-export function FamilySection({ family, isApart, now, go }: { family: { shown: Thread[]; total: number; apart: number }; isApart: (child: Thread) => boolean; now: number; go: (id: string) => void }) {
-  if (family.total === 0) return null;
+/**
+ * The Children section of a thread's card and a project's card, drawn with the list's own section rows and thread rows.
+ * `orderKey` is where a manual order is saved. Folds here stay in this card, so they never move the sidebar: the whole
+ * section starts as `startsOpen` says, the three sections from their default, and a thread with children closed.
+ */
+/** A card title row's pill: what is under it, with the chevron that opens the card's list. Greyed with nothing under it. */
+export function ListPill({ foldKey, count, open, onToggle, name, empty = count === 0 }: { foldKey: string; count: number; open: boolean; onToggle: () => void; name: string; empty?: boolean }) {
+  if (empty) {
+    return (
+      <span className="threaded-card-pill" data-empty="" data-threaded-tip={`No ${name}`}>
+        <FoldPill foldKey={foldKey} folded />
+      </span>
+    );
+  }
   return (
-    <section className="threaded-hover-section">
-      <h4>Children · {family.total}{family.apart > 0 ? ` · ${family.apart} in Settled` : ""}</h4>
-      <div className="threaded-hover-children">
-        {family.shown.map((child) => (
-          <FamilyRow key={child.id} id={child.id} now={now} go={go} apart={isApart(child)} />
-        ))}
-      </div>
-      {family.total > family.shown.length ? <small className="threaded-hover-more">{family.total - family.shown.length} more</small> : null}
-    </section>
+    <span className="threaded-card-pill">
+      <FoldPill foldKey={foldKey} count={count || undefined} folded={!open} name={name} toggle={onToggle} />
+    </span>
   );
 }

@@ -45,10 +45,22 @@ function childCaps(items: readonly Item[], from: number, to: number, itemHeight:
 /** The height of a run's rows that are not already inside a box of their own. */
 const ownHeight = (rows: number, boxes: readonly Cap[], itemHeight: number) => (rows - boxes.reduce((sum, cap) => sum + cap.to - cap.from, 0)) * itemHeight;
 
-export function makeFlow(items: readonly Item[], itemHeight: number, sectionHeight: number, childHeight = 0): Flow {
+/**
+ * `lead` names what the rows before the first header are. The sidebar always opens with a header. A card's list does not:
+ * a project card opens with its headerless sections ("section"), and a thread card with the thread's children ("children").
+ */
+export function makeFlow(items: readonly Item[], itemHeight: number, sectionHeight: number, childHeight = 0, lead?: "section" | "children"): Flow {
   const caps: Cap[] = [];
+  let start = 0;
+  if (lead && (sectionHeight > 0 || childHeight > 0)) {
+    while (start < items.length && !isHeader(items[start]!)) start += 1;
+    const inner = childCaps(items, 0, start, itemHeight, childHeight);
+    const height = lead === "children" ? childHeight : sectionHeight;
+    if (height > 0 && ownHeight(start, inner, itemHeight) > height) caps.push({ from: 0, to: start, height, ...(inner.length ? { inner } : null) });
+    else caps.push(...inner);
+  }
   if (sectionHeight > 0 || childHeight > 0) {
-    for (let index = 0; index < items.length; index += 1) {
+    for (let index = start; index < items.length; index += 1) {
       if (!isHeader(items[index]!)) continue;
       let end = index + 1;
       while (end < items.length && !isHeader(items[end]!)) end += 1;

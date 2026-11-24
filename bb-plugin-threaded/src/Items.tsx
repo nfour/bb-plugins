@@ -16,6 +16,9 @@ import { activityLabel, activityPaint, NOTHING, pillKinds, readActivity, showsTo
 import type { ThreadLimit } from "./shared";
 import { fadePaint, projectFadeKey, threadFadeKey } from "./fade";
 import { guideBackground, guidePaint, onPath, QUIET } from "./guides";
+
+/** Whose lines a list draws: the sidebar's, or a card list's own. */
+export const GuidePaintOf = createContext(guidePaint);
 import { syncPhase } from "./phase";
 import { SECTION_TITLES, ageLabel, statusWord, type Section } from "./layout";
 import type { Store } from "./store";
@@ -74,12 +77,13 @@ const NO_SUBSCRIPTION = () => () => {};
  * The one fold control, on project titles, sections and threads. An empty ring, or one filled circle per kind of status
  * folded inside: a notice to look there, so no counts per kind. Only a folded one listens, and only to its own line.
  */
-export const FoldPill = memo(function FoldPill({ foldKey, count, folded, name, toggle }: { foldKey: string; count?: number; folded: boolean; name?: string; toggle?: Toggle }) {
+export const FoldPill = memo(function FoldPill({ foldKey, count, folded, name, toggle, packed }: { foldKey: string; count?: number; folded: boolean; name?: string; toggle?: Toggle; packed?: string }) {
   const top = showsTopStatus(foldKey);
-  const live = folded || top;
+  // `packed` is a card's own list; the sidebar's folds read their line from the paint.
+  const live = (folded || top) && packed === undefined;
   const subscribe = useCallback((listener: () => void) => (live ? activityPaint.subscribe(foldKey, listener) : NO_SUBSCRIPTION()), [foldKey, live]);
-  const packed = useSyncExternalStore(subscribe, () => (live ? activityPaint.get(foldKey) : NOTHING));
-  const activity = readActivity(packed);
+  const painted = useSyncExternalStore(subscribe, () => (live ? activityPaint.get(foldKey) : NOTHING));
+  const activity = readActivity(packed ?? painted);
   const kinds = pillKinds(activity, top);
   const note = activityLabel(activity);
   const body = (
@@ -176,8 +180,11 @@ export const Header = memo(function Header(props: {
   folded: boolean;
   foldedByDefault: boolean;
   toggle: Toggle;
+  packed?: string;
+  /** A section-style row that is not one of the three sections: the line and the count, without a section icon. */
+  ruled?: boolean;
 }) {
-  const { level, group, section, title, projectId, count, foldKey, folded, foldedByDefault, toggle } = props;
+  const { level, group, section, title, projectId, count, foldKey, folded, foldedByDefault, toggle, packed, ruled } = props;
   const counts = useContext(CountsOn);
   const names = useContext(NamesOn);
   const smallCaps = useContext(SmallCapsOn);
@@ -193,16 +200,18 @@ export const Header = memo(function Header(props: {
       {group ? <GroupIcon group={group} titled={groupTitled} /> : null}
       {section ? <span className="threaded-section-mark" data-name={iconOnly ? title : undefined}><SectionIcon section={section} /></span> : null}
       {iconOnly ? null : <span className="threaded-label">{smallCaps.includes(level === "top" ? "project" : "section") ? <SmallCaps text={title} /> : title}</span>}
-      {section ? <span className="threaded-rule" /> : null}
-      <FoldPill foldKey={foldKey} count={section || counts ? count : undefined} folded={folded} />
+      {/* A line from the title to the pill says the row folds, on project titles as on sections. */}
+      {section || ruled || projectId ? <span className="threaded-rule" /> : null}
+      <FoldPill foldKey={foldKey} count={section || ruled || counts ? count : undefined} folded={folded} packed={packed} />
     </button>
   );
 });
 
 /** A nested row's lines. It subscribes to its own paint, so a status change wakes only the rows it recolours. */
 export const GuideLines = memo(function GuideLines({ itemKey, depth, rails, more, opens }: { itemKey: string; depth: number; rails?: string; more?: boolean; opens?: boolean }) {
-  const subscribe = useCallback((listener: () => void) => guidePaint.subscribe(itemKey, listener), [itemKey]);
-  const paint = useSyncExternalStore(subscribe, () => guidePaint.get(itemKey));
+  const paints = useContext(GuidePaintOf);
+  const subscribe = useCallback((listener: () => void) => paints.subscribe(itemKey, listener), [paints, itemKey]);
+  const paint = useSyncExternalStore(subscribe, () => paints.get(itemKey));
   const live = paint !== QUIET;
   const element = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -259,12 +268,14 @@ export const Row = memo(function Row(props: {
   full: boolean;
   toggle: Toggle;
   onNavigate: () => void;
+  /** Drawn in a hover card: opens through this, with no jump key, row buttons or open-thread highlight. */
+  openInCard?: (id: string) => void;
 }) {
-  const { store, id, depth, foldKey, folded, settled, kids, jump, full, toggle, onNavigate } = props;
+  const { store, id, depth, foldKey, folded, settled, kids, jump, full, toggle, onNavigate, openInCard } = props;
   const subscribe = useCallback((listener: () => void) => store.subscribeThread(id, listener), [store, id]);
   const thread = useSyncExternalStore(subscribe, () => store.getThread(id));
   // Read, not subscribed: `attachActivePaint` moves the highlight on a switch without rendering a row.
-  const active = store.isActive(id);
+  const active = !openInCard && store.isActive(id);
   const limit = useSyncExternalStore(subscribe, () => store.getLimit(id));
   const ports = useSyncExternalStore(subscribe, () => store.getPorts(id));
   const element = useRef<HTMLDivElement>(null);
@@ -278,9 +289,13 @@ export const Row = memo(function Row(props: {
           className="threaded-link"
           href={thread.href}
           aria-current={active ? "page" : undefined}
-          data-sidebar-thread-shortcut-target=""
-          data-sidebar-thread-id={id}
-          onClick={onNavigate}
+          {...(openInCard ? null : { "data-sidebar-thread-shortcut-target": "", "data-sidebar-thread-id": id })}
+          onClick={(event) => {
+            if (!openInCard) return onNavigate();
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+            event.preventDefault();
+            openInCard(id);
+          }}
         >
           <ThreadStatus id={id} />
           <span className="threaded-text">
@@ -300,14 +315,14 @@ export const Row = memo(function Row(props: {
           {jump ? <MemoJumpKey id={id} /> : null}
           {status.word && !QUIET_WORDS.has(status.tone) ? <StatusLabel status={status} thread={thread} now={Date.now()} /> : null}
         </a>
-        <span className="threaded-actions">
+        {openInCard ? null : <span className="threaded-actions">
           <button type="button" data-threaded-act="pin" data-threaded-for={id} data-threaded-tip={thread.isPinned ? "Unpin" : "Pin"} aria-label={thread.isPinned ? "Unpin" : "Pin"}>
             <svg viewBox="0 0 16 16" {...UNSEEN}><path d={SECTION_PATHS.pinned} fill={thread.isPinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
           <button type="button" data-threaded-act="settle" data-threaded-for={id} data-threaded-tip={settled ? "Unsettle" : "Settle"} aria-label={settled ? "Unsettle" : "Settle"}>
             <svg viewBox="0 0 16 16" {...UNSEEN}><path d={settled ? "M3 8h10" : SECTION_PATHS.settled} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
-        </span>
+        </span>}
         {foldKey ? <FoldPill foldKey={foldKey} count={kids || undefined} folded={folded} name={kids ? `${kids} child threads` : undefined} toggle={toggle} /> : null}
       </div>
   );

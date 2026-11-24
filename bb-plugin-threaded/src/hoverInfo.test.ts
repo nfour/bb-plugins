@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tooltipPlace, workingFacts, PIN_PUSH, pushedX, WORK_STEP, workStamp, tipPlace, agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath, clampPin, messageHref } from "./hoverInfo.ts";
+import { tooltipPlace, workingFacts, PIN_PUSH, pushedX, WORK_STEP, workStamp, tipPlace, agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childEdge, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath, clampPin, messageHref } from "./hoverInfo.ts";
 
 test("the card touches the sidebar and stays on a narrow screen", () => {
   assert.equal(cardLeft(320, 440, 1400), 320);
@@ -29,9 +29,7 @@ test("children are open ones, newest first, cut to the limit", () => {
     { id: "d", parentThreadId: "p", updatedAt: 9, isArchived: true },
     { id: "e", parentThreadId: "x", updatedAt: 9 },
   ];
-  const { shown, total } = childrenOf(threads, "p", 2);
-  assert.deepEqual(shown.map((thread) => thread.id), ["b", "c"]);
-  assert.equal(total, 3);
+  assert.deepEqual(childrenOf(threads, "p").map((thread) => thread.id), ["b", "c", "a"]);
 });
 
 const family = (links: Record<string, string | null>) => {
@@ -121,11 +119,9 @@ test("the working path runs from a working thread up through its parents", () =>
   assert.deepEqual([...workingPath(rows, (row) => row.on)].sort(), ["a", "b", "x", "y"]);
 });
 
-test("children listed elsewhere are counted, past the limit too", () => {
+test("children come most recently updated first", () => {
   const kids = ["a", "b", "c"].map((id, index) => ({ id, parentThreadId: "p", isArchived: false, updatedAt: index }));
-  const family = childrenOf(kids, "p", 1, (child) => child.id !== "c");
-  assert.deepEqual([family.shown.map((child) => child.id), family.total, family.apart], [["c"], 3, 2]);
-  assert.equal(childrenOf(kids, "p", 1).apart, 0);
+  assert.deepEqual(childrenOf(kids, "p").map((child) => child.id), ["c", "b", "a"]);
 });
 
 test("slow reads repeat once a step while working, and whenever a turn starts or ends", () => {
@@ -188,4 +184,10 @@ test("working facts light the path up to the root and skip archived work for its
   const facts = workingFacts([row("root", null, "a"), row("kid", "root", "a"), row("old", null, "b", true)], (thread) => thread.id === "kid" || thread.id === "old");
   assert.deepEqual([...facts.lit].sort(), ["kid", "old", "root"]);
   assert.deepEqual([...facts.projects], ["a"]);
+});
+
+test("a child card sits right of its card, or left when the right has no room", () => {
+  assert.equal(childEdge({ left: 300, right: 760 }, 460, 1400), 766);
+  assert.equal(childEdge({ left: 900, right: 1360 }, 460, 1400), 434);
+  assert.equal(childEdge({ left: 100, right: 560 }, 460, 700), 0);
 });

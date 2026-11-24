@@ -95,7 +95,8 @@ export const CappedRun = memo(function CappedRun(props: {
   indexOf: ReadonlyMap<string, number>;
   subscribeActive: (listener: () => void) => () => void;
   getActive: () => string | null;
-  projectOf: (id: string) => string | undefined;
+  /** Null in a card list: bb reads windowed-nav gaps across the whole page, so only the sidebar may have them. */
+  projectOf: ((id: string) => string | undefined) | null;
   working: ((id: string) => boolean) | null;
   renderItem: (index: number, stickTop?: number) => ReactNode;
 }) {
@@ -132,7 +133,7 @@ export const CappedRun = memo(function CappedRun(props: {
                 {...UNSEEN}
                 className="threaded-gap"
                 style={{ height: topOf(flow, part.to) - topOf(flow, part.from) }}
-                data-sidebar-windowed-nav={gapNav(items, cap.from + part.from, cap.from + part.to, projectOf)}
+                data-sidebar-windowed-nav={projectOf ? gapNav(items, cap.from + part.from, cap.from + part.to, projectOf) : undefined}
               />
             );
           }

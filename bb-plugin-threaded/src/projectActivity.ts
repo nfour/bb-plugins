@@ -60,6 +60,16 @@ export function readActivity(packed: string): ProjectActivity {
   return Object.fromEntries(ATTENTION_KINDS.map((kind, index) => [kind, counts[index] ?? 0])) as ProjectActivity;
 }
 
+/** The same line for one list of threads, for a fold that is not one of the sidebar's. */
+export function packedActivity(threads: Iterable<StoreThread>, settled: Readonly<Record<string, number>>) {
+  const found: ProjectActivity = { asking: 0, working: 0, failed: 0, tasks: 0, unread: 0 };
+  for (const thread of threads) {
+    const kind = attentionKind(thread, settled);
+    if (kind) found[kind] += 1;
+  }
+  return packActivity(found);
+}
+
 /** Which kinds are there, most pressing first. How many does not matter: it is a notice to look inside. */
 export function activityKinds(activity: ProjectActivity) {
   return ATTENTION_KINDS.filter((kind) => activity[kind] > 0);

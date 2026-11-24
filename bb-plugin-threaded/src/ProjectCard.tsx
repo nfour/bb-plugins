@@ -1,17 +1,18 @@
-// The hover card of a project title: its actions, what is going on in it, its colour and its top-level threads.
+// The hover card of a project title: its actions, what is going on in it and its top-level threads.
 import { projectRootsOf, startGlide } from "./hoverInfo";
-import { Act, FamilySection } from "./hoverParts";
-import { useLayoutEffect, useReducer, useRef, useEffect, type CSSProperties, type FocusEvent, type ReactNode } from "react";
+import { Act, ListPill } from "./hoverParts";
+import { CardList } from "./List";
+import { useFitCard } from "./Hover";
+import { useLayoutEffect, useReducer, useRef, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { experimental_Icon as Icon, useBbNavigate, useRpc, useSettings, type PluginSidebarProject } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { ageLabel, isFolded, projectFoldKey, sectionOf, titleColors } from "./layout";
-import { ColorPick, setPanelOpen } from "./Panel";
+import { ageLabel, projectFoldKey, sectionOf, titleColors } from "./layout";
 import { projectStats } from "./projectStats";
-import { CARD_CHILDREN, FULL_EXTRA, readBoolean, readChoice, readNumber } from "./shared";
+import { FULL_EXTRA, readBoolean, readChoice, readNumber, type ActiveSort } from "./shared";
 import { store } from "./threads";
 import { IconsOn, ProjectIcon, ProjectName } from "./Items";
-import { PinBar, PinButton, pinLayer, pinStyle, raisePin, removePin, type Pinned } from "./PinnedCard";
+import { FLOAT_ICON, PinBar, pinLayer, pinStyle, raisePin, removePin, type Pinned } from "./PinnedCard";
 
 
 // Drawn here: this mark is not in bb's icon set.
@@ -19,12 +20,6 @@ const REMOVE_ICON = (
   <svg viewBox="0 0 16 16" role="presentation" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
     <path d="M4 4l8 8M12 4l-8 8" />
   </svg>
-);
-
-const Stat = ({ title, tone, children }: { title: string; tone?: string; children: ReactNode }) => (
-  <span className="threaded-project-stat" data-tone={tone} data-threaded-tip={title}>
-    {children}
-  </span>
 );
 
 /** bb's router follows history, so its settings page opens without reloading the app. */
@@ -40,6 +35,7 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
   const navigate = useBbNavigate();
   const { values } = useSettings();
   const [, repaint] = useReducer((count: number) => count + 1, 0);
+  const [listFlipped, setListFlipped] = useState(false);
   useEffect(() => {
     const stopSaved = store.subscribeSaved(repaint);
     const stopChanges = store.subscribeChanges(repaint);
@@ -56,16 +52,17 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
     if ("placed" in card.dataset) return;
     return startGlide(card);
   });
+  useFitCard(node, rowTop, place, Boolean(pin));
 
   const saved = store.getSaved();
   const stats = projectStats(store.threads(), id, saved.settled, Date.now());
-  const foldKey = projectFoldKey(id);
-  const folded = isFolded(new Set(saved.folds), foldKey, false);
   const color = saved.projects.colors?.[id];
   const seeded = titleColors([project], saved.projects.colors ?? {}).get(id);
-  type Root = Parameters<typeof sectionOf>[0];
-  const inSettled = (child: Root) => sectionOf(child, saved.settled) === "settled";
-  const roots = projectRootsOf(store.threads(), id, CARD_CHILDREN, inSettled);
+  const roots = projectRootsOf(store.threads(), id);
+  const listed = roots.filter((root) => sectionOf(root, saved.settled) !== "settled").length;
+  const listOn = readBoolean(values, "hoverFamily");
+  const listOpen = listFlipped !== readBoolean(values, "hoverListProject");
+  const canFold = listOn && roots.length > 0;
   const openThread = (threadId: string) => {
     if (!pin) close();
     navigate.toThread(threadId);
@@ -76,12 +73,44 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
     store.apply({ kind: "omitted", ids: [...new Set([...saved.projects.omitted, id])] });
     rpc.call("omit", { projectId: id, on: true }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
   };
-  const leaveAfterPicker = (event: FocusEvent<HTMLDivElement>) => {
-    // The colour picker's popup is outside the card, so the card waits for it to close.
-    if ((event.target as HTMLInputElement).type === "color" && !node.current?.matches(":hover")) onLeave();
-  };
   const width = readNumber(values, "hoverWidth");
   const rowHeight = readNumber(values, "rowHeight") + (readChoice(values, "density") === "full" ? FULL_EXTRA : 0);
+  const actionsInBar = Boolean(pin) && readBoolean(values, "hoverActionsInBar");
+  const actionRow = (
+    <div className="threaded-hover-actions" data-icons={readBoolean(values, "hoverActionLabels") ? undefined : ""}>
+      {actionsInBar ? null : (
+        <Act
+          icon={FLOAT_ICON}
+          label="Float"
+          title={pin ? "Already floating" : "Float this card on top"}
+          disabled={Boolean(pin)}
+          onClick={(event) => {
+            const card = event.currentTarget.closest<HTMLElement>(".threaded-hover");
+            if (card) onPin?.(card);
+          }}
+        />
+      )}
+      <Act
+        icon="MessageSquarePlus"
+        label="New Thread"
+        title="Start a thread in this project"
+        onClick={() => {
+          close();
+          navigate.toCompose({ projectId: id, focusPrompt: true });
+        }}
+      />
+      <Act icon={REMOVE_ICON} label="Hide" title="Hide from this list; bring it back in Threaded's settings" onClick={hide} />
+      <Act
+        icon="Settings"
+        label="Project"
+        title="bb's settings for this project"
+        onClick={() => {
+          close();
+          goTo(project.settingsHref);
+        }}
+      />
+    </div>
+  );
 
   return createPortal(
     <div
@@ -96,63 +125,41 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
       onPointerLeave={pin ? undefined : onLeave}
       onPointerDownCapture={pin ? raisePin : undefined}
       onFocusCapture={pin ? raisePin : undefined}
-      onBlurCapture={pin ? undefined : leaveAfterPicker}
     >
-      {pin ? <PinBar pin={pin} title={project.name} /> : onPin ? <PinButton onPin={onPin} /> : null}
-      <div className="threaded-hover-actions">
-        <Act
-          icon="Plus"
-          label="New Thread"
-          title="Start a thread in this project"
-          onClick={() => {
-            close();
-            navigate.toCompose({ projectId: id, focusPrompt: true });
-          }}
-        />
-        <Act icon={folded ? "ChevronRight" : "ChevronDown"} label={folded ? "Unfold" : "Fold"} title={folded ? "Show this project's threads" : "Fold this project"} onClick={() => void store.fold(foldKey, !folded, (key, on) => rpc.call("fold", { key, on }))} />
-        <Act icon={REMOVE_ICON} label="Remove" title="Remove from this list; bring it back in Threaded's settings" onClick={hide} />
-        <Act
-          icon="Settings"
-          label="Project"
-          title="bb's settings for this project"
-          onClick={() => {
-            close();
-            goTo(project.settingsHref);
-          }}
-        />
-        <Act
-          icon="ListView"
-          label="Threaded"
-          title="Threaded's settings"
-          onClick={() => {
-            close();
-            setPanelOpen(true);
-          }}
-        />
-      </div>
-      <div className="threaded-hover-crumbs">
-        <span className="threaded-hover-project" data-threaded-tip={`Project ${project.name}`}>
+      {pin ? <PinBar pin={pin} title={project.name}>{actionsInBar ? actionRow : null}</PinBar> : null}
+      {actionsInBar ? null : actionRow}
+      {/* Like the project's row in the sidebar: a line to the pill, and a click anywhere on it opens or shuts the list. */}
+      <div
+        className="threaded-hover-crumbs threaded-project-head"
+        data-phase={readBoolean(values, "phaseLines") ? "" : undefined}
+        data-line-live={stats.working > 0 || undefined}
+        data-edge-live={stats.working > 0 || undefined}
+        data-folds={canFold ? "" : undefined}
+        onClick={(event) => {
+          // The pill opens and shuts the list itself.
+          if (!canFold || (event.target as Element).closest(".threaded-card-pill")) return;
+          setListFlipped((before) => !before);
+        }}
+      >
+        <span className="threaded-hover-project" data-live={stats.working > 0 || undefined} data-threaded-tip={`Project ${project.name}`}>
           <IconsOn.Provider value>
             <ProjectIcon projectId={id} title={project.name} />
           </IconsOn.Provider>
           <ProjectName name={project.name} />
         </span>
+        <span
+          className="threaded-rule threaded-project-rule"
+          data-live={stats.working > 0 && readBoolean(values, "projectRuleLive") ? "" : undefined}
+          style={{ "--threaded-project-rule-alpha": `${readNumber(values, "projectRuleAlpha")}%`, "--threaded-project-rule-live-alpha": `${readNumber(values, "projectRuleLiveAlpha")}%` } as CSSProperties}
+        />
+        {stats.lastActive !== null && !stats.working ? (
+          <span className="threaded-project-stats" data-threaded-tip={new Date(stats.lastActive).toLocaleString()}>
+            {ageLabel(stats.lastActive, Date.now())} ago
+          </span>
+        ) : null}
+        {listOn ? <ListPill foldKey={projectFoldKey(id)} count={listed} empty={roots.length === 0} open={listOpen} onToggle={() => setListFlipped((before) => !before)} name="threads" /> : null}
       </div>
-      <div className="threaded-hover-chips">
-        <Stat title="Listed threads">{stats.total} threads</Stat>
-        {stats.working ? <Stat title="Working now" tone="work">{stats.working} working</Stat> : null}
-        {stats.waiting ? <Stat title="Waiting for you" tone="ask">{stats.waiting} waiting</Stat> : null}
-        {stats.failed ? <Stat title="Failed, not read yet" tone="fail">{stats.failed} failed</Stat> : null}
-        {stats.tasks ? <Stat title="Background tasks still going">{stats.tasks} tasks</Stat> : null}
-        {stats.unread ? <Stat title="Unread">{stats.unread} unread</Stat> : null}
-        <Stat title="In Settled">{stats.settled} settled</Stat>
-        {stats.lastActive !== null && !stats.working ? <Stat title={new Date(stats.lastActive).toLocaleString()}>{ageLabel(stats.lastActive, Date.now())} ago</Stat> : null}
-      </div>
-      <div className="threaded-project-line">
-        <b>Colour</b>
-        <ColorPick projectId={id} name={project.name} color={color} seeded={seeded} />
-      </div>
-      {readBoolean(values, "hoverFamily") ? <FamilySection family={roots} isApart={inSettled} now={Date.now()} go={openThread} /> : null}
+      {listOn && roots.length > 0 ? <CardList key={id} open={listOpen} projectId={id} maxHeight={Math.round((innerHeight * readNumber(values, "hoverListView")) / 100)} go={openThread} /> : null}
     </div>,
     pin ? pinLayer() : document.body,
   );

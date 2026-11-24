@@ -15,20 +15,20 @@ import type { rpcContract } from "../server";
 import { attachDrag } from "./drag";
 import { changeOf, resolveDrop, stepDrop, type Drop, type DropContext } from "./drop";
 import { ProjectMenu, openProjectMenu } from "./ProjectMenu";
-import { CleanNoteHost, HoverHost, attachHover, rowActions } from "./Hover";
-import { CountsOn, NamesOn, SmallCapsOn, NeedsTitleOn, SuperTitleOn, GuideLines, IconsOn, Header, Row, Stub, UNSEEN, sectionTitle, type Toggle } from "./Items";
+import { CleanNoteHost, HoverHost, attachChildHover, attachHover, rowActions } from "./Hover";
+import { CountsOn, NamesOn, SmallCapsOn, NeedsTitleOn, SuperTitleOn, GuideLines, IconsOn, Header, Row, Stub, UNSEEN, sectionTitle, type Toggle, GuidePaintOf } from "./Items";
 import { attachFade } from "./fade";
 import { attachProjectActivity } from "./projectActivity";
-import { derivePaint, guidePaint, livePaths } from "./guides";
+import { createGuidePaint, derivePaint, guidePaint, livePaths } from "./guides";
 import { attachPhaseSync, syncPhase } from "./phase";
 import { textLook, type TextLook } from "./typography";
 import { searchIds } from "./search";
 import { SearchSlot, useSearch } from "./SearchBox";
 import { CapThumb, CappedRun, useRange } from "./Capped";
 import { capChain, capHeightFor, flowSegments, foldRun, makeFlow, subFlow, topOf } from "./flow";
-import { collapse, expand } from "./foldMotion";
+import { collapse, expand, resizeBox, slideBox } from "./foldMotion";
 import { setSpinnerStyle } from "./Spinner";
-import { buildLayout, type Item } from "./layout";
+import { buildLayout, sectionOf, threadFoldKey, type Item } from "./layout";
 import { CHANNEL, FULL_EXTRA, SETTINGS, readBoolean, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
 import { isWorking, restsSettled } from "./store";
 import { store } from "./threads";
@@ -188,7 +188,16 @@ function Interactions({ children }: { children: ReactNode }) {
 }
 
 /** The mounted rows. Holds the scroll range, so scrolling renders this and the rows entering, nothing above it. */
-const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, indent, guides, phase, motion, stick, text, searching, capView, capPixels, childView, childPixels, sort, full, hover, toggle: saveToggle, onNavigate }: { rowButtons: boolean; fade: number; items: readonly Item[]; itemHeight: number; indent: number; guides: boolean; phase: boolean; motion: boolean; stick: boolean; text: TextLook; searching: boolean; capView: number; capPixels: number; childView: number; childPixels: number; sort: ActiveSort; full: boolean; hover: boolean; toggle: Toggle; onNavigate: () => void }) {
+type LookProps = { rowButtons: boolean; fade: number; itemHeight: number; indent: number; guides: boolean; phase: boolean; motion: boolean; stick: boolean; text: TextLook; capView: number; capPixels: number; childView: number; childPixels: number; full: boolean; hover: boolean };
+
+/**
+ * The sidebar's list, or a part of it in a hover card. Both draw rows, sections, caps, guides and folds the same way;
+ * only the sidebar takes drag, keys, row buttons, hover cards and bb's jump keys. A card list sets `cardGo` and `maxHeight`.
+ */
+const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, indent, guides, phase, motion, stick, text, searching, capView, capPixels, childView, childPixels, sort, full, hover, toggle: saveToggle, onNavigate, cardGo, maxHeight = 0, lead }: LookProps & { lead?: "section" | "children"; items: readonly Item[]; searching: boolean; sort: ActiveSort; toggle: Toggle; onNavigate: () => void; cardGo?: (id: string) => void; maxHeight?: number }) {
+  const inCard = cardGo !== undefined;
+  // A card's lines are its own: the sidebar's paint is replaced whole on every update.
+  const paints = useMemo(() => (inCard ? createGuidePaint() : guidePaint), [inCard]);
   const rpc = useRpc<typeof rpcContract>();
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const [screen, setScreen] = useState(() => window.innerHeight);
@@ -201,7 +210,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
   }, [capView, childView]);
   const capHeight = capHeightFor(capView, capPixels, screen, itemHeight);
   const childHeight = capHeightFor(childView, childPixels, screen, itemHeight);
-  const flow = useMemo(() => makeFlow(items, itemHeight, capHeight, childHeight), [items, itemHeight, capHeight, childHeight]);
+  const flow = useMemo(() => makeFlow(items, itemHeight, capHeight, childHeight, lead), [items, itemHeight, capHeight, childHeight, lead]);
   const { from, to } = useRange(scroller, itemHeight, items.length, flow);
   const indexOf = useMemo(() => {
     const map = new Map<string, number>();
@@ -212,10 +221,10 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
   }, [items]);
   // Null while the open thread is inside the range, so a switch between mounted rows does not render the window.
   useEffect(() => attachPhaseSync(document), []);
-  useLayoutEffect(() => (fade > 0 ? attachFade(store, fade) : undefined), [fade]);
+  useLayoutEffect(() => (fade > 0 && !inCard ? attachFade(store, fade) : undefined), [fade, inCard]);
   useLayoutEffect(() => (scroller ? attachActivePaint(scroller) : undefined), [scroller]);
   const keptActive = useSyncExternalStore(store.subscribeActive, () => {
-    const id = store.getActive();
+    const id = inCard ? null : store.getActive();
     const index = id === null ? undefined : indexOf.get(id);
     return index === undefined || (index >= from && index < to) ? null : id;
   });
@@ -244,18 +253,19 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
 
   const jumpRows = useMemo(() => {
     const ids = new Set<string>();
+    if (inCard) return ids;
     for (const item of items) {
       if (item.kind !== "row") continue;
       ids.add(item.id);
       if (ids.size === JUMP_ROWS) break;
     }
     return ids;
-  }, [items]);
+  }, [items, inCard]);
 
   // Read at drop time, so the listeners stay put while the items change.
   const values = useSettings().values;
-  const latest = useRef({ items, itemHeight, sort, hover, values });
-  latest.current = { items, itemHeight, sort, hover, values };
+  const latest = useRef({ items, itemHeight, sort, hover, values, flow });
+  latest.current = { items, itemHeight, sort, hover, values, flow };
 
   const opening = useRef<string | null>(null);
   const closing = useRef(new Set<string>());
@@ -271,22 +281,35 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
       const index = current.findIndex((item) => "foldKey" in item && item.foldKey === key);
       if (index < 0) return saveToggle(key, foldedByDefault, folded);
       closing.current.add(key);
-      collapse(scroller, foldRun(current, index), () => {
+      const run = foldRun(current, index);
+      // A card's list is as tall as its rows: it shrinks with them instead of dropping at the end.
+      const shown = latest.current.flow;
+      const resizing = inCard ? resizeBox(scroller, scroller.offsetHeight, Math.min(maxHeight, topOf(shown, current.length) - (topOf(shown, run.to) - topOf(shown, run.from)))) : null;
+      collapse(scroller, run, () => {
         closing.current.delete(key);
         saveToggle(key, foldedByDefault, folded);
+        requestAnimationFrame(() => resizing?.cancel());
       });
     },
-    [motion, scroller, saveToggle],
+    [motion, scroller, saveToggle, inCard, maxHeight],
   );
+  const shownHeight = useRef(0);
   useLayoutEffect(() => {
     const key = opening.current;
+    const height = Math.min(maxHeight, topOf(flow, items.length));
+    const before = shownHeight.current;
+    shownHeight.current = height;
     if (!key || !scroller) return;
     opening.current = null;
     const index = items.findIndex((item) => "foldKey" in item && item.foldKey === key);
-    if (index >= 0) expand(scroller, foldRun(items, index));
+    if (index < 0) return;
+    expand(scroller, foldRun(items, index));
+    if (inCard) resizeBox(scroller, before, height)?.finished.then((done) => done.cancel(), () => undefined);
   }, [items, scroller]);
   useEffect(() => {
-    if (!scroller) return;
+    // A card's list: its rows open child cards beside the card, when hover cards are on.
+    if (scroller && inCard) return attachChildHover(scroller, () => (latest.current.hover && readBoolean(latest.current.values, "hoverChildCards") ? readNumber(latest.current.values, "hoverDelay") : null));
+    if (!scroller || inCard) return;
     const context = (): DropContext => {
       const saved = store.getSaved();
       const isSettled = (id: string) => {
@@ -346,7 +369,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
       scroller.removeEventListener("click", onAct);
       scroller.removeEventListener("keydown", onKey);
     };
-  }, [scroller, rpc]);
+  }, [scroller, rpc, inCard]);
 
   // Layout rebuilds whenever a thread starts or stops working, so this is the one place the paths are worked out.
   useLayoutEffect(() => {
@@ -355,8 +378,8 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
       const thread = store.getThread(id);
       return !!thread && isWorking(thread);
     };
-    guidePaint.update(derivePaint(items, working, livePaths(store.threads(), working)));
-  }, [items, guides]);
+    paints.update(derivePaint(items, working, livePaths(store.threads(), working)));
+  }, [items, guides, paints]);
 
   const style = useMemo(() => ({ "--threaded-row-height": `${itemHeight}px`, "--threaded-indent": `${indent}px`, ...text.vars }) as CSSProperties, [itemHeight, indent, text]);
   const renderContent = (item: Item, index: number) => {
@@ -374,7 +397,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
       case "section":
         return <Header level="section" section={item.section} title={sectionTitle(item.section)} count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
       case "row":
-        return <Row store={store} id={item.id} depth={item.depth} foldKey={item.foldKey} folded={item.folded} settled={item.settled} kids={item.kids} jump={jumpRows.has(item.id)} full={full} toggle={toggle} onNavigate={onNavigate} />;
+        return <Row store={store} id={item.id} depth={item.depth} foldKey={item.foldKey} folded={item.folded} settled={item.settled} kids={item.kids} jump={jumpRows.has(item.id)} full={full} toggle={toggle} onNavigate={onNavigate} openInCard={cardGo} />;
       case "stub":
         return <Stub store={store} id={item.id} depth={item.depth} reveal={reveal} onNavigate={onNavigate} />;
       default:
@@ -397,9 +420,10 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
     if (guides && phase) syncPhase(scroller);
   }, [parts, guides, phase, scroller]);
 
+  const listStyle = useMemo(() => (inCard ? { ...style, height: Math.min(maxHeight, topOf(flow, items.length)) } : style), [inCard, style, maxHeight, flow, items.length]);
   return (
-    <>
-    <div className="threaded-list" {...text.attrs} data-searching={searching ? "" : undefined} data-phase={phase || undefined} data-fade={fade > 0 ? "" : undefined} data-plain-rows={rowButtons ? undefined : ""} style={style} ref={setScroller}>
+    <GuidePaintOf.Provider value={paints}>
+    <div className="threaded-list" {...text.attrs} data-searching={searching ? "" : undefined} data-phase={phase || undefined} data-fade={fade > 0 ? "" : undefined} data-plain-rows={rowButtons && !inCard ? undefined : ""} data-card-list={inCard ? "" : undefined} style={listStyle} ref={setScroller}>
       {parts.map((part) =>
         part.kind === "gap" ? (
           <div
@@ -407,7 +431,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
             {...UNSEEN}
             className="threaded-gap"
             style={{ height: topOf(flow, part.to) - topOf(flow, part.from) }}
-            data-sidebar-windowed-nav={gapNav(items, part.from, part.to, projectOf)}
+            data-sidebar-windowed-nav={inCard ? undefined : gapNav(items, part.from, part.to, projectOf)}
           />
         ) : (
           part.kind === "cap" ? (
@@ -420,7 +444,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
               indexOf={indexOf}
               subscribeActive={store.subscribeActive}
               getActive={store.getActive}
-              projectOf={projectOf}
+              projectOf={inCard ? null : projectOf}
               working={stick ? workingNow : null}
               renderItem={renderItem}
             />
@@ -431,9 +455,44 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
       )}
     </div>
     <CapThumb scroller={scroller} count={topOf(flow, items.length)} outer />
-    </>
+    </GuidePaintOf.Provider>
   );
 });
+
+/** The settings every list draws with. By value, so a settings refetch with the same numbers renders nothing. */
+function useLook(values: Record<string, unknown> | undefined): LookProps {
+  const full = readChoice(values, "density") === "full";
+  const look = textLook(values);
+  const lookKey = JSON.stringify(look);
+  const text = useMemo(() => look, [lookKey]);
+  const capped = readBoolean(values, "capSections");
+  const capUnit = readChoice(values, "capUnit");
+  const childCapped = readBoolean(values, "capChildren");
+  const childUnit = readChoice(values, "capChildUnit");
+  return {
+    rowButtons: readBoolean(values, "rowButtons"),
+    fade: readBoolean(values, "activityFade") ? readNumber(values, "fadeHours") : 0,
+    full,
+    hover: readBoolean(values, "hoverCard"),
+    itemHeight: readNumber(values, "rowHeight") + (full ? FULL_EXTRA : 0),
+    indent: readNumber(values, "indent"),
+    guides: readBoolean(values, "guideLines"),
+    phase: readBoolean(values, "phaseLines"),
+    motion: readBoolean(values, "foldMotion"),
+    stick: readBoolean(values, "stickWorking"),
+    text,
+    capView: capped && capUnit === "view" ? readNumber(values, "capView") : 0,
+    capPixels: capped && capUnit === "pixels" ? readNumber(values, "capPixels") : 0,
+    childView: childCapped && childUnit === "view" ? readNumber(values, "capChildView") : 0,
+    childPixels: childCapped && childUnit === "pixels" ? readNumber(values, "capChildPixels") : 0,
+  };
+}
+
+/** The switches rows and headers read through context. */
+function ListLook({ values, children }: { values: Record<string, unknown> | undefined; children: ReactNode }) {
+  const smallCaps = (["project", "section", "thread"] as const).filter((target) => readChoice(values, `${target}Case`) === "minis").join(" ");
+  return <SmallCapsOn.Provider value={smallCaps}><IconsOn.Provider value={readBoolean(values, "projectIcons")}><NamesOn.Provider value={readBoolean(values, "sectionNames")}><NeedsTitleOn.Provider value={readBoolean(values, "needsTitle")}><SuperTitleOn.Provider value={readBoolean(values, "superTitle")}><CountsOn.Provider value={readBoolean(values, "showCounts")}>{children}</CountsOn.Provider></SuperTitleOn.Provider></NeedsTitleOn.Provider></NamesOn.Provider></IconsOn.Provider></SmallCapsOn.Provider>;
+}
 
 /** Through context, so a new projects array reaches the layout without rendering the menu around it. */
 const Projects = createContext<ReturnType<typeof experimental_useSidebarThreads>["projects"]>([]);
@@ -471,22 +530,79 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   const query = useSearch();
   const only = useMemo(() => searchIds(store.threads(), projects, query), [version, projects, query]);
   const items = useMemo(() => (ready ? buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only, divider, countNested, superOn }) : NO_ITEMS), [ready, version, projects, saved, stubs, sort, needs, only, divider, countNested, superOn]);
-  const full = readChoice(values, "density") === "full";
-  // By value: a settings refetch hands over a new object with the same numbers, and the window must not render for it.
-  const look = textLook(values);
-  const lookKey = JSON.stringify(look);
-  const text = useMemo(() => look, [lookKey]);
-  const capped = readBoolean(values, "capSections");
-  const capUnit = readChoice(values, "capUnit");
-  const childCapped = readBoolean(values, "capChildren");
-  const childUnit = readChoice(values, "capChildUnit");
+  const look = useLook(values);
   if (!ready) return null;
   if (only && items.length === 0) return <div className="threaded-search-empty">No threads match</div>;
-  const smallCaps = (["project", "section", "thread"] as const).filter((target) => readChoice(values, `${target}Case`) === "minis").join(" ");
-  return <SmallCapsOn.Provider value={smallCaps}><IconsOn.Provider value={readBoolean(values, "projectIcons")}><NamesOn.Provider value={readBoolean(values, "sectionNames")}><NeedsTitleOn.Provider value={readBoolean(values, "needsTitle")}><SuperTitleOn.Provider value={readBoolean(values, "superTitle")}><CountsOn.Provider value={readBoolean(values, "showCounts")}><Windowed rowButtons={readBoolean(values, "rowButtons")} fade={readBoolean(values, "activityFade") ? readNumber(values, "fadeHours") : 0} items={items} full={full} hover={readBoolean(values, "hoverCard")} itemHeight={readNumber(values, "rowHeight") + (full ? FULL_EXTRA : 0)} indent={readNumber(values, "indent")} guides={readBoolean(values, "guideLines")} phase={readBoolean(values, "phaseLines")} motion={readBoolean(values, "foldMotion")} stick={readBoolean(values, "stickWorking")} text={text} searching={only !== null} capView={capped && capUnit === "view" ? readNumber(values, "capView") : 0} capPixels={capped && capUnit === "pixels" ? readNumber(values, "capPixels") : 0} childView={childCapped && childUnit === "view" ? readNumber(values, "capChildView") : 0} childPixels={childCapped && childUnit === "pixels" ? readNumber(values, "capChildPixels") : 0} sort={sort} toggle={toggle} onNavigate={onNavigate} /></CountsOn.Provider></SuperTitleOn.Provider></NeedsTitleOn.Provider></NamesOn.Provider></IconsOn.Provider></SmallCapsOn.Provider>;
+  return <ListLook values={values}><Windowed {...look} items={items} searching={only !== null} sort={sort} toggle={toggle} onNavigate={onNavigate} /></ListLook>;
 });
 
 type BodyProps = { onNavigate: () => void };
+
+const NO_NAVIGATE = () => {};
+
+/**
+ * A part of the sidebar in a hover card: a project's sections and rows, or a thread's descendants. Same layout rules,
+ * its own folds (never the sidebar's), its own scroll box no taller than `maxHeight`.
+ */
+export const CardList = memo(function CardList({ projectId, threadId, maxHeight, go, open }: { projectId?: string; threadId?: string; maxHeight: number; go: (id: string) => void; open: boolean }) {
+  // Opens and shuts like a fold. Open when the card opens, it is simply there.
+  const [shown, setShown] = useState(open);
+  const box = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(open);
+  const opening = useRef(false);
+  const projects = useContext(Projects);
+  const { values } = useSettings();
+  // The card's own folds, from the defaults: folding here never changes the sidebar, and closing the card forgets them.
+  // A project's card opens with its Pinned and Active threads' children showing; Settled stays shut.
+  const [folds, setFolds] = useState<string[]>(() =>
+    projectId && !threadId
+      ? Array.from(store.threads())
+          .filter((thread) => thread.projectId === projectId && sectionOf(thread, store.getSaved().settled) !== "settled")
+          .map((thread) => threadFoldKey(thread.id))
+      : [],
+  );
+  // Synchronous, as the sidebar's saved folds are: a shut fold's rows must be gone before its animation lets go of them,
+  // or they show again for a frame.
+  const toggle = useCallback<Toggle>((key) => flushSync(() => setFolds((before) => (before.includes(key) ? before.filter((item) => item !== key) : [...before, key]))), []);
+  const version = useSyncExternalStore(store.subscribeLayout, store.getLayoutVersion);
+  const saved = useSyncExternalStore(store.subscribeSaved, store.getSaved);
+  const stubs = readBoolean(values, "superStubs");
+  const sort = readChoice(values, "activeSort") as ActiveSort;
+  const superOn = readBoolean(values, "superPinsOn");
+  const countNested = readBoolean(values, "countNested");
+  const items = useMemo(() => {
+    const scope = threadId ? { thread: threadId } : projectId ? { project: projectId } : null;
+    return scope ? buildLayout(store.threads(), projects, { ...saved, folds }, { stubs, sort, countNested, superOn, scope }) : NO_ITEMS;
+  }, [version, projects, saved, folds, stubs, sort, countNested, superOn, projectId, threadId]);
+  const look = useLook(values);
+  const motion = readBoolean(values, "foldMotion");
+  useLayoutEffect(() => {
+    if (open === wasOpen.current) return;
+    wasOpen.current = open;
+    if (open) {
+      opening.current = true;
+      setShown(true);
+      return;
+    }
+    const node = box.current;
+    if (!node || !motion) return setShown(false);
+    // Opened again before it finished shutting: it stays.
+    slideBox(node, false, () => setShown(wasOpen.current));
+  }, [open, motion]);
+  useLayoutEffect(() => {
+    if (!opening.current || !shown || !box.current) return;
+    opening.current = false;
+    if (motion) slideBox(box.current, true);
+  }, [shown, motion]);
+  if (items.length === 0 || !shown) return null;
+  return (
+    <div ref={box} className="threaded-card-list">
+      <ListLook values={values}>
+        <Windowed {...look} items={items} searching={false} sort={sort} toggle={toggle} onNavigate={NO_NAVIGATE} cardGo={go} maxHeight={maxHeight} lead={threadId ? "children" : "section"} />
+      </ListLook>
+    </div>
+  );
+});
 
 /** Asks for an auto-settle pass on load and when a rule changes. Renders nothing, and with no rule on sends nothing. */
 function AutoSettle() {

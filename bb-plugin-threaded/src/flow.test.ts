@@ -18,6 +18,14 @@ test("only a section taller than the cap is capped", () => {
   assert.deepEqual(makeFlow(list, 10, 200).caps, []);
 });
 
+test("a card list's rows before its first header are capped as children, or as a section", () => {
+  const card = [...rows(6), section("y"), row("u")];
+  assert.deepEqual(makeFlow(card, 10, 0, 40, "children").caps, [{ from: 0, to: 6, height: 40 }]);
+  assert.deepEqual(makeFlow(card, 10, 40, 0, "section").caps, [{ from: 0, to: 6, height: 40 }]);
+  assert.deepEqual(makeFlow(card, 10, 0, 40).caps, []);
+  assert.deepEqual(makeFlow(card, 10, 0, 80, "children").caps, []);
+});
+
 test("the cap is whole rows and at least three", () => {
   assert.equal(capHeightFor(30, 0, 900, 25), 250);
   assert.equal(capHeightFor(0, 320, 900, 25), 300);

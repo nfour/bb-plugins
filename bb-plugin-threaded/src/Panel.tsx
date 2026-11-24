@@ -46,7 +46,7 @@ const subscribeOpen = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-const VARS: Partial<Record<NumberKey, string>> = { rowActiveAlpha: "--threaded-row-active-alpha", rowHoverAlpha: "--threaded-row-hover-alpha", rowHeight: "--threaded-row-height", indent: "--threaded-indent", projectSize: "--threaded-project-size", sectionSize: "--threaded-section-size", threadSize: "--threaded-thread-size" };
+const VARS: Partial<Record<NumberKey, string>> = { projectRuleAlpha: "--threaded-project-rule-alpha", projectRuleLiveAlpha: "--threaded-project-rule-live-alpha", rowActiveAlpha: "--threaded-row-active-alpha", rowHoverAlpha: "--threaded-row-hover-alpha", rowHeight: "--threaded-row-height", indent: "--threaded-indent", projectSize: "--threaded-project-size", sectionSize: "--threaded-section-size", threadSize: "--threaded-thread-size" };
 const previewVar = (key: NumberKey, value: number) => {
   const name = VARS[key];
   if (name) document.querySelectorAll<HTMLElement>(".threaded-list").forEach((list) => list.style.setProperty(name, `${value}${SETTINGS[key].unit === "%" ? "%" : "px"}`));
@@ -191,9 +191,9 @@ function NoticeControls() {
 }
 
 const ACTION_NAMES: Record<CardAction, string> = { float: "Float", pin: "Pin", super: "Super Pin", settle: "Settle", rename: "Rename", split: "Split", more: "More" };
-const ROW_NAMES: Record<CardRow, string> = { actions: "Actions", title: "Title", times: "Activity", location: "Location", messages: "Messages", composer: "Composer", ports: "Ports", children: "Children" };
+const ROW_NAMES: Record<CardRow, string> = { actions: "Actions", title: "Title", times: "Activity", location: "Location", messages: "Messages", composer: "Composer", ports: "Ports" };
 /** The switch behind each row of the card; the title is always there. */
-const ROW_SWITCH: Record<CardRow, BooleanKey | null> = { actions: "hoverActions", title: null, times: "hoverTimes", location: "hoverLocation", messages: "hoverReply", composer: "hoverComposer", ports: "hoverPorts", children: "hoverFamily" };
+const ROW_SWITCH: Record<CardRow, BooleanKey | null> = { actions: "hoverActions", title: null, times: "hoverTimes", location: "hoverLocation", messages: "hoverReply", composer: "hoverComposer", ports: "hoverPorts" };
 
 /** Rows that can be shown or left out and moved up or down. */
 function OrderList<T extends string>({ name, items, names, isOn, canSwitch, setOn, move, dim }: { name: SettingKey; items: readonly T[]; names: Record<T, string>; isOn: (item: T) => boolean; canSwitch?: (item: T) => boolean; setOn: (item: T, on: boolean) => void; move: (index: number, by: -1 | 1) => void; dim?: boolean }) {
@@ -252,6 +252,7 @@ function OpeningControls() {
     <>
       <Toggle name="hoverCard" />
       <Toggle name="hoverProjects" indent dim={off} />
+      <Toggle name="hoverChildCards" indent dim={off} />
       <Toggle name="hoverAbovePins" indent dim={off} />
       <Slider name="hoverDelay" indent dim={off} />
       <Slider name="hoverWidth" indent dim={off} />
@@ -283,6 +284,10 @@ function CardContent() {
         move={(index, by) => void rpc.call("set_text", { key: "hoverSectionOrder", value: moveCardItem(order, index, by).join(",") }).catch(() => undefined)}
       />
       <Toggle name="hoverChanges" dim={off} />
+      <Toggle name="hoverFamily" dim={off} />
+      <Toggle name="hoverListProject" indent dim={off || !readBoolean(values, "hoverFamily")} />
+      <Toggle name="hoverListThread" indent dim={off || !readBoolean(values, "hoverFamily")} />
+      <Slider name="hoverListView" indent dim={off || !readBoolean(values, "hoverFamily")} />
     </>
   );
 }
@@ -507,6 +512,12 @@ function CapControls({ on, unit, view, pixels }: { on: BooleanKey; unit: ChoiceK
       <Slider key={readChoice(values, unit)} name={readChoice(values, unit) === "pixels" ? pixels : view} indent dim={off} />
     </>
   );
+}
+
+/** The working line's strength, under its switch. */
+function LiveLineSlider() {
+  const { values } = useSettings();
+  return <Slider name="projectRuleLiveAlpha" indent dim={!readBoolean(values, "projectRuleLive")} />;
 }
 
 function StickToggle() {
@@ -809,6 +820,9 @@ function GroupBody({ id }: { id: GroupId }) {
         <>
           <Toggle name="projectIcons" />
           <Toggle name="showCounts" />
+          <Slider name="projectRuleAlpha" />
+          <Toggle name="projectRuleLive" />
+          <LiveLineSlider />
           <TextControls target="project" />
         </>
       );

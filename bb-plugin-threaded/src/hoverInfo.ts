@@ -14,6 +14,12 @@ export function startGlide(card: HTMLElement) {
 
 export const cardLeft = (edge: number, width: number, screenWidth: number) => Math.max(0, Math.min(edge, screenWidth - width));
 
+/** Where a child card starts: beside its card on the right, or on the left when the right has no room for it. */
+export function childEdge(card: { left: number; right: number }, width: number, screenWidth: number, gap = 6) {
+  if (card.right + gap + width <= screenWidth) return card.right + gap;
+  return Math.max(0, card.left - gap - width);
+}
+
 /** Level with its row, moved up only as far as it takes to stay on screen. */
 export const cardTop = (rowTop: number, height: number, screenHeight: number, margin = 8) => Math.max(margin, Math.min(rowTop, screenHeight - height - margin));
 
@@ -26,22 +32,22 @@ export function shortPath(path: string | null | undefined) {
 
 type Member = { id: string; parentThreadId: string | null; isArchived?: boolean; updatedAt?: number };
 
-/** The open threads `belongs` picks, newest first, cut to `limit`, with how many there are in all. */
-function familyOf<T extends Member>(threads: Iterable<T>, belongs: (thread: T) => boolean, limit: number, isApart: (child: T) => boolean) {
+/** The open threads `belongs` picks, most recently updated first. */
+function familyOf<T extends Member>(threads: Iterable<T>, belongs: (thread: T) => boolean) {
   const all: T[] = [];
   for (const thread of threads) if (belongs(thread) && !thread.isArchived) all.push(thread);
   all.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-  return { shown: all.slice(0, limit), total: all.length, apart: all.filter(isApart).length };
+  return all;
 }
 
 /** A thread's children. */
-export function childrenOf<T extends Member>(threads: Iterable<T>, id: string, limit: number, isApart: (child: T) => boolean = () => false) {
-  return familyOf(threads, (thread) => thread.parentThreadId === id, limit, isApart);
+export function childrenOf<T extends Member>(threads: Iterable<T>, id: string) {
+  return familyOf(threads, (thread) => thread.parentThreadId === id);
 }
 
 /** A project's top-level threads, the children of a project's card. */
-export function projectRootsOf<T extends Member & { projectId: string }>(threads: Iterable<T>, projectId: string, limit: number, isApart: (child: T) => boolean = () => false) {
-  return familyOf(threads, (thread) => thread.projectId === projectId && !thread.parentThreadId, limit, isApart);
+export function projectRootsOf<T extends Member & { projectId: string }>(threads: Iterable<T>, projectId: string) {
+  return familyOf(threads, (thread) => thread.projectId === projectId && !thread.parentThreadId);
 }
 
 /**

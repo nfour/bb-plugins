@@ -69,11 +69,11 @@ export function derivePaint(items: readonly Item[], working: (id: string) => boo
 // A line runs down from the centre of its parent's status icon.
 const railAt = (level: number) => `calc(1px + ${level - 1} * var(--threaded-indent))`;
 const ink = (on: boolean) => {
-  const color = on ? "var(--threaded-guide-live)" : "var(--threaded-line)";
+  const color = on ? "var(--threaded-guide-live)" : "var(--threaded-line-solid)";
   return `linear-gradient(${color}, ${color})`;
 };
 
-/** A row's lines as one background. No two pieces share a pixel, so thin lines never darken where they meet. */
+/** A row's lines as one background. Every ink is solid, because a line runs 1px into the next row and a see-through one would show darker there. */
 export function guideBackground(depth: number, rails: string | undefined, more: boolean | undefined, paint: Paint, opens?: boolean): string {
   const lightDrop = paint.endsWith("^");
   const [flags = "000", onRails = ""] = paint.replace("^", "").split(":");
@@ -87,9 +87,9 @@ export function guideBackground(depth: number, rails: string | undefined, more: 
     const x = railAt(depth);
     pieces.push(`${ink(flags[0] === "1")} ${x} 0 / 1px calc(var(--threaded-mid) + 1px) no-repeat`);
     pieces.push(`${ink(flags[2] === "1")} calc(${x} + 1px) var(--threaded-mid) / var(--threaded-elbow-reach) 1px no-repeat`);
-    if (more) pieces.push(`${ink(flags[1] === "1")} ${x} calc(var(--threaded-mid) + 1px) / 1px calc(var(--threaded-row-height) - var(--threaded-mid) - 1px) no-repeat`);
+    if (more) pieces.push(`${ink(flags[1] === "1")} ${x} calc(var(--threaded-mid) + 1px) / 1px calc(var(--threaded-row-height) - var(--threaded-mid)) no-repeat`);
   }
-  if (opens) pieces.push(`${ink(lightDrop)} ${railAt(depth + 1)} calc(var(--threaded-mid) + var(--threaded-drop)) / 1px calc(var(--threaded-row-height) - var(--threaded-mid) - var(--threaded-drop)) no-repeat`);
+  if (opens) pieces.push(`${ink(lightDrop)} ${railAt(depth + 1)} calc(var(--threaded-mid) + var(--threaded-drop)) / 1px calc(var(--threaded-row-height) - var(--threaded-mid) - var(--threaded-drop) + 1px) no-repeat`);
   return pieces.join(", ");
 }
 

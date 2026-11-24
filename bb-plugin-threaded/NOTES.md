@@ -93,6 +93,10 @@ Pinned, Active, Settled. Off on Pinned or Active removes the header only: rows c
 
 `src/cardLayout.ts` reads the saved action and row lists: unknown names are dropped and anything new joins the end, so adding an action or row later needs no migration. Float, Pin, Super Pin, Settle, Rename, Split and More are the configurable actions; the limit actions appear only when a thread has hit a limit. Title cannot be turned off. Agent, model, effort and mode live in the Composer, so there is no Agent row. A floating card moves its actions into its drag bar unless Actions in the drag bar is off.
 
+## Card lists
+
+A hover card's title row has the sidebar's pill. Opening it shows a part of the sidebar under the title (`CardList` in `src/List.tsx`): `buildLayout(..., { scope: { project } | { thread } })` lays out a project's sections and rows without its header, or a thread's descendants from depth 1, followed by any child listed in a section of its own. The same `Windowed` component draws both lists. With `cardGo` set it skips drag, Alt-arrow, row buttons, hover cards, Activity Fade's clock, the open-thread row kept in range, and bb's jump keys and windowed-nav gaps. bb reads `data-sidebar-thread-shortcut-target` across the whole page for Ctrl+1..9, so a card list must never carry it. A card list has its own guide paint (`GuidePaintOf` in `src/Items.tsx`), because the sidebar's paint is replaced whole on every update. Folds belong to the card alone: they start from the defaults, never change the sidebar, and are forgotten when the card closes (D91). The pill's open state belongs to the card (`hoverListProject`, `hoverListThread`), and its height is `hoverListView` percent of the window.
+
 ## Changing something that shows in several places
 
 - A status icon: `ThreadGlyph` in `src/Spinner.tsx`. Rows, stubs, card crumbs, card children, the composer and fold pills all draw through it.

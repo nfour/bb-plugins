@@ -244,3 +244,17 @@ test("a finished turn with background work reads Tasks, below anything more urge
   assert.equal(statusWord(thread("a", { status: "error", activity: busy }), 0).word, "Failed");
   assert.equal(statusWord(thread("a", { status: "idle", activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0 } }), 0).tone, "quiet");
 });
+
+test("a project's card list is its sidebar part without the header, and ignores the project's own fold", () => {
+  const threads = [thread("p", { isPinned: true }), thread("a"), thread("s"), thread("o", { projectId: "b" })];
+  const items = buildLayout(threads, PROJECTS, { ...EMPTY_STATE, settled: { s: 2 }, folds: ["p:a"] }, { scope: { project: "a" } });
+  assert.deepEqual(shape(items), ["section:pinned", "row:p@1", "section:active", "row:a@1", "section:settled"]);
+});
+
+test("a thread's card list holds its descendants from depth 1, then children listed in a section of their own", () => {
+  const threads = [thread("p", { status: "active" }), thread("c", { parentThreadId: "p" }), thread("d", { parentThreadId: "c" }), thread("s", { parentThreadId: "p" }), thread("x")];
+  const items = buildLayout(threads, PROJECTS, { ...EMPTY_STATE, settled: { s: 2 }, folds: ["t:c", "s:p:settled"] }, { scope: { thread: "p" } });
+  assert.deepEqual(shape(items), ["row:c@1", "row:d@2", "section:settled", "row:s@1"]);
+  assert.deepEqual(buildLayout(threads, PROJECTS, EMPTY_STATE, { scope: { thread: "x" } }), []);
+});
+
