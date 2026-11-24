@@ -1,4 +1,5 @@
 import { FLOAT_ICON, isPinnedKey, subscribePins } from "./PinnedCard";
+import { phaseFadeMs } from "./phaseLook";
 import { StatusMark, ThreadStatus } from "./Spinner";
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, useId } from "react";
 import {
@@ -15,7 +16,7 @@ import { projectLook } from "./typography";
 import { activityLabel, activityPaint, NOTHING, pillKinds, readActivity, showsTopStatus } from "./projectActivity";
 import type { ThreadLimit } from "./shared";
 import { fadePaint, projectFadeKey, threadFadeKey } from "./fade";
-import { guideBackground, guidePaint, onPath, QUIET } from "./guides";
+import { guideBackground, guidePaint, onPath, QUIET, type Paint } from "./guides";
 
 /** Whose lines a list draws: the sidebar's, or a card list's own. */
 export const GuidePaintOf = createContext(guidePaint);
@@ -211,13 +212,27 @@ export const Header = memo(function Header(props: {
 export const GuideLines = memo(function GuideLines({ itemKey, depth, rails, more, opens }: { itemKey: string; depth: number; rails?: string; more?: boolean; opens?: boolean }) {
   const paints = useContext(GuidePaintOf);
   const subscribe = useCallback((listener: () => void) => paints.subscribe(itemKey, listener), [paints, itemKey]);
-  const paint = useSyncExternalStore(subscribe, () => paints.get(itemKey));
+  const latest = useSyncExternalStore(subscribe, () => paints.get(itemKey));
+  // A path that stops working keeps its lit shape for the fade, so its colour can ease back to grey instead of
+  // the lines switching to their resting paint at once.
+  const [fading, setFading] = useState<Paint | null>(null);
+  const before = useRef(latest);
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = latest;
+    const wait = latest === QUIET && was !== QUIET ? phaseFadeMs() : 0;
+    if (!wait) return setFading(null);
+    setFading(was);
+    const timer = setTimeout(() => setFading(null), wait);
+    return () => clearTimeout(timer);
+  }, [latest]);
+  const paint = fading ?? latest;
   const live = paint !== QUIET;
   const element = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (live) syncPhase(element.current?.closest(".threaded-list"));
-  }, [live]);
-  return <span ref={element} className="threaded-guides" data-live={live || undefined} data-path={onPath(paint) || undefined} style={{ background: guideBackground(depth, rails, more, paint, opens) }} />;
+    if (live && !fading) syncPhase(element.current?.closest(".threaded-list"));
+  }, [live, fading]);
+  return <span ref={element} className="threaded-guides" data-live={live || undefined} data-fading={fading ? "" : undefined} data-path={onPath(paint) || undefined} style={{ background: guideBackground(depth, rails, more, paint, opens) }} />;
 });
 
 export const sectionTitle = (section: Section) => SECTION_TITLES[section];

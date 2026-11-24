@@ -13,6 +13,7 @@ export const BellIcon = () => <Line d="M4 7a4 4 0 0 1 8 0c0 3 1.300 4 1.300 4H2.
 
 export const RAIL_ICONS: Record<string, ReactNode> = {
   Sidebar: <Line d="M3.500 2.500h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6.500 2.500v11" />,
+  Animations: <Line d="M8 2v2.500M8 11.500V14M2 8h2.500M11.500 8H14M3.800 3.800l1.700 1.700M10.500 10.500l1.700 1.700M3.800 12.200l1.700-1.700M10.500 5.500l1.700-1.700" />,
   Search: <SearchIcon />,
   Notifications: <BellIcon />,
   "Needs You": <NeedsIcon />,

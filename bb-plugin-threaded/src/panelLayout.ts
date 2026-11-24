@@ -21,7 +21,13 @@ export const PANEL = [
     tab: "Sidebar",
     groups: [
       { id: "general", title: "General", keys: ["groupDivider", "showMenu"] },
-      { id: "motion", title: "Motion", keys: ["spinner", "phaseLines", "foldMotion"], words: "working spinner circle animation" },
+    ],
+  },
+  {
+    tab: "Animations",
+    groups: [
+      { id: "motion", title: "Motion", keys: ["spinner", "foldMotion"], words: "working spinner circle fold slide", about: "How Threaded moves: the spinner on a working thread, and folds that slide. Your system's reduced motion setting turns all of it off." },
+      { id: "phasing", title: "Phasing", keys: ["phaseLines", "phaseVariant", "phaseStyle", "phaseSpeed", "phaseStrength", "phaseFade", "phaseGlow", "phaseGlowSize"], words: "working lines pulse heartbeat blink wave glow speed strength fade out stop" },
     ],
   },
   { tab: "Search", groups: [{ id: "search", title: "Search", keys: ["searchBox", "searchPlace"], words: "Filter find", about: "Narrows the list as you type, by thread title, branch or project. Matching threads keep their parents, and folded groups open while you search. Escape clears it." }] },
@@ -111,6 +117,7 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   cleanOnSettle: ON,
   guideLines: SHOWN,
   phaseLines: ON,
+  phaseGlow: ON,
   sectionNames: ["Names", "Icons Only"],
   expandOnChild: ON,
   countNested: ["All Nested", "Direct Only"],

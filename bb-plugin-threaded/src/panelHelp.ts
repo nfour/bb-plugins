@@ -16,6 +16,19 @@ const NOTES: Partial<Record<SettingKey, Raw>> = {
     options: { bb: "BB's own spinner", arc: "A short arc turning", orbit: "A dot circling a track", breathe: "A dot that swells and settles", dots: "Small dots in turn" },
   },
   phaseLines: { lead: "How the path to a working thread looks while it works.", on: "Fades between the project colour and a dimmer blend", off: "Stays in the project colour", note: "Your system's reduced motion setting turns this off." },
+  phaseSpeed: { lead: "How long one fade down and back takes. 100% is a cycle every 2.4 seconds; 200% twice as fast." },
+  phaseStrength: { lead: "How far the colour falls at the bottom of each cycle. 0% barely moves; 100% fades all the way to the line colour." },
+  phaseStyle: {
+    lead: "How the colour moves between frames.",
+    options: { stepped: "About 7 changes a second: looks the same on a slow fade, and costs far fewer frames", smooth: "Every frame: softer, and more work while anything is working" },
+  },
+  phaseVariant: {
+    lead: "The shape of each cycle.",
+    options: { pulse: "One slow fade down and back", beat: "Two quick dips, then a rest", blink: "Switches between bright and dim", wave: "The fade travels down a working path, row after row" },
+  },
+  phaseGlow: { lead: "A soft light around working lines and waiting icons, in the project's colour.", on: "Lines and icons glow as they phase", off: "Flat colour only", note: "Draws a little more on every frame of the animation." },
+  phaseGlowSize: { lead: "How far the glow spreads around each line and icon. 30% is a soft halo; 100% a wide one." },
+  phaseFade: { lead: "When a thread stops working, its lines, rings and project line ease back to their resting colour over this time instead of switching off. 0 switches at once." },
   foldMotion: { lead: "How threads and sections open and shut.", on: "They slide", off: "They change at once" },
   // Search
   searchBox: { lead: "A box that narrows the list as you type.", on: "The box is in the sidebar", off: "No box, and the list shows everything" },
@@ -149,7 +162,7 @@ export function helpFor(key: SettingKey): HelpNote {
 
 /** Settings whose title alone could be misread: their one sentence sits under the title, and the (?) keeps the detail. */
 export const DESCRIBED: ReadonlySet<SettingKey> = new Set<SettingKey>([
-  "groupDivider", "showMenu", "spinner", "phaseLines",
+  "groupDivider", "showMenu", "spinner", "phaseLines", "phaseStyle", "phaseVariant", "phaseGlow",
   "needsTitle", "superTitle", "superStubs",
   "activeSort", "sectionNames", "capSections", "capUnit",
   "density", "rowButtons", "showPorts", "stickWorking", "guideLines", "expandOnChild", "countNested", "capChildren", "capChildUnit",

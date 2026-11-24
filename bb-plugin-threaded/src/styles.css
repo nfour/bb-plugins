@@ -886,7 +886,7 @@ button.threaded-fold {
 
 .threaded-item {
   --threaded-live-full: var(--threaded-edge, currentColor);
-  --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) 40%, var(--threaded-line-solid));
+  --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) var(--threaded-phase-low, 40%), var(--threaded-line-solid));
 }
 
 @keyframes threaded-phase-guide {
@@ -910,7 +910,7 @@ button.threaded-fold {
 
 @keyframes threaded-phase-ask {
   0%, 100% { color: var(--threaded-edge, var(--foreground)); }
-  50% { color: color-mix(in oklab, var(--threaded-edge, var(--foreground)) 40%, var(--threaded-line-solid)); }
+  50% { color: color-mix(in oklab, var(--threaded-edge, var(--foreground)) var(--threaded-phase-low, 40%), var(--threaded-line-solid)); }
 }
 
 @keyframes threaded-phase-ring {
@@ -921,19 +921,19 @@ button.threaded-fold {
 /* Stepped to about 15 updates a second: a slow colour fade looks the same and costs a quarter of the frames. */
 @media (prefers-reduced-motion: no-preference) {
   .threaded-list[data-phase] .threaded-guides[data-live] {
-    animation: threaded-phase-guide 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-guide, threaded-phase-guide) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 
   .threaded-list[data-phase] .threaded-item[data-project-live] {
-    animation: threaded-phase-edge 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-edge, threaded-phase-edge) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 
   .threaded-list[data-phase] .threaded-guides[data-path] + .threaded-row .threaded-glyph:empty::before {
-    animation: threaded-phase-ring 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-ring, threaded-phase-ring) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 
   .threaded-list[data-phase] .threaded-row[data-asking] .threaded-glyph {
-    animation: threaded-phase-ask 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-ask, threaded-phase-ask) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 }
 
@@ -1206,7 +1206,7 @@ button.threaded-fold {
   --threaded-edge: var(--threaded-hover-color);
   --threaded-line-solid: color-mix(in srgb, var(--foreground) 18%, var(--surface-raised-solid, var(--background)));
   --threaded-live-full: var(--threaded-edge);
-  --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) 40%, var(--threaded-line-solid));
+  --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) var(--threaded-phase-low, 40%), var(--threaded-line-solid));
   display: flex;
   align-items: center;
   min-width: 0;
@@ -1232,7 +1232,7 @@ button.threaded-fold {
 @media (prefers-reduced-motion: no-preference) {
   .threaded-hover-crumbs[data-phase] .threaded-hover-crumb[data-lit] .threaded-glyph,
   .threaded-hover-crumbs[data-phase] i[data-lit] {
-    animation: threaded-phase-guide 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-guide, threaded-phase-guide) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 }
 
@@ -1742,13 +1742,13 @@ button.threaded-fold {
 /* A project's icon breathes with its working lines. An image has no colour to phase, so this one is opacity. */
 @keyframes threaded-phase-icon {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  50% { opacity: var(--threaded-phase-icon-low, 0.45); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .threaded-list[data-phase] .threaded-item[data-kind="project"][data-project-live] :is(.threaded-icon, .threaded-mono),
   .threaded-hover-crumbs[data-phase] .threaded-hover-project[data-live] > :is(.threaded-icon, .threaded-mono) {
-    animation: threaded-phase-icon 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-icon, threaded-phase-icon) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 }
 
@@ -2625,7 +2625,7 @@ button.threaded-fold {
 
 @media (prefers-reduced-motion: no-preference) {
   .threaded-list[data-phase] .threaded-pill-mark[data-status="asking"] {
-    animation: threaded-phase-ask 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-ask, threaded-phase-ask) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 }
 
@@ -3557,7 +3557,7 @@ button.threaded-fold {
 
 @media (prefers-reduced-motion: no-preference) {
   .threaded-hover[data-phase] .threaded-status-icon[data-tone="ask"] {
-    animation: threaded-phase-ask 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-ask, threaded-phase-ask) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 }
 
@@ -4258,7 +4258,7 @@ button.threaded-fold {
 
 @media (prefers-reduced-motion: no-preference) {
   .threaded-hover-crumbs[data-phase]:is([data-line-live], [data-edge-live]) {
-    animation: threaded-phase-guide 2.4s steps(18) infinite, threaded-phase-edge 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-guide, threaded-phase-guide) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite, var(--threaded-phase-edge, threaded-phase-edge) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 }
 
@@ -4292,7 +4292,7 @@ button.threaded-fold {
 
 @media (prefers-reduced-motion: no-preference) {
   .threaded-list[data-phase]:not([data-project-rule-quiet]) .threaded-item[data-project-live] .threaded-header[data-threaded-project] .threaded-rule {
-    animation: threaded-phase-edge 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-edge, threaded-phase-edge) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 }
 
@@ -4317,7 +4317,7 @@ button.threaded-fold {
 
 @media (prefers-reduced-motion: no-preference) {
   .threaded-project-head[data-phase] > .threaded-project-rule[data-live] {
-    animation: threaded-phase-edge 2.4s steps(18) infinite;
+    animation: var(--threaded-phase-edge, threaded-phase-edge) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite;
   }
 }
 
@@ -4333,4 +4333,143 @@ button.threaded-fold {
 
 .threaded-project-head > .threaded-project-stats {
   margin-inline-end: 4px;
+}
+
+/* Phasing variants: the same colours as the pulse, in another shape. Chosen by `--threaded-phase-<name>` on the root (src/phaseLook.ts). */
+@keyframes threaded-phase-guide-beat {
+  0%, 46%, 100% { --threaded-guide-live: var(--threaded-live-full); }
+  10%, 32% { --threaded-guide-live: var(--threaded-live-dim); }
+  20% { --threaded-guide-live: var(--threaded-live-full); }
+}
+
+@keyframes threaded-phase-edge-beat {
+  0%, 46%, 100% { --threaded-edge-live: var(--threaded-live-full); }
+  10%, 32% { --threaded-edge-live: var(--threaded-live-dim); }
+  20% { --threaded-edge-live: var(--threaded-live-full); }
+}
+
+@keyframes threaded-phase-ring-beat {
+  0%, 46%, 100% { border-color: var(--threaded-live-full); }
+  10%, 32% { border-color: var(--threaded-live-dim); }
+  20% { border-color: var(--threaded-live-full); }
+}
+
+@keyframes threaded-phase-ask-beat {
+  0%, 46%, 100% { color: var(--threaded-edge, var(--foreground)); }
+  10%, 32% { color: color-mix(in oklab, var(--threaded-edge, var(--foreground)) var(--threaded-phase-low, 40%), var(--threaded-line-solid)); }
+  20% { color: var(--threaded-edge, var(--foreground)); }
+}
+
+@keyframes threaded-phase-icon-beat {
+  0%, 46%, 100% { opacity: 1; }
+  10%, 32% { opacity: var(--threaded-phase-icon-low, 0.45); }
+  20% { opacity: 1; }
+}
+
+@keyframes threaded-phase-guide-blink {
+  0%, 48%, 100% { --threaded-guide-live: var(--threaded-live-full); }
+  50%, 98% { --threaded-guide-live: var(--threaded-live-dim); }
+}
+
+@keyframes threaded-phase-edge-blink {
+  0%, 48%, 100% { --threaded-edge-live: var(--threaded-live-full); }
+  50%, 98% { --threaded-edge-live: var(--threaded-live-dim); }
+}
+
+@keyframes threaded-phase-ring-blink {
+  0%, 48%, 100% { border-color: var(--threaded-live-full); }
+  50%, 98% { border-color: var(--threaded-live-dim); }
+}
+
+@keyframes threaded-phase-ask-blink {
+  0%, 48%, 100% { color: var(--threaded-edge, var(--foreground)); }
+  50%, 98% { color: color-mix(in oklab, var(--threaded-edge, var(--foreground)) var(--threaded-phase-low, 40%), var(--threaded-line-solid)); }
+}
+
+@keyframes threaded-phase-icon-blink {
+  0%, 48%, 100% { opacity: 1; }
+  50%, 98% { opacity: var(--threaded-phase-icon-low, 0.45); }
+}
+
+/* Wave: each row runs a little behind the one above it, so the fade travels down the path. Whole cycles are taken
+   off the delay so every row is already moving. */
+@property --threaded-row-i {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+:root[data-threaded-phase-wave] .threaded-item {
+  --threaded-row-i: sibling-index();
+}
+
+/* Weighted past the rules that start each animation, whose shorthand would set the delay back to none. */
+:root[data-threaded-phase-wave][data-threaded-phase-wave] .threaded-item,
+:root[data-threaded-phase-wave][data-threaded-phase-wave] .threaded-item *,
+:root[data-threaded-phase-wave][data-threaded-phase-wave] .threaded-item *::before {
+  animation-delay: calc(var(--threaded-row-i) * var(--threaded-phase-wave-step, 90ms) - var(--threaded-phase-duration, 2.4s) * 400);
+}
+
+/* Glow: a soft light in the colour each piece is phasing through. */
+:root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-guides[data-live] {
+  filter: drop-shadow(0 0 var(--threaded-phase-glow-size, 2.15px) var(--threaded-guide-live));
+}
+
+:root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-item[data-project-live]::before {
+  filter: drop-shadow(0 0 calc(var(--threaded-phase-glow-size, 2.15px) * 1.5) var(--threaded-edge-live));
+}
+
+:root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-row[data-asking] .threaded-glyph,
+:root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-guides[data-path] + .threaded-row .threaded-glyph:empty::before {
+  filter: drop-shadow(0 0 var(--threaded-phase-glow-size, 2.15px) currentColor);
+}
+
+:root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-guides[data-path] + .threaded-row .threaded-glyph:empty::before {
+  filter: drop-shadow(0 0 var(--threaded-phase-glow-size, 2.15px) var(--threaded-live-full));
+}
+
+
+@property --threaded-fade-share {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+/* Not named threaded-phase-*: those are put on the shared clock, which would start this one already finished. */
+@keyframes threaded-fade-out {
+  from { --threaded-fade-share: 70%; }
+  to { --threaded-fade-share: 0%; }
+}
+
+/* Fade out: when a thread stops, its colours ease back to rest rather than switching off. The guide keeps its lit
+   shape for the fade (data-fading, src/Items.tsx) while its colour runs down to the grey line; everything else is a
+   plain transition from wherever the phase had got to. */
+@media (prefers-reduced-motion: no-preference) {
+  /* The grey line holds currentColor, which a colour cannot ease towards, so the share of project colour eases instead,
+     from about the middle of the phase. */
+  .threaded-list .threaded-guides[data-live][data-fading] {
+    --threaded-guide-live: color-mix(in srgb, var(--threaded-live-full) var(--threaded-fade-share), var(--threaded-line-solid));
+    animation: threaded-fade-out var(--threaded-phase-fade, 800ms) ease-out forwards;
+    filter: none;
+  }
+
+  .threaded-list .threaded-guides[data-fading] + .threaded-row .threaded-glyph:empty::before {
+    border-color: color-mix(in srgb, currentColor 42%, transparent);
+    animation: none;
+    filter: none;
+    transition: border-color var(--threaded-phase-fade, 800ms) ease-out;
+  }
+
+  .threaded-item::before,
+  .threaded-header[data-threaded-project] .threaded-rule {
+    transition: background-color var(--threaded-phase-fade, 800ms) ease-out;
+  }
+
+  .threaded-item[data-kind="project"] :is(.threaded-icon, .threaded-mono) {
+    transition: opacity var(--threaded-phase-fade, 800ms) ease-out;
+  }
+
+  .threaded-row .threaded-glyph {
+    transition: color var(--threaded-phase-fade, 800ms) ease-out;
+  }
 }

@@ -68,6 +68,10 @@ The card's timeline shows `hoverMessageLines` of each message. Resting on one op
 
 `markGuides` (`src/layout.ts`) records per row which levels run past it; `derivePaint` (`src/guides.ts`) walks the list upward and marks the pieces on a working thread's path: the trunk runs to the lowest working child, a sibling it passes keeps a quiet elbow, a folded parent with work under it lights its own line. Both read the item list, so windowing cannot break a line. `GuideLines` subscribes to its own row key, so only rows whose paint string changed render. One background per row, no two pieces on one pixel. Live pieces read `--threaded-guide-live`, the place to animate them.
 
+## Phasing
+
+Every phasing animation is written as `var(--threaded-phase-<name>, threaded-phase-<name>) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, steps(18)) infinite`, and the dim end as `var(--threaded-phase-low, 40%)`. `src/phaseLook.ts` turns the Animations settings (speed, strength, style, variant, glow) into those custom properties and two attributes on `<html>`, written only off their defaults, so hover and kept cards follow too. Heartbeat and Blink are their own keyframes (`threaded-phase-<name>-beat|blink`); Wave delays each row by `sibling-index()`, minus 400 whole cycles so every row is already moving, in a rule weighted past the ones that start the animation (their shorthand resets the delay). A new phasing animation must use the same three variables or the settings miss it. Animate All (`src/demo.ts`) shows the page's copy of every thread outside Settled as working for 10 s; nothing is written.
+
 ## Project colour
 
 From Project Title (`titleColors`): an RGB colour seeded from the title, unique across projects; a clash steps round the wheel, and a colour the reader chose is not reused. Renaming a project changes its seeded colour.

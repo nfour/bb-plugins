@@ -1,4 +1,6 @@
 import { useTooltips } from "./tooltip";
+import { demoThreads, getDemoUntil, subscribeDemo } from "./demo";
+import { PHASE_KEYS, applyPhaseValues } from "./phaseLook";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -517,6 +519,8 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   const stubs = readBoolean(values, "superStubs");
   const spinner = readChoice(values, "spinner");
   useLayoutEffect(() => setSpinnerStyle(spinner), [spinner]);
+  const phaseKey = JSON.stringify(PHASE_KEYS.map((key) => values?.[key]));
+  useLayoutEffect(() => applyPhaseValues(values), [phaseKey]);
   const sort = readChoice(values, "activeSort") as ActiveSort;
   useEffect(() => store.setAttentionSort(sort === "recent" || sort === "waiting"), [sort]);
   const needs = readBoolean(values, "needsYou");
@@ -661,8 +665,11 @@ export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListPro
   useTooltips();
   const { threads, projects } = experimental_useSidebarThreads();
   // First paint: the effects below have not run yet, so read this render's array.
-  if (store.size === 0 && threads.length > 0) store.ingest(threads);
-  useLayoutEffect(() => void store.ingest(threads), [threads]);
+  const demo = useSyncExternalStore(subscribeDemo, getDemoUntil);
+  // Animate All: the page's copy shows every thread outside Settled working until the preview ends.
+  const shown = useMemo(() => (demo ? demoThreads(threads, store.getSaved().settled) : threads), [threads, demo]);
+  if (store.size === 0 && shown.length > 0) store.ingest(shown);
+  useLayoutEffect(() => void store.ingest(shown), [shown]);
   useLayoutEffect(() => store.setActive(activeThreadId), [activeThreadId]);
   useLayoutEffect(() => store.mountList(), []);
   // Stable for the rows' memo, whatever bb passes on each render.

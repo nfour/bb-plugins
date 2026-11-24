@@ -1,6 +1,8 @@
 // The settings, floating over the page from a thread action, and the same content as a section of bb's settings
 // page. Mounted only while open. Sliders write the list's custom properties while dragged and save once on release.
 import { RAIL_ICONS } from "./PanelIcons";
+import { DEMO_MS, getDemoUntil, startDemo, stopDemo, subscribeDemo } from "./demo";
+import { previewPhase } from "./phaseLook";
 import { ProjectName } from "./Items";
 import { useTooltips } from "./tooltip";
 import { CARD_ACTIONS, CARD_ROWS, moveCardItem, readCardOff, readCardOrder, withCardOff, type CardAction, type CardRow } from "./cardLayout";
@@ -12,7 +14,7 @@ import { experimental_useSidebarThreads, useRpc, useSettings } from "@get-bb/plu
 import type { ImportPreview, rpcContract } from "../server";
 import { store } from "./threads";
 import { PANEL, matchGroup, sliderTicks, type GroupId, type PanelGroup, type PanelTab, type SettingKey, STATE_WORDS } from "./panelLayout";
-import { FADE_STOPS, fadeStopIndex, fadeStopLabel, ALL_PROJECTS, DEFAULT_SECTIONS, SETTINGS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText, type TextKey, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey, type SectionConfig } from "./shared";
+import { FADE_STOPS, fadeStopLabel, ALL_PROJECTS, DEFAULT_SECTIONS, SETTINGS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText, type TextKey, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey, type SectionConfig } from "./shared";
 import { DESCRIBED, helpFor, type HelpNote } from "./panelHelp";
 import { SearchIcon } from "./SearchIcon";
 import { Pair, SectionRows } from "./SectionRows";
@@ -48,6 +50,7 @@ const subscribeOpen = (listener: () => void) => {
 
 const VARS: Partial<Record<NumberKey, string>> = { projectRuleAlpha: "--threaded-project-rule-alpha", projectRuleLiveAlpha: "--threaded-project-rule-live-alpha", rowActiveAlpha: "--threaded-row-active-alpha", rowHoverAlpha: "--threaded-row-hover-alpha", rowHeight: "--threaded-row-height", indent: "--threaded-indent", projectSize: "--threaded-project-size", sectionSize: "--threaded-section-size", threadSize: "--threaded-thread-size" };
 const previewVar = (key: NumberKey, value: number) => {
+  if (key === "phaseSpeed" || key === "phaseStrength" || key === "phaseGlowSize" || key === "phaseFade") return previewPhase(key, value);
   const name = VARS[key];
   if (name) document.querySelectorAll<HTMLElement>(".threaded-list").forEach((list) => list.style.setProperty(name, `${value}${SETTINGS[key].unit === "%" ? "%" : "px"}`));
 };
@@ -418,6 +421,41 @@ function TextColorControl({ name, target, indent, dim }: { name: TextKey; target
   );
 }
 
+/** Shows every thread outside Settled as working for a few seconds, to judge the animations on the whole list. */
+function DemoButton() {
+  const until = useSyncExternalStore(subscribeDemo, getDemoUntil);
+  return (
+    <div className="threaded-opt">
+      <div className="threaded-opt-text">
+        <b>Try them out</b>
+        <span>Every thread outside Settled shows as working. Nothing is saved.</span>
+      </div>
+      <button type="button" className="threaded-reset" onClick={() => (until ? stopDemo() : startDemo())}>
+        {until ? "Stop" : `Animate all for ${DEMO_MS / 1000}s`}
+      </button>
+    </div>
+  );
+}
+
+const SPEED_STOPS = [25, 50, 75, 100, 125, 150, 200, 250, 300] as const;
+
+/** The phasing animation's own controls, nested under its switch. */
+function PhaseControls() {
+  const { values } = useSettings();
+  const off = !readBoolean(values, "phaseLines");
+  return (
+    <>
+      <Segment name="phaseVariant" indent dim={off} />
+      <Segment name="phaseStyle" indent dim={off} />
+      <Slider name="phaseSpeed" stops={SPEED_STOPS} label={(value) => `${value}%`} indent dim={off} />
+      <Slider name="phaseStrength" indent dim={off} />
+      <Slider name="phaseFade" indent dim={off} />
+      <Toggle name="phaseGlow" indent dim={off} />
+      <Slider name="phaseGlowSize" indent dim={off || !readBoolean(values, "phaseGlow")} />
+    </>
+  );
+}
+
 /** Each spinner drawn live, so the choice is made by looking at them. */
 function SpinnerPick() {
   const rpc = useRpc<typeof rpcContract>();
@@ -542,6 +580,10 @@ function NeedsTitleToggle() {
   return <Toggle name="needsTitle" indent dim={!readBoolean(values, "needsYou")} />;
 }
 
+/** The stop closest to a saved value, so a value saved between stops still lands on the track. */
+const nearestStop = (stops: readonly number[], value: number) =>
+  stops.reduce((best, stop, index) => (Math.abs(stop - value) < Math.abs(stops[best]! - value) ? index : best), 0);
+
 const Slider = found(SliderControl);
 function SliderControl({ name, indent, dim, stops, label }: { name: NumberKey; indent?: boolean; dim?: boolean; stops?: readonly number[]; label?: (value: number) => string }) {
   const rpc = useRpc<typeof rpcContract>();
@@ -584,7 +626,7 @@ function SliderControl({ name, indent, dim, stops, label }: { name: NumberKey; i
           disabled={dim}
           min={stops ? 0 : min}
           max={stops ? stops.length - 1 : max}
-          value={stops ? fadeStopIndex(shown) : shown}
+          value={stops ? nearestStop(stops, shown) : shown}
           onChange={(event) => {
             const position = Number(event.target.value);
             const value = stops ? stops[position]! : position;
@@ -800,8 +842,16 @@ function GroupBody({ id }: { id: GroupId }) {
       return (
         <>
           <SpinnerPick />
-          <Toggle name="phaseLines" />
           <Toggle name="foldMotion" />
+          <DemoButton />
+        </>
+      );
+    case "phasing":
+      return (
+        <>
+          <Toggle name="phaseLines" />
+          <PhaseControls />
+          <DemoButton />
         </>
       );
     case "needs":
