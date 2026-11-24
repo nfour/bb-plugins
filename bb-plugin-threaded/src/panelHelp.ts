@@ -27,7 +27,7 @@ const NOTES: Partial<Record<SettingKey, Raw>> = {
     options: { pulse: "One slow fade down and back", beat: "Two quick dips, then a rest", blink: "Switches between bright and dim", wave: "The fade travels down a working path, row after row" },
   },
   phaseGlow: { lead: "A soft light around working lines and waiting icons, in the project's colour.", on: "Lines and icons glow as they phase", off: "Flat colour only", note: "Draws a little more on every frame of the animation." },
-  phaseGlowSize: { lead: "How far the glow spreads around each line and icon. 30% is a soft halo; 100% a wide one." },
+  phaseGlowSize: { lead: "How far the glow spreads around each line and icon. 25% is a soft halo; 100% a wide one." },
   phaseFade: { lead: "When a thread stops working, its lines, rings and project line ease back to their resting colour over this time instead of switching off. 0 switches at once." },
   foldMotion: { lead: "How threads and sections open and shut.", on: "They slide", off: "They change at once" },
   // Search

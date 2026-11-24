@@ -7,16 +7,17 @@ test("the defaults write nothing, so the stylesheet's own values hold", () => {
 });
 
 test("speed scales the cycle and keeps stepped frames near the same rate", () => {
-  const fast = phaseLook({ phaseSpeed: 200 }).vars;
+  const fast = phaseLook({ phaseSpeed: 200, phaseStyle: "stepped" }).vars;
   assert.equal(fast["--threaded-phase-duration"], "1.2s");
   assert.equal(fast["--threaded-phase-timing"], "steps(9)");
-  const slow = phaseLook({ phaseSpeed: 50 }).vars;
+  const slow = phaseLook({ phaseSpeed: 50, phaseStyle: "stepped" }).vars;
   assert.equal(slow["--threaded-phase-duration"], "4.8s");
   assert.equal(slow["--threaded-phase-timing"], "steps(36)");
 });
 
-test("smooth eases every frame whatever the speed", () => {
-  assert.equal(phaseLook({ phaseStyle: "smooth" }).vars["--threaded-phase-timing"], "ease-" + "in-out");
+test("smooth is the stylesheet's own timing, and stepped is written even at the default speed", () => {
+  assert.equal(phaseLook({ phaseStyle: "smooth", phaseSpeed: 200 }).vars["--threaded-phase-timing"], undefined);
+  assert.equal(phaseLook({ phaseStyle: "stepped" }).vars["--threaded-phase-timing"], "steps(18)");
 });
 
 test("strength sets how far the colour and icons fall", () => {
@@ -35,7 +36,7 @@ test("a variant swaps every keyframe for its own, and Wave marks the page", () =
 });
 
 test("glow strength and fade out are written only off their defaults", () => {
-  assert.equal(phaseLook({ phaseGlowSize: 30 }).vars["--threaded-phase-glow-size"], undefined);
+  assert.equal(phaseLook({ phaseGlowSize: 25 }).vars["--threaded-phase-glow-size"], undefined);
   assert.equal(phaseLook({ phaseGlowSize: 100 }).vars["--threaded-phase-glow-size"], "6px");
   assert.equal(phaseLook({ phaseFade: 0 }).vars["--threaded-phase-fade"], "0ms");
 });

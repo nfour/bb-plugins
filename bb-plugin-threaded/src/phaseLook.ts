@@ -21,11 +21,11 @@ export function phaseLook(values: Values): PhaseLook {
   const style = readChoice(values as never, "phaseStyle");
   const seconds = PHASE_SECONDS * (100 / Math.max(1, speed));
   if (speed !== SETTINGS.phaseSpeed.default) vars["--threaded-phase-duration"] = `${round(seconds)}s`;
-  if (style === "smooth") vars["--threaded-phase-timing"] = SMOOTH;
-  else if (speed !== SETTINGS.phaseSpeed.default) vars["--threaded-phase-timing"] = `steps(${Math.max(4, Math.round(seconds * STEPS_PER_SECOND))})`;
+  // Smooth is the stylesheet's own timing; Stepped is written at every speed.
+  if (style === "stepped") vars["--threaded-phase-timing"] = `steps(${Math.max(4, Math.round(seconds * STEPS_PER_SECOND))})`;
   const strength = readNumber(values as never, "phaseStrength");
   if (strength !== SETTINGS.phaseStrength.default) {
-    // Strength is how far the colour falls at the cycle's low point: 60% keeps 40% of it, as before the setting.
+    // Strength is how far the colour falls at the cycle's low point: 50% keeps half of it.
     vars["--threaded-phase-low"] = `${100 - strength}%`;
     vars["--threaded-phase-icon-low"] = String(round(Math.max(0, 1 - strength / 100 * 0.92)));
   }
@@ -46,9 +46,8 @@ export function phaseLook(values: Values): PhaseLook {
 }
 
 /** The keyframes each variant has its own copy of. */
-// Two words split so the build does not read them as utility classes.
+// Split so the build does not read it as a utility class.
 export const PHASE_NAMES = ["guide", "edge", "ri" + "ng", "ask", "icon"];
-const SMOOTH = "ease-" + "in-out";
 
 /** How far the glow spreads: 0% a faint half pixel, 30% about 2px, 100% 6px. */
 export const glowRadius = (strength: number) => round(0.5 + strength * 0.055);
