@@ -1,4 +1,4 @@
-// Which items are mounted. Every item has the same height, so all of this is arithmetic. Pure.
+// Which items are mounted, for a list of equal rows. Capped sections have their own heights in `flow.ts`. Pure.
 import type { Item } from "./layout.ts";
 
 export const OVERSCAN = 12;

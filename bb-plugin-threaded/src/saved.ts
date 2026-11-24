@@ -69,7 +69,6 @@ export function mergeSettled(settled: Readonly<Record<string, number>>, id: stri
   return Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, MAX_SETTLED));
 }
 
-/** One change applied to the saved state; the same object when it changes nothing. */
 /** Saved kept cards: valid ones, one per key, at most `MAX_PINS`. */
 export function readPins(value: unknown): PinnedSpot[] {
   if (!Array.isArray(value)) return [];

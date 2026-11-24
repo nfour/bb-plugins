@@ -2,13 +2,13 @@
 // threads when one of those facts changes; each title subscribes to its own line, so only the title that changed renders.
 import { NEEDS_FOLD_KEY, placedIn, projectFoldKey, sectionFoldKey, sectionOf, standsAlone, SUPER_FOLD_KEY, threadFoldKey } from "./layout.ts";
 import { ALL_PROJECTS, DEFAULT_SECTIONS, type SavedState } from "./shared.ts";
-import { attentionKind, isTasked, type StoreThread } from "./store.ts";
+import { ATTENTION_KINDS, attentionKind, isTasked, type AttentionKind, type StoreThread } from "./store.ts";
 
-export type ProjectActivity = { asking: number; working: number; failed: number; tasks: number; unread: number };
+export type ProjectActivity = Record<AttentionKind, number>;
 
 type ActivitySaved = Pick<SavedState, "settled" | "superPins"> & { projects: Pick<SavedState["projects"], "sections"> };
 
-export const NOTHING = "0:0:0:0:0";
+export const NOTHING = ATTENTION_KINDS.map(() => 0).join(":");
 
 /**
  * Each thread counts once, under the thing that most needs the reader; an unread thread resting in Settled stays quiet.
@@ -53,16 +53,16 @@ export function activityByProject(threads: Iterable<StoreThread>, saved: Activit
   return found;
 }
 
-export const packActivity = ({ asking, working, failed, tasks, unread }: ProjectActivity) => `${asking}:${working}:${failed}:${tasks}:${unread}`;
+export const packActivity = (activity: ProjectActivity) => ATTENTION_KINDS.map((kind) => activity[kind]).join(":");
 
 export function readActivity(packed: string): ProjectActivity {
-  const [asking = 0, working = 0, failed = 0, tasks = 0, unread = 0] = packed.split(":").map(Number);
-  return { asking, working, failed, tasks, unread };
+  const counts = packed.split(":").map(Number);
+  return Object.fromEntries(ATTENTION_KINDS.map((kind, index) => [kind, counts[index] ?? 0])) as ProjectActivity;
 }
 
 /** Which kinds are there, most pressing first. How many does not matter: it is a notice to look inside. */
 export function activityKinds(activity: ProjectActivity) {
-  return (["asking", "working", "failed", "tasks", "unread"] as const).filter((kind) => activity[kind] > 0);
+  return ATTENTION_KINDS.filter((kind) => activity[kind] > 0);
 }
 
 /** Projects and parent threads always show their state, as one icon; sections and the two top groups list what a fold hides. */
@@ -70,7 +70,7 @@ export const showsTopStatus = (foldKey: string) => (foldKey.startsWith("p:") || 
 
 export const pillKinds = (activity: ProjectActivity, top: boolean) => (top ? activityKinds(activity).slice(0, 1) : activityKinds(activity));
 
-const KIND_WORDS = { asking: "waiting for you", working: "working", failed: "failed", tasks: "background tasks", unread: "unread" };
+const KIND_WORDS: Record<AttentionKind, string> = { asking: "waiting for you", working: "working", failed: "failed", tasks: "background tasks", unread: "unread" };
 
 export const activityLabel = (activity: ProjectActivity) => activityKinds(activity).map((kind) => KIND_WORDS[kind]).join(", ");
 

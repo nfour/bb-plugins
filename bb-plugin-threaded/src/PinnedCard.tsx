@@ -5,7 +5,7 @@ import { experimental_Icon as Icon, useRpc, useSdk } from "@get-bb/plugin-sdk/ap
 import type { rpcContract } from "../server";
 import { createAttachments } from "./attachments";
 import { Spinner } from "./Spinner";
-import { clampPin, PIN_BAR, pinPlace } from "./hoverInfo";
+import { clampPin, PIN_BAR, PIN_PUSH, pinPlace, pushedX } from "./hoverInfo";
 import { samePins } from "./saved";
 import { MAX_PINS, type PinnedSpot, type SendAttachment } from "./shared";
 
@@ -66,11 +66,40 @@ export function callOutPin(key: string | null) {
   calledOut = card;
 }
 
-/** Keeps the open card where it is, its new title bar just above it. */
+/** The card just floated and how far it was pushed; its bar plays the push when it mounts. */
+let pushed: { key: string; by: number } | null = null;
+const PUSH_MS = 300;
+
+/** Slides a card the last `by` pixels to where it already is, overshooting a little as if shoved. */
+function playPush(card: HTMLElement, by: number) {
+  if (by <= 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  card.animate({ translate: [`${-by}px 0`, "0 0"] }, { duration: PUSH_MS, easing: "cubic-bezier(0.22, 1.3, 0.36, 1)" });
+}
+
+const CLOSE_MS = 100;
+const closing = new Set<string>();
+
+/** The X on a kept card: it slides back toward the sidebar by the distance it was pushed, fading, then goes. */
+export function closePin(key: string) {
+  if (closing.has(key)) return;
+  const card = document.querySelector<HTMLElement>(`.threaded-pin-bar[data-pin-key="${CSS.escape(key)}"]`)?.closest<HTMLElement>(".threaded-hover");
+  if (!card || matchMedia("(prefers-reduced-motion: reduce)").matches) return removePin(key);
+  closing.add(key);
+  card.style.pointerEvents = "none";
+  const done = () => {
+    closing.delete(key);
+    removePin(key);
+  };
+  card.animate({ translate: ["0 0", `${-PIN_PUSH}px 0`], opacity: [1, 0] }, { duration: CLOSE_MS, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" }).finished.then(done, done);
+}
+
+/** Keeps the open card, its new title bar just above it, pushed a little away from the sidebar. */
 export function addPin(key: string, card: HTMLElement) {
   if (isPinnedKey(key)) return;
   const rect = card.getBoundingClientRect();
-  const { x, y } = clampPin(rect.left, rect.top - PIN_BAR, rect.width, innerWidth, innerHeight);
+  const { x: from, y } = clampPin(rect.left, rect.top - PIN_BAR, rect.width, innerWidth, innerHeight);
+  const x = pushedX(from, rect.width, innerWidth);
+  pushed = { key, by: x - from };
   publish([...pins, { key, x, y }].slice(-MAX_PINS));
   save();
 }
@@ -123,13 +152,13 @@ export const FLOAT_ICON = (
   </svg>
 );
 
-/** Top right of a hover card: turns it into an overlay. */
+/** Top right of a project's card: turns it into an overlay. A thread's card has Float in its actions row instead. */
 export function PinButton({ onPin }: { onPin: (card: HTMLElement) => void }) {
   return (
     <button
       type="button"
       className="threaded-hover-keep"
-      title="Float this card"
+      data-threaded-tip="Float this card"
       aria-label="Float this card on top"
       onClick={(event) => {
         const card = event.currentTarget.closest<HTMLElement>(".threaded-hover");
@@ -141,7 +170,8 @@ export function PinButton({ onPin }: { onPin: (card: HTMLElement) => void }) {
   );
 }
 
-export function PinBar({ pin, title }: { pin: Pinned; title: string }) {
+/** `children` sit at the bar's right, outside the handle, so pressing them never starts a drag. */
+export function PinBar({ pin, title, children }: { pin: Pinned; title: string; children?: ReactNode }) {
   const drag = useRef<{ dx: number; dy: number; width: number; card: HTMLElement } | null>(null);
   const place = (x: number, y: number) => {
     const held = drag.current;
@@ -171,14 +201,21 @@ export function PinBar({ pin, title }: { pin: Pinned; title: string }) {
     save();
   };
   useLayoutEffect(paintPins);
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (pushed?.key !== pin.key) return;
+    const card = bar.current?.closest<HTMLElement>(".threaded-hover");
+    if (card) playPush(card, pushed.by);
+    pushed = null;
+  }, [pin.key]);
   return (
-    <div className="threaded-pin-bar" data-pin-key={pin.key}>
+    <div ref={bar} className="threaded-pin-bar" data-pin-key={pin.key}>
       <div
         className="threaded-pin-handle"
         role="button"
         tabIndex={0}
         aria-label={`Move ${title}`}
-        title="Drag to move"
+        data-threaded-tip="Drag to move"
         onKeyDown={nudge}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
@@ -199,7 +236,8 @@ export function PinBar({ pin, title }: { pin: Pinned; title: string }) {
         </svg>
         <span>{title}</span>
       </div>
-      <button type="button" className="threaded-pin-close" title="Close" aria-label={`Close ${title}`} onClick={() => removePin(pin.key)}>
+      {children}
+      <button type="button" className="threaded-pin-close" data-threaded-tip="Close" aria-label={`Close ${title}`} onClick={() => closePin(pin.key)}>
         <Icon name="X" aria-hidden />
       </button>
     </div>
@@ -207,6 +245,8 @@ export function PinBar({ pin, title }: { pin: Pinned; title: string }) {
 }
 
 const MAX_COMPOSER_HEIGHT = 96;
+/** BB's Composer placeholder (the SDK does not export it), without its @ mention half: this box has no mentions. */
+const COMPOSER_PLACEHOLDER = "Ask for a follow-up.";
 const DRAFT_PREFIX = "threaded-draft:";
 /** A draft stays in this window through a reload. */
 const drafts = {
@@ -253,7 +293,7 @@ function pickFiles(onPick: (files: File[]) => void) {
 
 const carriesFiles = (event: DragEvent) => [...event.dataTransfer.types].includes("Files");
 
-export function MiniComposer({ id, projectId, title, details, working, onSent }: { id: string; projectId: string; title: string; details?: ReactNode; working: boolean; onSent: () => void }) {
+export function MiniComposer({ id, projectId, title, details, working, onSent, rows }: { rows: number; id: string; projectId: string; title: string; details?: ReactNode; working: boolean; onSent: () => void }) {
   const rpc = useRpc<typeof rpcContract>();
   const sdk = useSdk();
   uploadFile = (project, file) =>
@@ -283,6 +323,7 @@ export function MiniComposer({ id, projectId, title, details, working, onSent }:
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, MAX_COMPOSER_HEIGHT)}px`;
   };
+  useLayoutEffect(fit, [rows]);
   const write = (next: string) => {
     setText(next);
     setFailed(false);
@@ -354,7 +395,7 @@ export function MiniComposer({ id, projectId, title, details, working, onSent }:
       {attached.length ? (
         <div className="threaded-mini-files">
           {attached.map((item) => (
-            <span key={item.key} className="threaded-mini-file" data-state={item.state} data-image={item.url ? "" : undefined} title={item.state === "failed" ? `${item.name} did not upload` : item.name}>
+            <span key={item.key} className="threaded-mini-file" data-state={item.state} data-image={item.url ? "" : undefined} data-threaded-tip={item.state === "failed" ? `${item.name} did not upload` : item.name}>
               {item.url ? <img src={item.url} alt={item.name} /> : <span className="threaded-mini-file-name">{item.name}</span>}
               {item.state === "uploading" ? <span className="threaded-mini-file-wait" aria-label="Uploading"><Spinner /></span> : null}
               <button type="button" aria-label={`Remove ${item.name}`} onClick={() => attachments.remove(id, item.key)}>
@@ -367,11 +408,11 @@ export function MiniComposer({ id, projectId, title, details, working, onSent }:
       ) : null}
       <textarea
         ref={box}
-        rows={1}
+        rows={rows}
         value={text}
         readOnly={sending}
         aria-label={`Message ${title}`}
-        placeholder={failed ? "Not sent. Try again" : "Message this thread"}
+        placeholder={failed ? "Not sent. Try again" : COMPOSER_PLACEHOLDER}
         onChange={(event) => {
           write(event.target.value);
           fit();
@@ -390,19 +431,19 @@ export function MiniComposer({ id, projectId, title, details, working, onSent }:
       />
       <div className="threaded-mini-footer">
         <div className="threaded-mini-details">{details}</div>
-        <button type="button" className="threaded-mini-attach" title="Attach files" aria-label="Attach files" onClick={() => pickFiles(attach)}>
+        <button type="button" className="threaded-mini-attach" data-threaded-tip="Attach files" aria-label="Attach files" onClick={() => pickFiles(attach)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m21 12-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3" />
           </svg>
         </button>
         {working ? (
-          <button type="button" className="threaded-mini-stop" data-failed={stopFailed || undefined} disabled={stopping} title={stopFailed ? "Not stopped. Try again" : stopping ? "Stopping" : "Stop run"} aria-label="Stop run" onClick={stop}>
+          <button type="button" className="threaded-mini-stop" data-failed={stopFailed || undefined} disabled={stopping} data-threaded-tip={stopFailed ? "Not stopped. Try again" : stopping ? "Stopping" : "Stop run"} aria-label="Stop run" onClick={stop}>
             <Icon name="Square" aria-hidden />
           </button>
         ) : null}
         {/* While it works, the send button appears for a draft, which queues. Never a submit button: the model control beside it must not send. */}
         {!working || text.trim() || hasFiles ? (
-          <button type="button" className="threaded-mini-send" disabled={sending || uploading || (!text.trim() && !hasFiles)} title={failed ? "Not sent. Try again" : uploading ? "Uploading" : working ? "Queue" : "Send"} aria-label={working ? "Queue" : "Send"} onClick={send}>
+          <button type="button" className="threaded-mini-send" disabled={sending || uploading || (!text.trim() && !hasFiles)} data-threaded-tip={failed ? "Not sent. Try again" : uploading ? "Uploading" : working ? "Queue" : "Send"} aria-label={working ? "Queue" : "Send"} onClick={send}>
             <Icon name="CornerDownLeft" aria-hidden />
           </button>
         ) : null}

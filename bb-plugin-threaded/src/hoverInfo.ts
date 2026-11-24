@@ -26,12 +26,22 @@ export function shortPath(path: string | null | undefined) {
 
 type Member = { id: string; parentThreadId: string | null; isArchived?: boolean; updatedAt?: number };
 
-/** A thread's open children, newest first, cut to `limit`, with how many there are in all. */
-export function childrenOf<T extends Member>(threads: Iterable<T>, id: string, limit: number, isApart: (child: T) => boolean = () => false) {
+/** The open threads `belongs` picks, newest first, cut to `limit`, with how many there are in all. */
+function familyOf<T extends Member>(threads: Iterable<T>, belongs: (thread: T) => boolean, limit: number, isApart: (child: T) => boolean) {
   const all: T[] = [];
-  for (const thread of threads) if (thread.parentThreadId === id && !thread.isArchived) all.push(thread);
+  for (const thread of threads) if (belongs(thread) && !thread.isArchived) all.push(thread);
   all.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return { shown: all.slice(0, limit), total: all.length, apart: all.filter(isApart).length };
+}
+
+/** A thread's children. */
+export function childrenOf<T extends Member>(threads: Iterable<T>, id: string, limit: number, isApart: (child: T) => boolean = () => false) {
+  return familyOf(threads, (thread) => thread.parentThreadId === id, limit, isApart);
+}
+
+/** A project's top-level threads, the children of a project's card. */
+export function projectRootsOf<T extends Member & { projectId: string }>(threads: Iterable<T>, projectId: string, limit: number, isApart: (child: T) => boolean = () => false) {
+  return familyOf(threads, (thread) => thread.projectId === projectId && !thread.parentThreadId, limit, isApart);
 }
 
 /**
@@ -119,6 +129,14 @@ export function workingPath<T extends { id: string; parentThreadId: string | nul
   return lit;
 }
 
+/** The working path, plus the projects with a thread at work. */
+export function workingFacts<T extends { id: string; parentThreadId: string | null; projectId: string; isArchived: boolean }>(threads: Iterable<T>, works: (thread: T) => boolean) {
+  const all = [...threads];
+  const projects = new Set<string>();
+  for (const thread of all) if (!thread.isArchived && works(thread)) projects.add(thread.projectId);
+  return { lit: workingPath(all, works), projects };
+}
+
 const obj = (value: unknown) => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
 const text = (value: unknown) => (typeof value === "string" && value ? value : null);
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
@@ -152,6 +170,21 @@ export function clampPin(x: number, y: number, width: number, screenWidth: numbe
 }
 
 /** The style of a kept card; the `min` holds it on screen when the window shrinks, with no listener. */
+/** A tooltip: centred above it, under it when there is no room, its arrow on the button however it is pushed. */
+export function tooltipPlace(anchor: { left: number; top: number; width: number; bottom: number }, width: number, height: number, screenWidth: number) {
+  const gap = 7;
+  const edge = 6;
+  const mid = anchor.left + anchor.width / 2;
+  const left = Math.round(Math.max(edge, Math.min(mid - width / 2, screenWidth - width - edge)));
+  const above = anchor.top - height - gap >= edge;
+  return { left, top: Math.round(above ? anchor.top - height - gap : anchor.bottom + gap), arrow: Math.round(mid - left), side: above ? "above" : "below" };
+}
+
+/** How far a card floated from the sidebar is pushed away from it. */
+export const PIN_PUSH = 36;
+/** Where a floated card comes to rest: pushed right as far as the window leaves room, never back left. */
+export const pushedX = (x: number, width: number, screenWidth: number) => Math.max(x, Math.min(x + PIN_PUSH, screenWidth - width - 8));
+
 export const pinPlace = (x: number, y: number) => ({
   left: `min(${x}px, calc(100vw - ${PIN_MARGIN}px))`,
   top: `min(${y}px, calc(100vh - ${PIN_BAR}px))`,

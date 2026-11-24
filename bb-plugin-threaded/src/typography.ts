@@ -19,6 +19,13 @@ export function fontFamily(choice: string, name: string) {
   return /[,"']/.test(typed) ? typed : `"${typed}", system-ui, sans-serif`;
 }
 
+/** The Project text settings alone, for a project title drawn outside the list. */
+export function projectLook(values: Values): TextLook {
+  const { vars, attrs } = textLook(values);
+  const only = (from: Record<string, string>, prefix: string) => Object.fromEntries(Object.entries(from).filter(([key]) => key.startsWith(prefix)));
+  return { vars: only(vars, "--threaded-project-"), attrs: only(attrs, "data-project-") };
+}
+
 export type TextLook = { vars: Record<string, string>; attrs: Record<string, string> };
 
 export function textLook(values: Values): TextLook {

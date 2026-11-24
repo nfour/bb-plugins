@@ -3,6 +3,7 @@ import { useSyncExternalStore, useRef } from "react";
 import { useSettings } from "@get-bb/plugin-sdk/app";
 import { NoticeDock } from "./NoticeBox";
 import { setPanelOpen } from "./Panel";
+import { SearchIcon } from "./SearchIcon";
 import { readBoolean, readChoice } from "./shared";
 
 let query = "";
@@ -28,19 +29,14 @@ function SearchBox() {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="threaded-search">
-      <svg
+      <SearchIcon
         className="threaded-search-icon"
-        viewBox="0 0 16 16"
-        role="presentation"
         onMouseDown={(event) => {
           // Otherwise the press takes focus straight back off the input.
           event.preventDefault();
           input.current?.focus();
         }}
-      >
-        <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
-        <path d="M10.5 10.5 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      </svg>
+      />
       <input
         ref={input}
         type="text"
@@ -55,11 +51,11 @@ function SearchBox() {
         }}
       />
       {text ? (
-        <button type="button" aria-label="Clear search" title="Clear search" onClick={() => setQuery("")}>
+        <button type="button" aria-label="Clear search" data-threaded-tip="Clear search" onClick={() => setQuery("")}>
           ✕
         </button>
       ) : null}
-      <button type="button" className="threaded-search-cog" aria-label="Threaded settings" title="Threaded settings" onClick={() => setPanelOpen(true)}>
+      <button type="button" className="threaded-search-cog" aria-label="Threaded settings" data-threaded-tip="Threaded settings" onClick={() => setPanelOpen(true)}>
         <svg viewBox="0 0 16 16" role="presentation" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
           <path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14" />
           <circle cx="10.5" cy="4.5" r="2" />

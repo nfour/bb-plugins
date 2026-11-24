@@ -1,4 +1,4 @@
-// Super Pin and Settle in bb's thread menus, offered only while Threaded is the list on the page.
+// Threaded's entries in bb's thread menus, offered only while Threaded is the list on the page.
 import { restsSettled } from "./store";
 import { useSyncExternalStore } from "react";
 import {
@@ -9,7 +9,7 @@ import {
   type PluginThreadActionRegistration,
 } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { store } from "./List";
+import { store } from "./threads";
 import { setPanelOpen } from "./Panel";
 import { parentCandidates } from "./parents";
 import { readBoolean, type Change, type SavedState } from "./shared";

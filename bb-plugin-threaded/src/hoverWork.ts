@@ -9,7 +9,7 @@ const obj = (value: unknown) => (typeof value === "object" && value !== null ? (
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
-/** A reply as one plain paragraph: no code, markup or line breaks, short enough for three lines. */
+/** A reply as one plain paragraph: no code, markup or line breaks, cut to `REPLY_LENGTH`. */
 export function replyPreview(reply: string) {
   const plain = reply
     .replace(/<details[\s\S]*?<\/details>/gi, " ")

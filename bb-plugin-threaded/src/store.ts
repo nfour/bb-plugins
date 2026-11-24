@@ -36,8 +36,13 @@ export const isTasked = ({ activity }: Pick<StoreThread, "activity">) => !!activ
 /** Waits on the reader's answer, or failed and has not been read. */
 export const needsYou = (thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread">) => thread.hasPendingInteraction || (thread.status === "error" && thread.isUnread === true);
 
-/** The one thing a thread most needs noticed for: the same order a row's status follows, so every count agrees. */
-export type AttentionKind = "asking" | "working" | "failed" | "tasks" | "unread";
+/**
+ * The one thing a thread most needs noticed for, most pressing first. A new kind goes in `ATTENTION_KINDS` and here;
+ * the compiler then asks for its icon (`KIND_ICONS` in `Spinner.tsx`) and its words (`KIND_WORDS` in `projectActivity.ts`).
+ * A row's word is `statusWord` in `layout.ts`, which keeps this order.
+ */
+export const ATTENTION_KINDS = ["asking", "working", "failed", "tasks", "unread"] as const;
+export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 export function attentionKind(thread: StoreThread, settled: Readonly<Record<string, number>>): AttentionKind | null {
   if (thread.hasPendingInteraction) return "asking";
   if (isWorking(thread)) return "working";

@@ -4,13 +4,14 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyn
 import { createPortal } from "react-dom";
 import { Markdown, experimental_useSidebarThreads, useBbNavigate, useRealtime, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { ancestorsOf, workingPath, aimsAtCard, startGlide } from "./hoverInfo";
-import { CrumbRow } from "./hoverParts";
+import { aimsAtCard, startGlide } from "./hoverInfo";
+import { CrumbRow, LiveTitle } from "./hoverParts";
+import { BellIcon } from "./PanelIcons";
 import { ageLabel, titleColors } from "./layout";
-import { store } from "./List";
+import { store, useThread } from "./threads";
 import { EMPTY_HEAD, NOTICES_CHANNEL, NOTICE_CHUNK, noticeAt, type Notice, type NoticeChange, type NoticeHead, plainNotice } from "./notices";
 import { readBoolean, readNumber, readText } from "./shared";
-import { isWorking } from "./store";
+import { } from "./store";
 
 const ROW_ONE = 30;
 const ROW_TWO = 52;
@@ -107,7 +108,7 @@ const subscribeTip = (listener: () => void) => {
 function NoticeCrumbs({ threadId, go }: { threadId: string; go: (id: string) => void }) {
   const { projects } = experimental_useSidebarThreads();
   const { values } = useSettings();
-  const thread = store.getThread(threadId);
+  const thread = useThread(threadId);
   if (!thread) return null;
   const colors = store.getSaved().projects.colors;
   const color = colors[thread.projectId] ?? titleColors(projects, colors).get(thread.projectId);
@@ -115,10 +116,8 @@ function NoticeCrumbs({ threadId, go }: { threadId: string; go: (id: string) => 
     <div className="threaded-notice-crumbs" style={{ "--threaded-hover-color": color ?? "var(--foreground)" } as CSSProperties} onClick={(event) => event.stopPropagation()}>
       <CrumbRow
         project={projects.find((item) => item.id === thread.projectId)}
-        projectWorks={[...store.threads()].some((other) => other.projectId === thread.projectId && !other.isArchived && isWorking(other))}
-        parents={ancestorsOf((other) => store.getThread(other), thread, MAX_CRUMB_PARENTS)}
-        thread={thread}
-        lit={workingPath(store.threads(), isWorking)}
+        threadId={threadId}
+        maxParents={MAX_CRUMB_PARENTS}
         go={go}
         phase={readBoolean(values, "phaseLines")}
         icons={readBoolean(values, "projectIcons")}
@@ -318,7 +317,7 @@ function NoticeList() {
               </>
             ) : (
               <>
-                <span className="threaded-notice-title">{(notice?.threadId && store.getThread(notice.threadId)?.displayTitle) || notice?.title || ""}</span>
+                <span className="threaded-notice-title">{notice?.threadId ? <LiveTitle id={notice.threadId} fallback={notice.title ?? ""} /> : notice?.title ?? ""}</span>
                 {notice?.body ? <span className="threaded-notice-body">{plainNotice(notice.body)}</span> : <span className="threaded-notice-rest" />}
                 {notice ? <time>{ageLabel(notice.at, now)}</time> : null}
               </>
@@ -335,16 +334,13 @@ function NoticeBell({ open, toggle }: { open: boolean; toggle: () => void }) {
   useVersion();
   const unseen = open ? 0 : head.unseen;
   return (
-    <button type="button" className="threaded-notice-bell" aria-expanded={open} aria-label={unseen ? `Notifications, ${unseen} unseen` : "Notifications"} title="Notifications" onClick={toggle}>
-      <svg viewBox="0 0 16 16" role="presentation" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 7a4 4 0 0 1 8 0c0 3 1.300 4 1.300 4H2.700S4 10 4 7zM6.700 13.500a1.500 1.500 0 0 0 2.600 0" />
-      </svg>
+    <button type="button" className="threaded-notice-bell" aria-expanded={open} aria-label={unseen ? `Notifications, ${unseen} unseen` : "Notifications"} data-threaded-tip="Notifications" onClick={toggle}>
+      <BellIcon />
       {unseen ? <i>{unseen > 99 ? "99+" : unseen}</i> : null}
     </button>
   );
 }
 
-/** The search row with the bell, and the box that opens off the bell like a tab, on the list's side of it. */
 /** The last known open state, so a remount draws the box at once. Saved in plugin storage, like folds. */
 let openNow: boolean | null = null;
 

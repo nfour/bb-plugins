@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WORK_STEP, workStamp, tipPlace, agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath, clampPin, messageHref } from "./hoverInfo.ts";
+import { tooltipPlace, workingFacts, PIN_PUSH, pushedX, WORK_STEP, workStamp, tipPlace, agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath, clampPin, messageHref } from "./hoverInfo.ts";
 
 test("the card touches the sidebar and stays on a narrow screen", () => {
   assert.equal(cardLeft(320, 440, 1400), 320);
@@ -166,4 +166,26 @@ test("a working thread's git is read once a minute, and again when the turn ends
   assert.equal(workStamp(start, true), workStamp(start + WORK_STEP - 1, true));
   assert.notEqual(workStamp(start, true), workStamp(start + WORK_STEP, true));
   assert.notEqual(workStamp(start + 5, true), workStamp(start + 5, false));
+});
+
+test("a floated card is pushed right as far as the window allows, never left", () => {
+  assert.equal(pushedX(300, 460, 1400), 300 + PIN_PUSH);
+  assert.equal(pushedX(930, 460, 1400), 932);
+  assert.equal(pushedX(1000, 460, 1400), 1000);
+});
+
+test("a tooltip sits above its element with its arrow on the button", () => {
+  const button = { left: 100, top: 200, width: 24, bottom: 222 };
+  assert.deepEqual(tooltipPlace(button, 80, 24, 1400), { left: 72, top: 169, arrow: 40, side: "above" });
+  assert.equal(tooltipPlace({ ...button, top: 10, bottom: 32 }, 80, 24, 1400).side, "below");
+  const pushed = tooltipPlace({ ...button, left: 10 }, 80, 24, 1400);
+  assert.equal(pushed.left, 6);
+  assert.equal(pushed.arrow, 16);
+});
+
+test("working facts light the path up to the root and skip archived work for its project", () => {
+  const row = (id: string, parentThreadId: string | null, projectId: string, isArchived = false) => ({ id, parentThreadId, projectId, isArchived });
+  const facts = workingFacts([row("root", null, "a"), row("kid", "root", "a"), row("old", null, "b", true)], (thread) => thread.id === "kid" || thread.id === "old");
+  assert.deepEqual([...facts.lit].sort(), ["kid", "old", "root"]);
+  assert.deepEqual([...facts.projects], ["a"]);
 });

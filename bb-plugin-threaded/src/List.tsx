@@ -1,3 +1,4 @@
+import { useTooltips } from "./tooltip";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -15,7 +16,7 @@ import { attachDrag } from "./drag";
 import { changeOf, resolveDrop, stepDrop, type Drop, type DropContext } from "./drop";
 import { ProjectMenu, openProjectMenu } from "./ProjectMenu";
 import { CleanNoteHost, HoverHost, attachHover, rowActions } from "./Hover";
-import { CountsOn, NamesOn, NeedsTitleOn, SuperTitleOn, GuideLines, IconsOn, Header, Row, Stub, UNSEEN, sectionTitle, type Toggle } from "./Items";
+import { CountsOn, NamesOn, SmallCapsOn, NeedsTitleOn, SuperTitleOn, GuideLines, IconsOn, Header, Row, Stub, UNSEEN, sectionTitle, type Toggle } from "./Items";
 import { attachFade } from "./fade";
 import { attachProjectActivity } from "./projectActivity";
 import { derivePaint, guidePaint, livePaths } from "./guides";
@@ -29,10 +30,11 @@ import { collapse, expand } from "./foldMotion";
 import { setSpinnerStyle } from "./Spinner";
 import { buildLayout, type Item } from "./layout";
 import { CHANNEL, FULL_EXTRA, SETTINGS, readBoolean, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
-import { createStore, isWorking, restsSettled } from "./store";
+import { isWorking, restsSettled } from "./store";
+import { store } from "./threads";
 import { JUMP_ROWS, gapNav, keptIndexes } from "./window";
 
-export const store = createStore<PluginSidebarThread>();
+export { store };
 // Automated pages only: the budget probes read the store from here.
 if (navigator.webdriver) (window as unknown as { __threaded: unknown }).__threaded = store;
 
@@ -480,7 +482,8 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   const childUnit = readChoice(values, "capChildUnit");
   if (!ready) return null;
   if (only && items.length === 0) return <div className="threaded-search-empty">No threads match</div>;
-  return <IconsOn.Provider value={readBoolean(values, "projectIcons")}><NamesOn.Provider value={readBoolean(values, "sectionNames")}><NeedsTitleOn.Provider value={readBoolean(values, "needsTitle")}><SuperTitleOn.Provider value={readBoolean(values, "superTitle")}><CountsOn.Provider value={readBoolean(values, "showCounts")}><Windowed rowButtons={readBoolean(values, "rowButtons")} fade={readBoolean(values, "activityFade") ? readNumber(values, "fadeHours") : 0} items={items} full={full} hover={readBoolean(values, "hoverCard")} itemHeight={readNumber(values, "rowHeight") + (full ? FULL_EXTRA : 0)} indent={readNumber(values, "indent")} guides={readBoolean(values, "guideLines")} phase={readBoolean(values, "phaseLines")} motion={readBoolean(values, "foldMotion")} stick={readBoolean(values, "stickWorking")} text={text} searching={only !== null} capView={capped && capUnit === "view" ? readNumber(values, "capView") : 0} capPixels={capped && capUnit === "pixels" ? readNumber(values, "capPixels") : 0} childView={childCapped && childUnit === "view" ? readNumber(values, "capChildView") : 0} childPixels={childCapped && childUnit === "pixels" ? readNumber(values, "capChildPixels") : 0} sort={sort} toggle={toggle} onNavigate={onNavigate} /></CountsOn.Provider></SuperTitleOn.Provider></NeedsTitleOn.Provider></NamesOn.Provider></IconsOn.Provider>;
+  const smallCaps = (["project", "section", "thread"] as const).filter((target) => readChoice(values, `${target}Case`) === "minis").join(" ");
+  return <SmallCapsOn.Provider value={smallCaps}><IconsOn.Provider value={readBoolean(values, "projectIcons")}><NamesOn.Provider value={readBoolean(values, "sectionNames")}><NeedsTitleOn.Provider value={readBoolean(values, "needsTitle")}><SuperTitleOn.Provider value={readBoolean(values, "superTitle")}><CountsOn.Provider value={readBoolean(values, "showCounts")}><Windowed rowButtons={readBoolean(values, "rowButtons")} fade={readBoolean(values, "activityFade") ? readNumber(values, "fadeHours") : 0} items={items} full={full} hover={readBoolean(values, "hoverCard")} itemHeight={readNumber(values, "rowHeight") + (full ? FULL_EXTRA : 0)} indent={readNumber(values, "indent")} guides={readBoolean(values, "guideLines")} phase={readBoolean(values, "phaseLines")} motion={readBoolean(values, "foldMotion")} stick={readBoolean(values, "stickWorking")} text={text} searching={only !== null} capView={capped && capUnit === "view" ? readNumber(values, "capView") : 0} capPixels={capped && capUnit === "pixels" ? readNumber(values, "capPixels") : 0} childView={childCapped && childUnit === "view" ? readNumber(values, "capChildView") : 0} childPixels={childCapped && childUnit === "pixels" ? readNumber(values, "capChildPixels") : 0} sort={sort} toggle={toggle} onNavigate={onNavigate} /></CountsOn.Provider></SuperTitleOn.Provider></NeedsTitleOn.Provider></NamesOn.Provider></IconsOn.Provider></SmallCapsOn.Provider>;
 });
 
 type BodyProps = { onNavigate: () => void };
@@ -539,6 +542,7 @@ const noteTitle = (id: string) => store.getThread(id)?.displayTitle;
 
 /** The only component that reads bb's thread list. It feeds the store and hands stable props down. */
 export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListProps) {
+  useTooltips();
   const { threads, projects } = experimental_useSidebarThreads();
   // First paint: the effects below have not run yet, so read this render's array.
   if (store.size === 0 && threads.length > 0) store.ingest(threads);

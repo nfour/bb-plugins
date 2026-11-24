@@ -1,4 +1,4 @@
-// The controls for one set of section defaults, in the settings panel and on a project's card.
+// The controls for one set of sections, in the settings panel: the defaults, and a project's own.
 import { moveSection } from "./projectStats";
 import { SECTIONS, withSection, type Section, type SectionConfig } from "./shared";
 

@@ -1,4 +1,4 @@
-// What the list shows, as one flat array of items of equal height. Pure.
+// What the list shows, as one flat array of items. Pure.
 import { ALL_PROJECTS, DEFAULT_SECTIONS, type ActiveSort, type SavedState, type Section } from "./shared.ts";
 import { isTasked, isWorking, needsYou, restsSettled, type StoreThread } from "./store.ts";
 

@@ -7,8 +7,8 @@ type ThreadLink = { id: string; parentThreadId?: string | null };
 
 /**
  * What a row's lines show, as a string so an unchanged row compares equal:
- * "<above><below>:<rail levels on the path>". `above` is its own line down to its elbow,
- * and the elbow when the row is on the path itself. A trailing "^" lights the line from its icon down to its children.
+ * "<above><below><elbow>:<rail levels on the path>", the first three 0 or 1. `above` is its own line down to its elbow.
+ * A trailing "^" lights the line from its icon down to its children.
  */
 export type Paint = string;
 export const QUIET: Paint = "000:";

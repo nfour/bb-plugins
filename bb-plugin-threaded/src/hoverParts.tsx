@@ -1,10 +1,11 @@
-// The small pieces a hover card is drawn from. No state of their own beyond a tooltip or a fold.
-import { ThreadGlyph } from "./Spinner";
+// The small pieces a hover card is drawn from. Status icons come from `Spinner.tsx`, so they match the list.
+import { ThreadStatus } from "./Spinner";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { experimental_Icon as Icon, experimental_ProviderIcon as ProviderIcon, experimental_ProviderModelPicker as ModelPicker, experimental_ThreadRowMetadata as RowMetadata, useSidebarThreadRowStatus, type PluginSidebarThread, useSdk } from "@get-bb/plugin-sdk/app";
+import { experimental_Icon as Icon, experimental_ProviderIcon as ProviderIcon, experimental_ProviderModelPicker as ModelPicker, experimental_ThreadRowMetadata as RowMetadata, type PluginSidebarThread, useSdk } from "@get-bb/plugin-sdk/app";
 import type { PluginSidebarProject } from "@get-bb/plugin-sdk/app";
-import { IconsOn, ProjectIcon } from "./Items";
-import { agentName, shortCount } from "./hoverInfo";
+import { IconsOn, ProjectIcon, ProjectName } from "./Items";
+import { agentName, ancestorsOf, shortCount } from "./hoverInfo";
+import { store, useThread, useWorkingFacts } from "./threads";
 import { ageLabel, statusWord } from "./layout";
 import type { ThreadDetails, WorkPullRequest } from "./shared";
 import { checksWord, prStateWord, reviewWord } from "./hoverWork";
@@ -17,9 +18,9 @@ export const ago = (at: number | undefined, now: number) => (at === undefined ? 
 
 export function Act({ icon, label, title, on, disabled, onClick }: { icon: string | ReactNode; label?: string; title: string; on?: boolean; disabled?: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void }) {
   return (
-    <button type="button" className="threaded-hover-act" title={title} data-on={on || undefined} disabled={disabled} aria-label={label ? undefined : title} onClick={onClick}>
+    <button type="button" className="threaded-hover-act" data-threaded-tip={title} data-on={on || undefined} disabled={disabled} aria-label={title} onClick={onClick}>
       {typeof icon === "string" ? <Icon name={icon} aria-hidden /> : icon}
-      {label ? <span>{label}</span> : null}
+      {label ? <span className="threaded-hover-act-label">{label}</span> : null}
     </button>
   );
 }
@@ -28,7 +29,7 @@ export function Act({ icon, label, title, on, disabled, onClick }: { icon: strin
 export function Chip({ icon, title, keep, children }: { icon?: string; title: string; keep?: boolean; children: ReactNode }) {
   if (children === null || children === undefined || children === "") return null;
   return (
-    <span className="threaded-hover-chip" data-keep={keep || undefined} title={title}>
+    <span className="threaded-hover-chip" data-keep={keep || undefined} data-threaded-tip={title}>
       {icon ? <Icon name={icon} aria-hidden /> : null}
       <span>{children}</span>
     </span>
@@ -53,7 +54,7 @@ export function AgentChip({ thread, info }: { thread: Thread; info: ThreadDetail
   const environmentId = thread.environment?.id;
   if (info?.model) {
     return (
-      <span className="threaded-hover-agent" title={info.model}>
+      <span className="threaded-hover-agent" data-threaded-tip={info.model}>
         <ModelPicker
           disabled
           allowProviderChange={false}
@@ -65,64 +66,57 @@ export function AgentChip({ thread, info }: { thread: Thread; info: ThreadDetail
     );
   }
   return (
-    <span className="threaded-hover-chip" title="Agent">
+    <span className="threaded-hover-chip" data-threaded-tip="Agent">
       <ProviderIcon providerKind="agent" provider={{ id: thread.providerId }} />
       <span>{info ? agentName(thread.providerId) : LOADING}</span>
     </span>
   );
 }
 
-function CrumbGlyph({ thread }: { thread: Thread }) {
-  const rowStatus = useSidebarThreadRowStatus(thread.id);
-  return (
-    <span className="threaded-glyph">
-      <ThreadGlyph indicator={thread.indicator} rowStatus={rowStatus} size="compact" />
-    </span>
-  );
-}
-
-/** project — parents — thread, each opening its thread. `children` replaces the last crumb, for renaming it. */
-export function CrumbRow({ project, projectWorks, parents, thread, lit, go, phase, icons, children }: { project: PluginSidebarProject | undefined; projectWorks: boolean; parents: readonly Thread[]; thread: Thread; lit: ReadonlySet<string>; go: (id: string) => void; phase: boolean; icons: boolean; children?: ReactNode }) {
+/** project — parents — thread, each opening its thread. Reads them all by id, so it stays current wherever it is reused. `children` replaces the last crumb, for renaming it. */
+export function CrumbRow({ project, threadId, maxParents, go, phase, icons, children }: { project: PluginSidebarProject | undefined; threadId: string; maxParents: number; go: (id: string) => void; phase: boolean; icons: boolean; children?: ReactNode }) {
+  const thread = useThread(threadId);
+  const { lit, projects } = useWorkingFacts();
+  if (!thread) return null;
+  const parents = ancestorsOf((other) => store.getThread(other), thread, maxParents);
   return (
     <div className="threaded-hover-crumbs" data-phase={phase ? "" : undefined}>
       {project ? (
-        <span className="threaded-hover-project" data-live={projectWorks || undefined} title={`Project ${project.name}`}>
+        <span className="threaded-hover-project" data-live={projects.has(thread.projectId) || undefined} data-threaded-tip={`Project ${project.name}`}>
           <IconsOn.Provider value={icons}>
             <ProjectIcon projectId={project.id} title={project.name} />
           </IconsOn.Provider>
-          <span>{project.name}</span>
+          <ProjectName name={project.name} />
           <i data-lit={lit.has((parents[0] ?? thread).id) || undefined} aria-label="contains">—</i>
         </span>
       ) : null}
       {parents.map((parent, index) => (
         <span key={parent.id} className="threaded-hover-parent">
-          <Crumb thread={parent} lit={lit.has(parent.id)} go={go} />
+          <Crumb id={parent.id} go={go} />
           <i data-lit={lit.has((parents[index + 1] ?? thread).id) || undefined} aria-label="contains">—</i>
         </span>
       ))}
-      {children ?? <Crumb thread={thread} lit={lit.has(thread.id)} go={go} current />}
+      {children ?? <Crumb id={thread.id} go={go} current />}
     </div>
   );
 }
 
-/** The row's own status icon, animated the same way, beside a status in the card. */
-export function StatusIcon({ thread, tone }: { thread: Thread; tone: string }) {
-  const rowStatus = useSidebarThreadRowStatus(thread.id);
-  return (
-    <span className="threaded-glyph threaded-status-icon" data-tone={tone}>
-      <ThreadGlyph indicator={thread.indicator} rowStatus={rowStatus} size="compact" />
-    </span>
-  );
-}
-
 /** A title in the crumbs opens its thread, the card's own included. */
-export function Crumb({ thread, lit, go, current }: { thread: Thread; lit: boolean; go: (id: string) => void; current?: boolean }) {
+export function Crumb({ id, go, current }: { id: string; go: (id: string) => void; current?: boolean }) {
+  const thread = useThread(id);
+  const { lit } = useWorkingFacts();
+  if (!thread) return null;
   return (
-    <button type="button" className="threaded-hover-crumb" data-current={current ? "" : undefined} data-lit={lit || undefined} title={`${thread.displayTitle}\nOpen thread`} onClick={() => go(thread.id)}>
-      <CrumbGlyph thread={thread} />
+    <button type="button" className="threaded-hover-crumb" data-current={current ? "" : undefined} data-lit={lit.has(id) || undefined} data-threaded-tip={thread.displayTitle} onClick={() => go(id)}>
+      <ThreadStatus id={id} />
       <span className="threaded-hover-crumb-title">{thread.displayTitle}</span>
     </button>
   );
+}
+
+/** A thread's current title, or `fallback` once the thread is gone. */
+export function LiveTitle({ id, fallback }: { id: string; fallback: string }) {
+  return <>{useThread(id)?.displayTitle || fallback}</>;
 }
 
 /** The card's own title, editable. Enter or leaving the box saves, Escape keeps the old title; a failed save stays open. */
@@ -150,14 +144,14 @@ export function TitleEdit({ thread, onDone }: { thread: Thread; onDone: () => vo
   };
   return (
     <span className="threaded-hover-crumb threaded-hover-title-edit" data-current="" data-failed={state === "failed" || undefined}>
-      <CrumbGlyph thread={thread} />
+      <ThreadStatus id={thread.id} />
       <input
         ref={input}
         value={draft}
         readOnly={state === "saving"}
         maxLength={200}
         aria-label={`Rename ${thread.displayTitle}`}
-        title={state === "failed" ? "Could not rename this thread" : undefined}
+        data-threaded-tip={state === "failed" ? "Could not rename this thread" : undefined}
         onChange={(event) => {
           setDraft(event.currentTarget.value);
           if (state === "failed") setState("edit");
@@ -196,7 +190,7 @@ export function PrWidget({ thread, prs, open, toggle }: { thread: Thread; prs: r
     >
       {own ? <RowMetadata thread={thread} /> : null}
       {!own || prs.length > 1 ? <span className="threaded-hover-pr-count">{own ? `+${prs.length - 1}` : `${prs.length} PR${prs.length === 1 ? "" : "s"}`}</span> : null}
-      <button type="button" aria-expanded={open} aria-label={open ? "Hide pull requests" : "Show pull requests"} title={open ? "Hide pull requests" : "Show pull requests"}>
+      <button type="button" aria-expanded={open} aria-label={open ? "Hide pull requests" : "Show pull requests"} data-threaded-tip={open ? "Hide pull requests" : "Show pull requests"}>
         <Icon name="ChevronDown" aria-hidden />
       </button>
     </span>
@@ -207,29 +201,47 @@ export function PrRow({ pr, open }: { pr: WorkPullRequest; open: (url: string) =
   const checks = checksWord(pr);
   const review = reviewWord(pr.review);
   return (
-    <button type="button" className="threaded-hover-prrow" title={`#${pr.number} ${pr.title}`} onClick={() => open(pr.url)}>
+    <button type="button" className="threaded-hover-prrow" data-threaded-tip={`#${pr.number} ${pr.title}`} onClick={() => open(pr.url)}>
       <i data-state={pr.state} />
       <span className="threaded-hover-prnum">#{pr.number}</span>
       <span className="threaded-hover-prtitle">{pr.title}</span>
       {pr.files > 0 ? (
-        <span className="threaded-hover-diff" title={`${pr.files} file${pr.files === 1 ? "" : "s"} against its base`}>
+        <span className="threaded-hover-diff" data-threaded-tip={`${pr.files} file${pr.files === 1 ? "" : "s"} against its base`}>
           <b>+{shortCount(pr.insertions)}</b> <u>−{shortCount(pr.deletions)}</u>
         </span>
       ) : null}
-      {checks ? <span className="threaded-hover-prcheck" data-checks={pr.checks} title="Checks">{checks}</span> : null}
-      {review ? <span className="threaded-hover-prmeta" title="Review">{review}</span> : null}
+      {checks ? <span className="threaded-hover-prcheck" data-checks={pr.checks} data-threaded-tip="Checks">{checks}</span> : null}
+      {review ? <span className="threaded-hover-prmeta" data-threaded-tip="Review">{review}</span> : null}
       <span className="threaded-hover-prmeta" data-state={pr.state}>{prStateWord(pr.state)}</span>
     </button>
   );
 }
 
-export function FamilyRow({ thread, now, go, apart }: { thread: Thread; now: number; go: (id: string) => void; apart: boolean }) {
+function FamilyRow({ id, now, go, apart }: { id: string; now: number; go: (id: string) => void; apart: boolean }) {
+  const thread = useThread(id);
+  if (!thread) return null;
   const status = statusWord(thread, now);
   return (
     <button type="button" className="threaded-hover-family" onClick={() => go(thread.id)}>
-      <span className="threaded-hover-dot" data-tone={status.tone} />
+      <ThreadStatus id={thread.id} />
       <span className="threaded-hover-family-title">{thread.displayTitle}</span>
       <span className="threaded-hover-family-status">{apart ? `In Settled · ${status.word}` : status.word}</span>
     </button>
+  );
+}
+
+/** The Children section of a thread's card and a project's card. */
+export function FamilySection({ family, isApart, now, go }: { family: { shown: Thread[]; total: number; apart: number }; isApart: (child: Thread) => boolean; now: number; go: (id: string) => void }) {
+  if (family.total === 0) return null;
+  return (
+    <section className="threaded-hover-section">
+      <h4>Children · {family.total}{family.apart > 0 ? ` · ${family.apart} in Settled` : ""}</h4>
+      <div className="threaded-hover-children">
+        {family.shown.map((child) => (
+          <FamilyRow key={child.id} id={child.id} now={now} go={go} apart={isApart(child)} />
+        ))}
+      </div>
+      {family.total > family.shown.length ? <small className="threaded-hover-more">{family.total - family.shown.length} more</small> : null}
+    </section>
   );
 }

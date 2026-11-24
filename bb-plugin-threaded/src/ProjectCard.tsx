@@ -1,26 +1,18 @@
-// The hover card of a project title: its actions, what is going on in it, and the settings that are the project's own.
-import { startGlide } from "./hoverInfo";
+// The hover card of a project title: its actions, what is going on in it, its colour and its top-level threads.
+import { projectRootsOf, startGlide } from "./hoverInfo";
+import { Act, FamilySection } from "./hoverParts";
 import { useLayoutEffect, useReducer, useRef, useEffect, type CSSProperties, type FocusEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { experimental_Icon as Icon, useBbNavigate, useRpc, useSettings, type PluginSidebarProject } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { ageLabel, isFolded, projectFoldKey, titleColors } from "./layout";
+import { ageLabel, isFolded, projectFoldKey, sectionOf, titleColors } from "./layout";
 import { ColorPick, setPanelOpen } from "./Panel";
 import { projectStats } from "./projectStats";
-import { FULL_EXTRA, readBoolean, readChoice, readNumber } from "./shared";
-import { store } from "./List";
-import { IconsOn, ProjectIcon } from "./Items";
+import { CARD_CHILDREN, FULL_EXTRA, readBoolean, readChoice, readNumber } from "./shared";
+import { store } from "./threads";
+import { IconsOn, ProjectIcon, ProjectName } from "./Items";
 import { PinBar, PinButton, pinLayer, pinStyle, raisePin, removePin, type Pinned } from "./PinnedCard";
 
-
-function Act({ icon, label, title, on, onClick }: { icon: string | ReactNode; label: string; title: string; on?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" className="threaded-hover-act" title={title} data-on={on || undefined} onClick={onClick}>
-      {typeof icon === "string" ? <Icon name={icon} aria-hidden /> : icon}
-      <span>{label}</span>
-    </button>
-  );
-}
 
 // Drawn here: this mark is not in bb's icon set.
 const REMOVE_ICON = (
@@ -30,7 +22,7 @@ const REMOVE_ICON = (
 );
 
 const Stat = ({ title, tone, children }: { title: string; tone?: string; children: ReactNode }) => (
-  <span className="threaded-project-stat" data-tone={tone} title={title}>
+  <span className="threaded-project-stat" data-tone={tone} data-threaded-tip={title}>
     {children}
   </span>
 );
@@ -71,6 +63,13 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
   const folded = isFolded(new Set(saved.folds), foldKey, false);
   const color = saved.projects.colors?.[id];
   const seeded = titleColors([project], saved.projects.colors ?? {}).get(id);
+  type Root = Parameters<typeof sectionOf>[0];
+  const inSettled = (child: Root) => sectionOf(child, saved.settled) === "settled";
+  const roots = projectRootsOf(store.threads(), id, CARD_CHILDREN, inSettled);
+  const openThread = (threadId: string) => {
+    if (!pin) close();
+    navigate.toThread(threadId);
+  };
   const hide = () => {
     close();
     if (pin) removePin(pin.key);
@@ -92,7 +91,7 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
       aria-label={project.name}
       data-pinned={pin ? "" : undefined}
       data-over-pins={!pin && readBoolean(values, "hoverAbovePins") ? "" : undefined}
-      style={{ ...(pin ? pinStyle(pin) : { left }), width, "--threaded-hover-row": `${rowHeight}px` } as CSSProperties}
+      style={{ ...(pin ? pinStyle(pin) : { left }), width, "--threaded-hover-row": `${rowHeight}px`, "--threaded-hover-color": color ?? seeded ?? "var(--foreground)" } as CSSProperties}
       onPointerEnter={pin ? undefined : onEnter}
       onPointerLeave={pin ? undefined : onLeave}
       onPointerDownCapture={pin ? raisePin : undefined}
@@ -132,11 +131,11 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
         />
       </div>
       <div className="threaded-hover-crumbs">
-        <span className="threaded-hover-project" title={`Project ${project.name}`}>
+        <span className="threaded-hover-project" data-threaded-tip={`Project ${project.name}`}>
           <IconsOn.Provider value>
             <ProjectIcon projectId={id} title={project.name} />
           </IconsOn.Provider>
-          <span>{project.name}</span>
+          <ProjectName name={project.name} />
         </span>
       </div>
       <div className="threaded-hover-chips">
@@ -153,6 +152,7 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
         <b>Colour</b>
         <ColorPick projectId={id} name={project.name} color={color} seeded={seeded} />
       </div>
+      {readBoolean(values, "hoverFamily") ? <FamilySection family={roots} isApart={inSettled} now={Date.now()} go={openThread} /> : null}
     </div>,
     pin ? pinLayer() : document.body,
   );

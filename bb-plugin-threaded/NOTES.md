@@ -38,6 +38,8 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 
 With Clean On Settle on, settling a real thread closes its terminals and stops its processes. Probes must not settle a thread that has either.
 
+Treat every write a probe triggers as saved, even a held request: settings, kept cards and folds have all reached the user's real state that way. Fake the state in the response and never press the control.
+
 Do not click a fold header either. A held `fold` request in a probe did not stop the fold being saved to the real list (seen 2026-11-23, cause not found); drive folds through a faked `state` answer instead.
 
 - A probe that moves a settings slider saves the user's real setting. Stop only after it has put the value back (a shortened panel probe left Row height at 40 on 2026-11-22; restored to 30).
@@ -86,3 +88,24 @@ The dragged item is held by key, not index: the list can rebuild during a drag. 
 ## Sections
 
 Pinned, Active, Settled. Off on Pinned or Active removes the header only: rows carry `bare` (`src/layout.ts`), come first under the project title, and drag, Alt+arrow and caps treat each bare list as its own. Off on Settled leaves the list. Working threads sit in Active.
+
+## Hover card layout
+
+`src/cardLayout.ts` reads the saved action and row lists: unknown names are dropped and anything new joins the end, so adding an action or row later needs no migration. Float, Pin, Super Pin, Settle, Rename, Split and More are the configurable actions; the limit actions appear only when a thread has hit a limit. Title cannot be turned off. Agent, model, effort and mode live in the Composer, so there is no Agent row. A floating card moves its actions into its drag bar unless Actions in the drag bar is off.
+
+## Changing something that shows in several places
+
+- A status icon: `ThreadGlyph` in `src/Spinner.tsx`. Rows, stubs, card crumbs, card children, the composer and fold pills all draw through it.
+- A new kind of status: `ATTENTION_KINDS` and `attentionKind` in `src/store.ts`; the compiler then asks for its icon and words. Add its word to `statusWord` in `src/layout.ts`.
+- A new setting: `SETTINGS` in `src/shared.ts`, whose comment lists the other places.
+- A new card action or row: `src/cardLayout.ts`, whose comment lists the other places.
+
+## Tooltips
+
+Never use the native `title` attribute on an element. Put `data-threaded-tip="text"` on it: `src/tooltip.ts` shows one tooltip for the whole plugin, above the element with an arrow (under it when there is no room), after 280 ms, at once when moving between elements. Line breaks in the text are kept. Surfaces that can be on the page without the list call `useTooltips()`.
+
+## Showing a thread
+
+A component that draws a thread takes its id and reads it from `src/threads.ts` (`useThread`, `useThreadIndicator`, `useWorkingFacts`). Never pass a thread object or its status down as a prop to something reusable: a parent that does not re-render leaves it showing the old status. `ThreadStatus`, `Crumb`, `CrumbRow`, `FamilyRow` and `LiveTitle` take only ids, so TypeScript refuses the old way.
+
+A project title outside the list's own header is always `ProjectName` (`src/Items.tsx`), so the Project text settings apply everywhere. Weight and size stay the surface's own until the user sets them.

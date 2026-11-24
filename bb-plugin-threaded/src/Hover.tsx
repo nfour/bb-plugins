@@ -1,20 +1,23 @@
-// The hover card. One listener on the list; a timer only while the pointer is deciding between a row and the card.
-// It renders nothing until it is open, then holds the thread's details and actions and stays while the pointer is on it.
-import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type Context, type CSSProperties, type MouseEvent } from "react";
+// The hover card and the card a kept one is drawn from. Its listeners sit on the list; a timer runs only while the
+// pointer is deciding between a row and the card. Rows and actions are arranged in `cardLayout.ts`.
+import { CARD_CHILDREN } from "./shared";
+import { ThreadStatus } from "./Spinner";
+import { CARD_ACTIONS, CARD_ROWS, readCardOff, readCardOrder, type CardAction, type CardRow } from "./cardLayout";
+import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type Context, type CSSProperties, type MouseEvent, Fragment, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { experimental_Icon as Icon, useBbNavigate, useRealtime, useRpc, useSettings, type PluginSidebarProject, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { aimsAtCard, ancestorsOf, cardLeft, cardTop, childrenOf, contextLabel, contextShare, workStamp, messageHref, refreshStamp, shortCount, shortPath, workingPath, startGlide } from "./hoverInfo";
+import { aimsAtCard, cardLeft, cardTop, childrenOf, contextLabel, contextShare, workStamp, messageHref, refreshStamp, shortCount, shortPath, startGlide } from "./hoverInfo";
 import { ageLabel, standsAlone, statusWord, titleColors, sectionOf } from "./layout";
-import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice } from "./shared";
+import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice, readText } from "./shared";
 import { familyEnvironments } from "./hoverWork";
 import { IconsOn, ProjectIcon, SuperPinIcon } from "./Items";
-import { addPin, callOutPin, clearPinLayer, getPins, isPinnedKey, MiniComposer, PinBar, PinButton, pinLayer, pinStyle, raisePin, removePin, setPinWriter, subscribePins, syncPins, type Pinned } from "./PinnedCard";
+import { addPin, callOutPin, clearPinLayer, getPins, isPinnedKey, MiniComposer, PinBar, pinLayer, pinStyle, raisePin, removePin, setPinWriter, subscribePins, syncPins, type Pinned, FLOAT_ICON } from "./PinnedCard";
 import { MessageTipHost } from "./MessageTip";
 import { ProjectCard } from "./ProjectCard";
 import { isWorking, type Store, restsSettled } from "./store";
 import { syncPhase } from "./phase";
-import { words, clock, ago, Act, Chip, ContextRing, AgentChip, Crumb, TitleEdit, LOADING, PrWidget, PrRow, FamilyRow, StatusIcon, CrumbRow } from "./hoverParts";
+import { words, clock, ago, Act, Chip, ContextRing, AgentChip, Crumb, TitleEdit, LOADING, PrWidget, PrRow, FamilySection, CrumbRow } from "./hoverParts";
 import { details, useDetails, useWork, refreshMessages, useMessages } from "./hoverData";
 
 const WIDTH = 300;
@@ -268,7 +271,7 @@ export function CleanNoteHost({ title }: { title: (id: string) => string | undef
 type Rpc = ReturnType<typeof useRpc<typeof rpcContract>>;
 type Thread = PluginSidebarThread;
 
-const MAX_CHILDREN = 5;
+
 const COPIED_MS = 1200;
 
 /** Pin, Super Pin and Settle, shared by the row buttons and the card. Each shows now and saves after. */
@@ -363,7 +366,7 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
   const [prsOpen, setPrsOpen] = useState<string | null>(null);
   useEffect(() => store.subscribeThread(thread.id, repaint), [store, thread.id]);
   useEffect(() => store.subscribeSaved(repaint), [store]);
-  // A working state anywhere under the crumbs changes which of them are lit.
+  // A child arriving or leaving changes the Children section.
   useEffect(() => store.subscribeLayout(repaint), [store]);
   useEffect(() => {
     if (!copied) return;
@@ -388,13 +391,10 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
   const superOn = readBoolean(values, "superPinsOn");
   const isSuper = superOn && saved.superPins.includes(id);
   const isSettled = restsSettled(thread, saved.settled);
-  const parents = ancestorsOf((other) => store.getThread(other), thread, MAX_PARENTS);
   // A settled child of an unsettled parent is listed in Settled, so the parent's row has no pill for it.
   const inSettled = (child: Thread) => sectionOf(child, saved.settled) === "settled" && standsAlone(child, thread, saved.settled);
-  const family = childrenOf(store.threads(), id, MAX_CHILDREN, inSettled);
+  const family = childrenOf(store.threads(), id, CARD_CHILDREN, inSettled);
   const status = statusWord(thread, now);
-  const lit = workingPath(store.threads(), isWorking);
-  const projectWorks = [...store.threads()].some((other) => other.projectId === thread.projectId && !other.isArchived && isWorking(other));
   const ports = store.getPorts(id) ?? [];
   const limit = store.getLimit(id);
   const env = thread.environment;
@@ -430,18 +430,18 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
   // The sidebar's own row height, so the card's lines sit level with the rows beside it.
   const rowHeight = readNumber(values, "rowHeight") + (readChoice(values, "density") === "full" ? FULL_EXTRA : 0);
   const marks = [isSuper && "Super Pin", thread.isPinned && "Pinned", isSettled && "Settled", env?.isWorktree && "Worktree"].filter(Boolean).join(", ");
-  // In the composer's second line, or on its own line when the composer is off.
-  const agentDetails = show("hoverAgent") ? (
+  // The composer's second line.
+  const agentDetails = (
     <>
       <AgentChip thread={thread} info={info} />
       <Chip icon="UserRound" title="Permission mode">{info?.mode ? words(info.mode) : null}</Chip>
       {share !== null && info ? (
-        <span className="threaded-hover-chip threaded-hover-context" title={`Context ${contextLabel(info)}`} role="img" aria-label={`Context ${contextLabel(info)}`}>
+        <span className="threaded-hover-chip threaded-hover-context" data-threaded-tip={`Context ${contextLabel(info)}`} role="img" aria-label={`Context ${contextLabel(info)}`}>
           <ContextRing share={share} />
         </span>
       ) : null}
     </>
-  ) : null;
+  );
   const nowWord = status.tone === "quiet" ? null : status.tone === "work" ? <span className="animate-shine">Working...</span> : status.word;
   const messageBox = useRef<HTMLDivElement>(null);
   // Follows the newest message unless the reader has scrolled up.
@@ -467,6 +467,230 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
     return startGlide(card);
   });
 
+  const actionOrder = readCardOrder(readText(values, "hoverActionOrder"), CARD_ACTIONS);
+  const actionsOff = readCardOff(readText(values, "hoverActionsOff"), CARD_ACTIONS);
+  const rowOrder = readCardOrder(readText(values, "hoverSectionOrder"), CARD_ROWS);
+  const actionsInBar = Boolean(pin) && show("hoverActionsInBar");
+  const actionNodes: Record<CardAction, ReactNode> = {
+    // Greyed on a kept card with its actions in their own row; in the drag bar it is left out.
+    float: (
+      <Act
+        icon={FLOAT_ICON}
+        label="Float"
+        title={pin ? "Already floating" : "Float this card on top"}
+        disabled={pin !== undefined && pin !== null}
+        onClick={(event) => {
+          const card = event.currentTarget.closest<HTMLElement>(".threaded-hover");
+          if (card) keepCard(id, card);
+        }}
+      />
+    ),
+    pin: <Act icon="Pin" label={thread.isPinned ? "Unpin" : "Pin"} title={thread.isPinned ? "Unpin" : "Pin in its project"} on={thread.isPinned} onClick={() => actions.pin(id)} />,
+    super: superOn ? <Act icon={<SuperPinIcon />} label="Super Pin" title={isSuper ? "Remove Super Pin" : "Super Pin"} on={isSuper} onClick={() => actions.superPin(id)} /> : null,
+    settle: <Act icon="Check" label={isSettled ? "Unsettle" : "Settle"} title={isSettled ? "Unsettle" : "Settle"} on={isSettled} onClick={() => actions.settle(id)} />,
+    rename: <Act icon="Edit" label="Rename" title="Rename this thread" on={renaming === id} onClick={() => setRenaming(id)} />,
+    split: (
+      <Act
+        icon="PanelRight"
+        label="Split"
+        title="Open in a split"
+        onClick={() => {
+          dismiss();
+          navigate.toThread(id, { split: true });
+        }}
+      />
+    ),
+    more: <Act icon="MoreHorizontal" label="More" title="All of bb's thread actions" disabled={!rowOf(id)} onClick={(event) => openFullMenu(id, event.clientX, event.clientY)} />,
+  };
+  const cardRows: Record<CardRow, ReactNode> = {
+    actions: (
+      <>
+      {show("hoverActions") ? (
+        <div className="threaded-hover-actions" data-icons={show("hoverActionLabels") ? undefined : ""}>
+          {actionOrder.filter((action) => !actionsOff.has(action) && !(action === "float" && actionsInBar)).map((action) => <Fragment key={action}>{actionNodes[action]}</Fragment>)}
+          {limit?.continueId ? <Act icon="Clock" label="Cancel" title="Cancel the scheduled Continue" onClick={() => void rpc.call("limit_cancel", { id }).catch(() => undefined)} /> : null}
+          {limit && !limit.continueId && !limit.retrying && limit.resetsAt !== null ? <Act icon="Clock" label="Continue" title="Continue after the limit resets" onClick={() => void rpc.call("limit_continue", { id, at: null }).catch(() => undefined)} /> : null}
+        </div>
+      ) : null}
+      </>
+    ),
+    title: (
+      <>
+      <CrumbRow project={project} threadId={id} maxParents={MAX_PARENTS} go={go} phase={show("phaseLines")} icons={show("projectIcons")}>
+        {renaming === id ? <TitleEdit thread={thread} onDone={() => setRenaming(null)} /> : <Crumb id={id} go={go} current />}
+      </CrumbRow>
+      </>
+    ),
+    times: (
+      <>
+      {show("hoverTimes") ? (
+        <div className="threaded-hover-chips">
+          <Chip icon="Clock" title={`Updated ${ago(thread.updatedAt, now)}`}>{ago(thread.updatedAt, now)}</Chip>
+          <Chip icon="Plus" title={`Created ${ago(thread.createdAt, now)}`}>{ago(thread.createdAt, now)}</Chip>
+          <Chip icon="MessageSquare" title="Turns">{info ? `${info.turns}${info.turnsCapped ? "+" : ""}` : LOADING}</Chip>
+          <Chip title="State">{marks || null}</Chip>
+          <Chip icon="Zap" title={limit?.message ?? "Limit"}>{limit ? (limit.resetsAt ? `Resets ${clock(limit.resetsAt)}` : "Rate limited") : null}</Chip>
+        </div>
+      ) : null}
+      </>
+    ),
+    location: (
+      <>
+      {show("hoverLocation") || show("hoverChanges") ? (
+        <div className="threaded-hover-chips">
+          {show("hoverLocation") ? (
+            <>
+              <Chip icon="Plug02" title="Host" keep>{thread.host?.name}</Chip>
+              <Chip icon="Folder" title={env?.path ?? "Folder"}>{shortPath(env?.path)}</Chip>
+              {branch ? (
+                <button type="button" className="threaded-hover-chip threaded-hover-copy" data-threaded-tip={`${branch}\nCopy branch name`} aria-label={`Copy branch name ${branch}`} onClick={() => copy("branch", branch)}>
+                  <Icon name={copied === "branch" ? "Check" : "GitBranch"} aria-hidden />
+                  <span>{copied === "branch" ? "Copied" : branch}</span>
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {show("hoverChanges") && work ? (
+            <span className="threaded-hover-end">
+              {work.changes ? (
+                <span className="threaded-hover-diff" data-threaded-tip={`${work.changes.files} uncommitted file${work.changes.files === 1 ? "" : "s"}`}>
+                  <b>+{shortCount(work.changes.insertions)}</b> <u>−{shortCount(work.changes.deletions)}</u>
+                </span>
+              ) : null}
+              <PrWidget thread={thread} prs={work.prs} open={showPrs} toggle={() => setPrsOpen(showPrs ? null : id)} />
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {showPrs && work ? (
+        <div className="threaded-hover-prs">
+          {work.prs.map((pr) => (
+            <PrRow key={pr.number} pr={pr} open={(url) => navigate.openUrl(url)} />
+          ))}
+        </div>
+      ) : null}
+      </>
+    ),
+    messages: (
+      <>
+      {show("hoverReply") ? (
+        // The frame carries the divider, so the scroller's fade never touches it.
+        <div className="threaded-hover-messages-frame">
+        <div
+          ref={messageBox}
+          className="threaded-hover-messages"
+          style={{ "--threaded-hover-messages": readChoice(values, "hoverMessagesUnit") === "pixels" ? `${readNumber(values, "hoverMessagesHeight")}px` : `${readNumber(values, "hoverMessagesView")}vh`, "--threaded-message-lines": readNumber(values, "hoverMessageLines") } as CSSProperties}
+          onScroll={(event) => {
+            const box = event.currentTarget;
+            followsEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+          }}
+        >
+          {latest === undefined ? <p className="threaded-hover-message" data-role="agent">{LOADING}</p> : null}
+          {history?.length === 0 && queue.length === 0 ? <p className="threaded-hover-message" data-role="agent">No messages yet</p> : null}
+          {history?.map((message, index) => (
+            <p
+              key={message.seq ?? index}
+              className="threaded-hover-message"
+              data-role={message.role}
+              data-link=""
+              role="link"
+              tabIndex={0}
+              data-threaded-tip={show("hoverMessageTip") ? undefined : message.text}
+              data-message-seq={show("hoverMessageTip") && message.seq !== null ? message.seq : undefined}
+              data-message-thread={id}
+              onClick={() => goToMessage(message.role === "question" || message.role === "answered" || message.role === "failed" ? null : message.seq)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                goToMessage(message.role === "question" || message.role === "answered" || message.role === "failed" ? null : message.seq);
+              }}
+            >
+              <span>
+                {message.role === "relay" ? <b className="threaded-hover-from">From {(message.fromThread ? store.getThread(message.fromThread)?.displayTitle : null) ?? "another thread"}</b> : null}
+                {message.label ? <b className="threaded-hover-from">{message.label}</b> : null}
+                {message.text}
+                {message.attached ? <small className="threaded-hover-attached">{message.attached}</small> : null}
+                {message.answer ? <b className="threaded-hover-answered"> → {message.answer}</b> : null}
+              </span>
+              {message.role === "question" ? <b className="threaded-hover-answer">Answer</b> : message.at === null ? null : (
+                <time className="threaded-hover-message-time" data-threaded-tip={new Date(message.at).toLocaleString()}>
+                  {ageLabel(message.at, Date.now())}
+                </time>
+              )}
+            </p>
+          ))}
+          {queue.length ? (
+            <div className="threaded-hover-queue">
+              {queue.map((message) => (
+                <p key={message.queuedId} className="threaded-hover-message" data-role="queued" data-failed={message.label === "Not sent" || undefined} data-threaded-tip={message.text}>
+                  <span>
+                    <b className="threaded-hover-from">{message.label}{message.sendAt ? ` ${new Date(message.sendAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</b>
+                    {message.text}
+                    {message.attached ? <small className="threaded-hover-attached">{message.attached}</small> : null}
+                  </span>
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        </div>
+      ) : null}
+      {nowWord && !show("hoverComposer") ? <div className="threaded-hover-now threaded-status" data-tone={status.tone}>{nowWord}</div> : null}
+      </>
+    ),
+    composer: (
+      <>
+      {show("hoverComposer") ? (
+        <MiniComposer
+          key={id}
+          id={id}
+          projectId={thread.projectId}
+          title={thread.displayTitle}
+          rows={readNumber(values, "hoverComposerRows")}
+          details={
+            <>
+              {agentDetails}
+              <span className="threaded-mini-now threaded-status" data-tone={status.tone}><ThreadStatus id={thread.id} tone={status.tone} />{nowWord ?? "Idle"}</span>
+            </>
+          }
+          working={isWorking(thread)}
+          onSent={() => {
+            followsEnd.current = true;
+            refreshMessages(id);
+          }}
+        />
+      ) : null}
+      </>
+    ),
+    ports: (
+      <>
+      {show("hoverPorts") && ports.length > 0 ? (
+        <section className="threaded-hover-section">
+          <h4>Ports</h4>
+          <div className="threaded-hover-ports">
+            {ports.map((item) => (
+              <span key={item.port} className="threaded-hover-port">
+                <button type="button" data-threaded-tip={`Open localhost:${item.port}`} onClick={() => navigate.openUrl(`http://localhost:${item.port}`)}>
+                  :{item.port} <small>{item.name}</small>
+                </button>
+                {item.pid !== null ? (
+                  <button type="button" aria-label={`Stop port ${item.port}`} data-threaded-tip="Stop" onClick={() => void rpc.call("port_stop", { id, port: item.port }).catch(() => undefined)}>
+                    ✕
+                  </button>
+                ) : null}
+              </span>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      </>
+    ),
+    children: (
+      <>
+      {show("hoverFamily") ? <FamilySection family={family} isApart={inSettled} now={now} go={go} /> : null}
+      </>
+    ),
+  };
   return createPortal(
     <div
       ref={node}
@@ -492,182 +716,8 @@ function Card({ store, thread: opened, projects, spot, pin }: { store: Store<Thr
             }
       }
     >
-      {pin ? <PinBar pin={pin} title={thread.displayTitle} /> : <PinButton onPin={(card) => keepCard(id, card)} />}
-      {show("hoverActions") ? (
-        <div className="threaded-hover-actions">
-          <Act icon="MoreHorizontal" title="All of bb's thread actions" disabled={!rowOf(id)} onClick={(event) => openFullMenu(id, event.clientX, event.clientY)} />
-          <Act icon="Pin" label={thread.isPinned ? "Unpin" : "Pin"} title={thread.isPinned ? "Unpin" : "Pin in its project"} on={thread.isPinned} onClick={() => actions.pin(id)} />
-          {superOn ? <Act icon={<SuperPinIcon />} label="Super Pin" title={isSuper ? "Remove Super Pin" : "Super Pin"} on={isSuper} onClick={() => actions.superPin(id)} /> : null}
-          <Act icon="Check" label={isSettled ? "Unsettle" : "Settle"} title={isSettled ? "Unsettle" : "Settle"} on={isSettled} onClick={() => actions.settle(id)} />
-          <Act icon="Edit" label="Rename" title="Rename this thread" on={renaming === id} onClick={() => setRenaming(id)} />
-          <Act
-            icon="PanelRight"
-            label="Split"
-            title="Open in a split"
-            onClick={() => {
-              dismiss();
-              navigate.toThread(id, { split: true });
-            }}
-          />
-          {limit?.continueId ? <Act icon="Clock" label="Cancel" title="Cancel the scheduled Continue" onClick={() => void rpc.call("limit_cancel", { id }).catch(() => undefined)} /> : null}
-          {limit && !limit.continueId && !limit.retrying && limit.resetsAt !== null ? <Act icon="Clock" label="Continue" title="Continue after the limit resets" onClick={() => void rpc.call("limit_continue", { id, at: null }).catch(() => undefined)} /> : null}
-        </div>
-      ) : null}
-      <CrumbRow project={project} projectWorks={projectWorks} parents={parents} thread={thread} lit={lit} go={go} phase={show("phaseLines")} icons={show("projectIcons")}>
-        {renaming === id ? <TitleEdit thread={thread} onDone={() => setRenaming(null)} /> : <Crumb thread={thread} lit={lit.has(id)} go={go} current />}
-      </CrumbRow>
-      {show("hoverTimes") ? (
-        <div className="threaded-hover-chips">
-          <Chip icon="Clock" title={`Updated ${ago(thread.updatedAt, now)}`}>{ago(thread.updatedAt, now)}</Chip>
-          <Chip icon="Plus" title={`Created ${ago(thread.createdAt, now)}`}>{ago(thread.createdAt, now)}</Chip>
-          <Chip icon="MessageSquare" title="Turns">{info ? `${info.turns}${info.turnsCapped ? "+" : ""}` : LOADING}</Chip>
-          <Chip title="State">{marks || null}</Chip>
-          <Chip icon="Zap" title={limit?.message ?? "Limit"}>{limit ? (limit.resetsAt ? `Resets ${clock(limit.resetsAt)}` : "Rate limited") : null}</Chip>
-        </div>
-      ) : null}
-      {agentDetails && !show("hoverComposer") ? <div className="threaded-hover-chips">{agentDetails}</div> : null}
-      {show("hoverLocation") || show("hoverChanges") ? (
-        <div className="threaded-hover-chips">
-          {show("hoverLocation") ? (
-            <>
-              <Chip icon="Plug02" title="Host" keep>{thread.host?.name}</Chip>
-              <Chip icon="Folder" title={env?.path ?? "Folder"}>{shortPath(env?.path)}</Chip>
-              {branch ? (
-                <button type="button" className="threaded-hover-chip threaded-hover-copy" title={`${branch}\nCopy branch name`} aria-label={`Copy branch name ${branch}`} onClick={() => copy("branch", branch)}>
-                  <Icon name={copied === "branch" ? "Check" : "GitBranch"} aria-hidden />
-                  <span>{copied === "branch" ? "Copied" : branch}</span>
-                </button>
-              ) : null}
-            </>
-          ) : null}
-          {show("hoverChanges") && work ? (
-            <span className="threaded-hover-end">
-              {work.changes ? (
-                <span className="threaded-hover-diff" title={`${work.changes.files} uncommitted file${work.changes.files === 1 ? "" : "s"}`}>
-                  <b>+{shortCount(work.changes.insertions)}</b> <u>−{shortCount(work.changes.deletions)}</u>
-                </span>
-              ) : null}
-              <PrWidget thread={thread} prs={work.prs} open={showPrs} toggle={() => setPrsOpen(showPrs ? null : id)} />
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-      {showPrs && work ? (
-        <div className="threaded-hover-prs">
-          {work.prs.map((pr) => (
-            <PrRow key={pr.number} pr={pr} open={(url) => navigate.openUrl(url)} />
-          ))}
-        </div>
-      ) : null}
-      {show("hoverReply") ? (
-        <div
-          ref={messageBox}
-          className="threaded-hover-messages"
-          style={{ "--threaded-hover-messages": `${readNumber(values, "hoverMessagesHeight")}px`, "--threaded-message-lines": readNumber(values, "hoverMessageLines") } as CSSProperties}
-          onScroll={(event) => {
-            const box = event.currentTarget;
-            followsEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
-          }}
-        >
-          {latest === undefined ? <p className="threaded-hover-message" data-role="agent">{LOADING}</p> : null}
-          {history?.length === 0 && queue.length === 0 ? <p className="threaded-hover-message" data-role="agent">No messages yet</p> : null}
-          {history?.map((message, index) => (
-            <p
-              key={message.seq ?? index}
-              className="threaded-hover-message"
-              data-role={message.role}
-              data-link=""
-              role="link"
-              tabIndex={0}
-              title={show("hoverMessageTip") ? undefined : message.text}
-              data-message-seq={show("hoverMessageTip") && message.seq !== null ? message.seq : undefined}
-              data-message-thread={id}
-              onClick={() => goToMessage(message.role === "question" || message.role === "answered" || message.role === "failed" ? null : message.seq)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                goToMessage(message.role === "question" || message.role === "answered" || message.role === "failed" ? null : message.seq);
-              }}
-            >
-              <span>
-                {message.role === "relay" ? <b className="threaded-hover-from">From {(message.fromThread ? store.getThread(message.fromThread)?.displayTitle : null) ?? "another thread"}</b> : null}
-                {message.label ? <b className="threaded-hover-from">{message.label}</b> : null}
-                {message.text}
-                {message.attached ? <small className="threaded-hover-attached">{message.attached}</small> : null}
-                {message.answer ? <b className="threaded-hover-answered"> → {message.answer}</b> : null}
-              </span>
-              {message.role === "question" ? <b className="threaded-hover-answer">Answer</b> : message.at === null ? null : (
-                <time className="threaded-hover-message-time" title={new Date(message.at).toLocaleString()}>
-                  {ageLabel(message.at, Date.now())}
-                </time>
-              )}
-            </p>
-          ))}
-          {queue.length ? (
-            <div className="threaded-hover-queue">
-              {queue.map((message) => (
-                <p key={message.queuedId} className="threaded-hover-message" data-role="queued" data-failed={message.label === "Not sent" || undefined} title={message.text}>
-                  <span>
-                    <b className="threaded-hover-from">{message.label}{message.sendAt ? ` ${new Date(message.sendAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</b>
-                    {message.text}
-                    {message.attached ? <small className="threaded-hover-attached">{message.attached}</small> : null}
-                  </span>
-                </p>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {nowWord && !show("hoverComposer") ? <div className="threaded-hover-now threaded-status" data-tone={status.tone}>{nowWord}</div> : null}
-      {show("hoverComposer") ? (
-        <MiniComposer
-          key={id}
-          id={id}
-          projectId={thread.projectId}
-          title={thread.displayTitle}
-          details={
-            <>
-              {agentDetails}
-              <span className="threaded-mini-now threaded-status" data-tone={status.tone}><StatusIcon thread={thread} tone={status.tone} />{nowWord ?? "Idle"}</span>
-            </>
-          }
-          working={isWorking(thread)}
-          onSent={() => {
-            followsEnd.current = true;
-            refreshMessages(id);
-          }}
-        />
-      ) : null}
-      {show("hoverPorts") && ports.length > 0 ? (
-        <section className="threaded-hover-section">
-          <h4>Ports</h4>
-          <div className="threaded-hover-ports">
-            {ports.map((item) => (
-              <span key={item.port} className="threaded-hover-port">
-                <button type="button" title={`Open localhost:${item.port}`} onClick={() => navigate.openUrl(`http://localhost:${item.port}`)}>
-                  :{item.port} <small>{item.name}</small>
-                </button>
-                {item.pid !== null ? (
-                  <button type="button" aria-label={`Stop port ${item.port}`} title="Stop" onClick={() => void rpc.call("port_stop", { id, port: item.port }).catch(() => undefined)}>
-                    ✕
-                  </button>
-                ) : null}
-              </span>
-            ))}
-          </div>
-        </section>
-      ) : null}
-      {show("hoverFamily") && family.total > 0 ? (
-        <section className="threaded-hover-section">
-          <h4>Children · {family.total}{family.apart > 0 ? ` · ${family.apart} in Settled` : ""}</h4>
-          <div className="threaded-hover-children">
-            {family.shown.map((child) => (
-              <FamilyRow key={child.id} thread={child} now={now} go={go} apart={inSettled(child)} />
-            ))}
-          </div>
-          {family.total > family.shown.length ? <small className="threaded-hover-more">{family.total - family.shown.length} more</small> : null}
-        </section>
-      ) : null}
+      {pin ? <PinBar pin={pin} title={thread.displayTitle}>{actionsInBar ? cardRows.actions : null}</PinBar> : null}
+      {rowOrder.filter((row) => !(actionsInBar && row === "actions")).map((row) => <Fragment key={row}>{cardRows[row]}</Fragment>)}
     </div>,
     pin ? pinLayer() : document.body,
   );

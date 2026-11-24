@@ -1,15 +1,20 @@
 // The settings, floating over the page from a thread action, and the same content as a section of bb's settings
 // page. Mounted only while open. Sliders write the list's custom properties while dragged and save once on release.
+import { RAIL_ICONS } from "./PanelIcons";
+import { ProjectName } from "./Items";
+import { useTooltips } from "./tooltip";
+import { CARD_ACTIONS, CARD_ROWS, moveCardItem, readCardOff, readCardOrder, withCardOff, type CardAction, type CardRow } from "./cardLayout";
 import { Spinner } from "./Spinner";
 import { titleColors } from "./layout";
 import { createPortal } from "react-dom";
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { experimental_useSidebarThreads, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import type { ImportPreview, rpcContract } from "../server";
-import { store } from "./List";
+import { store } from "./threads";
 import { PANEL, matchGroup, sliderTicks, type GroupId, type PanelGroup, type PanelTab, type SettingKey, STATE_WORDS } from "./panelLayout";
 import { FADE_STOPS, fadeStopIndex, fadeStopLabel, ALL_PROJECTS, DEFAULT_SECTIONS, SETTINGS, TEXT_TARGETS, isTextValue, readBoolean, readChoice, readNumber, readText, type TextKey, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey, type SectionConfig } from "./shared";
 import { DESCRIBED, helpFor, type HelpNote } from "./panelHelp";
+import { SearchIcon } from "./SearchIcon";
 import { Pair, SectionRows } from "./SectionRows";
 
 // The tab stays where it was when the panel is opened again.
@@ -185,7 +190,60 @@ function NoticeControls() {
   );
 }
 
-const CARD_PARTS = ["hoverActions", "hoverTimes", "hoverLocation", "hoverAgent", "hoverChanges", "hoverFamily", "hoverPorts"] as const;
+const ACTION_NAMES: Record<CardAction, string> = { float: "Float", pin: "Pin", super: "Super Pin", settle: "Settle", rename: "Rename", split: "Split", more: "More" };
+const ROW_NAMES: Record<CardRow, string> = { actions: "Actions", title: "Title", times: "Activity", location: "Location", messages: "Messages", composer: "Composer", ports: "Ports", children: "Children" };
+/** The switch behind each row of the card; the title is always there. */
+const ROW_SWITCH: Record<CardRow, BooleanKey | null> = { actions: "hoverActions", title: null, times: "hoverTimes", location: "hoverLocation", messages: "hoverReply", composer: "hoverComposer", ports: "hoverPorts", children: "hoverFamily" };
+
+/** Rows that can be shown or left out and moved up or down. */
+function OrderList<T extends string>({ name, items, names, isOn, canSwitch, setOn, move, dim }: { name: SettingKey; items: readonly T[]; names: Record<T, string>; isOn: (item: T) => boolean; canSwitch?: (item: T) => boolean; setOn: (item: T, on: boolean) => void; move: (index: number, by: -1 | 1) => void; dim?: boolean }) {
+  if (!useContext(Shown)(name)) return null;
+  return (
+    <div className="threaded-order-list" data-dim={dim || undefined}>
+      {items.map((item, index) => {
+        const title = names[item];
+        return (
+          <div key={item} className="threaded-order-line">
+            <b>{title}</b>
+            {canSwitch && !canSwitch(item) ? <small>Always shown</small> : <Pair name={`${title}: Shown or Hidden`} first="Shown" second="Hidden" on={isOn(item)} dim={dim} pick={(on) => setOn(item, on)} />}
+            <span className="threaded-order">
+              <button type="button" aria-label={`Move ${title} up`} disabled={dim || index === 0} onClick={() => move(index, -1)}>
+                ↑
+              </button>
+              <button type="button" aria-label={`Move ${title} down`} disabled={dim || index === items.length - 1} onClick={() => move(index, 1)}>
+                ↓
+              </button>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ActionControls() {
+  const rpc = useRpc<typeof rpcContract>();
+  const { values } = useSettings();
+  const off = !readBoolean(values, "hoverCard") || !readBoolean(values, "hoverActions");
+  const order = readCardOrder(readText(values, "hoverActionOrder"), CARD_ACTIONS);
+  const left = readCardOff(readText(values, "hoverActionsOff"), CARD_ACTIONS);
+  return (
+    <>
+      <Toggle name="hoverActions" dim={!readBoolean(values, "hoverCard")} />
+      <Toggle name="hoverActionLabels" indent dim={off} />
+      <Toggle name="hoverActionsInBar" indent dim={off} />
+      <OrderList
+        name="hoverActionOrder"
+        items={order}
+        names={ACTION_NAMES}
+        dim={off}
+        isOn={(action: CardAction) => !left.has(action)}
+        setOn={(action: CardAction, on) => void rpc.call("set_text", { key: "hoverActionsOff", value: withCardOff(left, action, !on) }).catch(() => undefined)}
+        move={(index, by) => void rpc.call("set_text", { key: "hoverActionOrder", value: moveCardItem(order, index, by).join(",") }).catch(() => undefined)}
+      />
+    </>
+  );
+}
 
 function OpeningControls() {
   const { values } = useSettings();
@@ -203,10 +261,28 @@ function OpeningControls() {
 
 function CardContent() {
   const { values } = useSettings();
+  const rpc = useRpc<typeof rpcContract>();
   const off = !readBoolean(values, "hoverCard");
+  const order = readCardOrder(readText(values, "hoverSectionOrder"), CARD_ROWS);
   return (
     <>
-      {CARD_PARTS.map((name) => <Toggle key={name} name={name} dim={off} />)}
+      <OrderList
+        name="hoverSectionOrder"
+        items={order}
+        names={ROW_NAMES}
+        dim={off}
+        canSwitch={(row: CardRow) => ROW_SWITCH[row] !== null}
+        isOn={(row: CardRow) => {
+          const key = ROW_SWITCH[row];
+          return key === null || readBoolean(values, key);
+        }}
+        setOn={(row: CardRow, on) => {
+          const key = ROW_SWITCH[row];
+          if (key) void rpc.call("set_setting", { key, value: on }).catch(() => undefined);
+        }}
+        move={(index, by) => void rpc.call("set_text", { key: "hoverSectionOrder", value: moveCardItem(order, index, by).join(",") }).catch(() => undefined)}
+      />
+      <Toggle name="hoverChanges" dim={off} />
     </>
   );
 }
@@ -219,7 +295,8 @@ function TimelineControls() {
     <>
       <Toggle name="hoverReply" dim={!card} />
       <Slider name="hoverMessages" indent dim={off} />
-      <Slider name="hoverMessagesHeight" indent dim={off} />
+      <Segment name="hoverMessagesUnit" indent dim={off} />
+      <Slider key={readChoice(values, "hoverMessagesUnit")} name={readChoice(values, "hoverMessagesUnit") === "pixels" ? "hoverMessagesHeight" : "hoverMessagesView"} indent dim={off} />
       <Slider name="hoverMessageLines" indent dim={off} />
       <Toggle name="hoverMessageTip" indent dim={off} />
     </>
@@ -229,7 +306,12 @@ function TimelineControls() {
 function KeptControls() {
   const { values } = useSettings();
   const off = !readBoolean(values, "hoverCard");
-  return <Toggle name="hoverComposer" dim={off} />;
+  return (
+    <>
+      <Toggle name="hoverComposer" dim={off} />
+      <Slider name="hoverComposerRows" indent dim={off || !readBoolean(values, "hoverComposer")} />
+    </>
+  );
 }
 
 const CAP_KEYS = {
@@ -246,7 +328,7 @@ function GroupReset({ keys }: { keys: readonly SettingKey[] }) {
     <button
       type="button"
       className="threaded-group-reset"
-      title="Back to this tab's defaults"
+      data-threaded-tip="Back to this tab's defaults"
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -319,7 +401,7 @@ function TextColorControl({ name, target, indent, dim }: { name: TextKey; target
       {labelOf(name)}
       <span className="threaded-color">
         {saved ? (
-          <button type="button" aria-label="Back to the theme's colour" title="Back to the theme's colour" onClick={() => save("")}>
+          <button type="button" aria-label="Back to the theme's colour" data-threaded-tip="Back to the theme's colour" onClick={() => save("")}>
             ✕
           </button>
         ) : (
@@ -578,7 +660,7 @@ export function ColorPick({ projectId, name, color, seeded }: { projectId: strin
   return (
     <span className="threaded-color">
       {color ? (
-        <button type="button" aria-label={`Set ${name}'s colour back to From Project Title`} title="Back to From Project Title" onClick={() => save(null)}>
+        <button type="button" aria-label={`Set ${name}'s colour back to From Project Title`} data-threaded-tip="Back to From Project Title" onClick={() => save(null)}>
           ✕
         </button>
       ) : (
@@ -665,7 +747,7 @@ function ProjectFold({ project, open, toggle, color, seeded }: { project: { id: 
         <button type="button" className="threaded-acc-toggle" aria-expanded={open} onClick={toggle}>
           <span className="threaded-acc-chevron" aria-hidden />
           <span className="threaded-acc-dot" style={{ background: color ?? seeded ?? "currentColor" }} />
-          <span className="threaded-acc-name">{project.name}</span>
+          <span className="threaded-acc-name"><ProjectName name={project.name} /></span>
           {own ? <small>Custom Sections</small> : null}
         </button>
         <Pair name={`${project.name}: Shown or Hidden`} first="Shown" second="Hidden" on={shown} pick={setShown} />
@@ -776,6 +858,8 @@ function GroupBody({ id }: { id: GroupId }) {
       return <TextControls target="thread" />;
     case "opening":
       return <OpeningControls />;
+    case "actions":
+      return <ActionControls />;
     case "content":
       return <CardContent />;
     case "timeline":
@@ -833,8 +917,8 @@ function Content({ head }: { head: (find: ReactNode) => ReactNode }) {
   const anything = !finding || PAGES.some((item) => item.groups.some((candidate) => matchGroup(candidate, item.tab, query)));
   const find = (
     <div className="threaded-panel-find">
+      <SearchIcon />
       <input
-        title=""
         type="search"
         aria-label="Find a setting"
         placeholder="Find a setting"
@@ -856,7 +940,8 @@ function Content({ head }: { head: (find: ReactNode) => ReactNode }) {
         <div className="threaded-rail" role="tablist" aria-orientation="vertical" aria-label="Settings pages">
           {PAGES.map((item) => (
             <button key={item.tab} type="button" role="tab" aria-selected={!finding && item.tab === page.tab} onClick={() => setTab(item.tab)}>
-              {item.tab}
+              {RAIL_ICONS[item.tab]}
+              <span>{item.tab}</span>
             </button>
           ))}
         </div>
@@ -1010,7 +1095,7 @@ function Floating() {
     <div ref={box} className="threaded-panel" role="dialog" aria-label="Threaded settings" style={{ left: spot.x, top: spot.y, "--threaded-panel-top": `${spot.y}px` } as CSSProperties}>
       <Content
         head={(find) => (
-          <div className="threaded-titlebar" title="Drag to move" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <div className="threaded-titlebar" data-threaded-tip="Drag to move" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
             <b>Threaded settings</b>
             {find}
             <button type="button" aria-label="Close" onClick={() => setPanelOpen(false)}>
@@ -1031,6 +1116,7 @@ export function PanelHost() {
 
 /** The same settings in bb's settings page, in the page's flow. */
 export function SettingsPage() {
+  useTooltips();
   return (
     <div className="threaded-panel" data-page="">
       <Content

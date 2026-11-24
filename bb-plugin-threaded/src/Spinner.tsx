@@ -1,6 +1,9 @@
-// The working spinner: one component and one setting for every place a thread shows it is working.
+// Every thread status icon on screen comes from here: rows, stubs, card crumbs, card children, the composer's status
+// and fold pills. To change how a status looks, change `ThreadGlyph`; no caller draws its own.
 import { memo, useSyncExternalStore, type ComponentProps } from "react";
-import { experimental_ThreadStatusGlyph as StatusGlyph } from "@get-bb/plugin-sdk/app";
+import { experimental_ThreadStatusGlyph as StatusGlyph, useSidebarThreadRowStatus } from "@get-bb/plugin-sdk/app";
+import type { AttentionKind } from "./store";
+import { useThreadIndicator } from "./threads";
 
 let chosen = "bb";
 const listeners = new Set<() => void>();
@@ -43,4 +46,29 @@ export const ThreadGlyph = memo(function ThreadGlyph(props: ComponentProps<typeo
     );
   }
   return <StatusGlyph {...props} />;
+});
+
+/** A thread's live status icon. Takes only the id, so no caller can hand it an old status. `tone` is for callers that colour it by the status word. */
+export const ThreadStatus = memo(function ThreadStatus({ id, tone }: { id: string; tone?: string }) {
+  const indicator = useThreadIndicator(id);
+  const rowStatus = useSidebarThreadRowStatus(id);
+  if (indicator === undefined) return null;
+  return (
+    <span className={tone === undefined ? "threaded-glyph" : "threaded-glyph threaded-status-icon"} data-tone={tone}>
+      <ThreadGlyph indicator={indicator} rowStatus={rowStatus} size="compact" />
+    </span>
+  );
+});
+
+const KIND_ICONS: Record<AttentionKind, ComponentProps<typeof StatusGlyph>["indicator"]> = {
+  asking: "waiting-for-input",
+  working: "runtime",
+  failed: "unread-error",
+  tasks: "background-command",
+  unread: "unread-success",
+};
+
+/** The icon of a status with no one thread behind it, as on a fold pill. */
+export const StatusMark = memo(function StatusMark({ kind }: { kind: AttentionKind }) {
+  return <ThreadGlyph indicator={KIND_ICONS[kind]} size="compact" />;
 });

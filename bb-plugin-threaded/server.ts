@@ -1,5 +1,6 @@
 // bb-plugin-threaded — backend entry. Owns the settings and the saved state (key-value rows, synced across
-// devices), and tells other windows what changed. Nothing runs here until something is called.
+// devices), and tells other windows what changed. Between calls it holds only the notifications socket and the
+// scheduled auto-settle and Auto Collapse passes.
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 
 import { readEffects, type Effect } from "./src/drop";
