@@ -11,7 +11,34 @@ export type PanelGroup = {
   words?: string;
   /** What this thing is, under its box. */
   about?: string;
+  /** Which part its controls that are not settings belong to. */
+  extras?: Part;
 };
+
+/** Every page shows its settings in two boxes, so a setting that changes what Threaded does is never hunted for among
+ * the ones that change how it looks. */
+export type Part = "behavior" | "layout";
+export const PARTS: readonly Part[] = ["behavior", "layout"];
+export const PART_TITLES: Record<Part, string> = { behavior: "Behavior", layout: "Layout" };
+
+/**
+ * What Threaded does: a feature switched on or off (the search box, notifications, ports, the hover card, its composer),
+ * every on/off switch for a feature, even one that only changes looks (animations, guide lines, Activity Fade, caps),
+ * what it lists, when things open, and what it does by itself. Everything else is how it looks: where, how big, which
+ * colours, and which details a thing shows.
+ */
+const BEHAVIOR_KEYS: ReadonlySet<SettingKey> = new Set<SettingKey>([
+  "showMenu", "needsYou", "superPinsOn", "activeSort", "rowButtons", "finishedUnread", "finishedAway", "stickWorking",
+  "peekChildren", "peekProjects", "peekStatusesOff", "peekProjectStatusesOff", "expandOnChild", "hoverCard", "hoverProjects", "hoverChildCards",
+  "hoverAbovePins", "hoverDelay", "hoverMessageTip", "cleanOnSettle", "autoSettleMerged", "autoSettleQuiet",
+  "autoSettleDays", "autoCollapse", "autoCollapseHours", "searchBox", "noticesBox", "showPorts", "hoverComposer",
+  "hoverListProject", "hoverListThread", "phaseLines", "foldMotion",
+  "activityFade", "guideLines", "capSections", "capChildren",
+]);
+export const partOf = (key: SettingKey): Part => (BEHAVIOR_KEYS.has(key) ? "behavior" : "layout");
+
+/** The parts a group has something in, Behavior first. */
+export const partsOf = (group: PanelGroup): readonly Part[] => PARTS.filter((part) => group.extras === part || group.keys.some((key) => partOf(key) === part));
 
 const textOf = (target: keyof typeof TEXT_TARGETS) => Object.values(TEXT_TARGETS[target]) as SettingKey[];
 
@@ -26,8 +53,8 @@ export const PANEL = [
   {
     tab: "Animations",
     groups: [
-      { id: "motion", title: "Motion", keys: ["spinner", "foldMotion"], words: "working spinner circle fold slide", about: "How Threaded moves: the spinner on a working thread, and folds that slide. Your system's reduced motion setting turns all of it off." },
-      { id: "phasing", title: "Phasing", keys: ["phaseLines", "phaseVariant", "phaseStyle", "phaseSpeed", "phaseStrength", "phaseFade", "phaseGlow", "phaseGlowSize"], words: "working lines pulse heartbeat blink wave glow speed strength fade out stop" },
+      { id: "motion", title: "Motion", keys: ["spinner", "foldMotion"], words: "working spinner circle fold slide", extras: "layout", about: "How Threaded moves: the spinner on a working thread, and folds that slide. Your system's reduced motion setting turns all of it off." },
+      { id: "phasing", title: "Phasing", extras: "layout", keys: ["phaseLines", "phaseVariant", "phaseStyle", "phaseSpeed", "phaseStrength", "phaseFade", "phaseGlow", "phaseGlowSize"], words: "working lines pulse heartbeat blink wave glow speed strength fade out stop" },
     ],
   },
   { tab: "Search", groups: [{ id: "search", title: "Search", keys: ["searchBox", "searchPlace"], words: "Filter find", about: "Narrows the list as you type, by thread title, branch or project. Matching threads keep their parents, and folded groups open while you search. Escape clears it." }] },
@@ -38,9 +65,9 @@ export const PANEL = [
     tab: "Projects",
     groups: [
       { id: "title", title: "Title", keys: ["projectIcons", "showCounts", "projectRuleAlpha", "projectRuleLive", "projectRuleLiveAlpha", ...textOf("project")], words: "project font colour color weight case" },
-      { id: "sections", title: "Sections", keys: ["activeSort", "sectionNames", "capSections", "capUnit", "capView", "capPixels"], words: "per project order pinned active settled folded off long grouped ungrouped default" },
+      { id: "sections", title: "Sections", extras: "layout", keys: ["activeSort", "sectionNames", "capSections", "capUnit", "capView", "capPixels"], words: "per project order pinned active settled folded off long grouped ungrouped default" },
       { id: "sectionText", title: "Section Text", keys: textOf("section"), words: "section font colour color weight case" },
-      { id: "projects", title: "Your Projects", keys: [], words: "colour color rename remove show manage custom sections" },
+      { id: "projects", title: "Your Projects", extras: "behavior", keys: [], words: "colour color rename remove show manage custom sections" },
     ],
   },
   {
@@ -48,7 +75,7 @@ export const PANEL = [
     groups: [
       { id: "rows", title: "Rows", keys: ["density", "rowHeight", "indent", "rowButtons", "finishedUnread", "finishedAway", "showPorts", "stickWorking"] },
       { id: "highlights", title: "Highlights", keys: ["rowActiveColor", "rowActiveAlpha", "rowHoverColor", "rowHoverAlpha"], words: "selected current alpha opacity background" },
-      { id: "children", title: "Children", keys: ["guideLines", "expandOnChild", "countNested", "capChildren", "capChildUnit", "capChildView", "capChildPixels"], words: "long lines" },
+      { id: "children", title: "Children", keys: ["guideLines", "peekChildren", "peekStatusesOff", "peekProjects", "peekProjectStatusesOff", "expandOnChild", "countNested", "capChildren", "capChildUnit", "capChildView", "capChildPixels"], words: "long lines" },
       { id: "text", title: "Text", keys: textOf("thread"), words: "thread title font colour color weight case" },
       { id: "fade", title: "Activity Fade", keys: ["activityFade", "fadeColor", "fadeHours"], words: "quiet age dim" },
     ],
@@ -64,7 +91,7 @@ export const PANEL = [
     ],
   },
   { tab: "Automation", groups: [{ id: "settling", title: "Settling", keys: ["cleanOnSettle", "autoSettleMerged", "autoSettleQuiet", "autoSettleDays"] }, { id: "collapsing", title: "Collapsing", keys: ["autoCollapse", "autoCollapseHours"], words: "fold auto" }] },
-  { tab: "Data", groups: [{ id: "data", title: "Data", keys: [], words: "import bb sidebar settled order reset defaults everything" }] },
+  { tab: "Data", groups: [{ id: "data", title: "Data", extras: "behavior", keys: [], words: "import bb sidebar settled order reset defaults everything" }] },
 ] as const satisfies readonly { tab: string; groups: readonly PanelGroup[] }[];
 
 export type PanelTab = (typeof PANEL)[number]["tab"];
@@ -121,6 +148,8 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   phaseGlow: ON,
   sectionNames: ["Names", "Icons Only"],
   expandOnChild: ON,
+  peekChildren: ON,
+  peekProjects: ON,
   countNested: ["All Nested", "Direct Only"],
   showCounts: SHOWN,
   projectRuleLive: ON,

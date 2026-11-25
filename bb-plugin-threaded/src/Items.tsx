@@ -1,3 +1,4 @@
+import { activityAt } from "./worked";
 import { FLOAT_ICON, isPinnedKey, subscribePins } from "./PinnedCard";
 import { phaseFadeMs } from "./phaseLook";
 import { StatusMark, ThreadStatus } from "./Spinner";
@@ -89,7 +90,7 @@ export const FoldPill = memo(function FoldPill({ foldKey, count, folded, name, t
   const note = activityLabel(activity);
   const body = (
     <>
-      <span className="threaded-pill-marks" {...(note ? { role: "img", "aria-label": note, title: note } : null)}>
+      <span className="threaded-pill-marks" {...(note ? { role: "img", "aria-label": note, "data-threaded-tip": note } : null)}>
         {kinds.length ? kinds.map((kind) => <i key={kind} className="threaded-pill-mark" data-status={kind}><StatusMark kind={kind} /></i>) : <i className="threaded-pill-mark" />}
       </span>
       {count === undefined ? null : <span className="threaded-pill-count">{count}</span>}
@@ -108,11 +109,11 @@ export const FoldPill = memo(function FoldPill({ foldKey, count, folded, name, t
 const QUIET_WORDS: ReadonlySet<string> = new Set(["work", "task"]);
 
 /** A row's status word; a thread waiting on the reader also says for how long. */
-function StatusLabel({ status, thread, now }: { status: ReturnType<typeof statusWord>; thread: { latestAttentionAt?: number; updatedAt?: number }; now: number }) {
+function StatusLabel({ status, thread, now }: { status: ReturnType<typeof statusWord>; thread: Parameters<typeof activityAt>[0]; now: number }) {
   const since = status.tone === "ask" ? thread.latestAttentionAt ?? thread.updatedAt : undefined;
   return (
     // `data-threaded-at` lets `ages.ts` keep the age current without rendering the row.
-    <span className="threaded-status" data-tone={status.tone} data-threaded-at={status.tone === "quiet" ? thread.updatedAt : undefined}>
+    <span className="threaded-status" data-tone={status.tone} data-threaded-at={status.tone === "quiet" ? activityAt(thread) : undefined}>
       {status.word}
       {since ? <span className="threaded-status-age" data-threaded-at={since}>{ageLabel(since, now)}</span> : null}
     </span>
@@ -328,7 +329,7 @@ export const Row = memo(function Row(props: {
               <span className="threaded-sub">
                 <span className="threaded-sub-text">
                   {thread.environment?.branchName ?? thread.environment?.name ? `${thread.environment?.branchName ?? thread.environment?.name} · ` : null}
-                  {thread.updatedAt ? <span data-threaded-at={thread.updatedAt}>{ageLabel(thread.updatedAt, Date.now())}</span> : null}
+                  <span data-threaded-at={activityAt(thread)}>{ageLabel(activityAt(thread), Date.now())}</span>
                 </span>
                 <RowMetadata thread={thread} />
               </span>

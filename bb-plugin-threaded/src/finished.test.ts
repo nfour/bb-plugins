@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyFinished, markFinished, readFinished, seenSince, type Finished } from "./finished.ts";
+import { applyFinished, markFinished, MAX_FINISHED, readFinished, seenSince, type Finished } from "./finished.ts";
 
 type T = { id: string; status: string; isUnread?: boolean; indicator?: string; finished?: boolean };
 const idle = (id: string, extra: Partial<T> = {}): T => ({ id, status: "idle", indicator: "none", ...extra });
@@ -36,4 +36,13 @@ test("changes and stored values", () => {
   assert.deepEqual(applyFinished(finished, { kind: "clear", id: "thr_a" }), {});
   assert.deepEqual(readFinished({ thr_a: 1, bad: 2, thr_b: "x" }), { thr_a: 1 });
   assert.deepEqual(readFinished([1]), {});
+});
+
+test("past the cap the newest finished turns are kept", () => {
+  const full: Finished = {};
+  for (let i = 0; i < MAX_FINISHED; i += 1) full[`thr_a${i}`] = 1000 + i;
+  const next = applyFinished(full, { kind: "set", id: "thr_new", at: 999_999 });
+  assert.equal(Object.keys(next).length, MAX_FINISHED);
+  assert.equal(next.thr_new, 999_999);
+  assert.equal(next.thr_a0, undefined);
 });

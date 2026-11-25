@@ -11,6 +11,12 @@ const Line = ({ d }: { d: string }) => (
 
 export const BellIcon = () => <Line d="M4 7a4 4 0 0 1 8 0c0 3 1.300 4 1.300 4H2.700S4 10 4 7zM6.700 13.500a1.500 1.500 0 0 0 2.600 0" />;
 
+/** The two boxes on every page: what Threaded does, and how it looks. */
+export const PART_ICONS = {
+  behavior: <Line d="M4 2.500 12.500 8 8.600 8.900 10.800 13.200 9.200 14 7 9.700 4 12.300z" />,
+  layout: <Line d="M2.500 3.500a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM2.500 6.500h11M7 6.500v7" />,
+};
+
 export const RAIL_ICONS: Record<string, ReactNode> = {
   Sidebar: <Line d="M3.500 2.500h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6.500 2.500v11" />,
   Animations: <Line d="M8 2v2.500M8 11.500V14M2 8h2.500M11.500 8H14M3.800 3.800l1.700 1.700M10.500 10.500l1.700 1.700M3.800 12.200l1.700-1.700M10.500 5.500l1.700-1.700" />,

@@ -1,6 +1,7 @@
 // What the list shows, as one flat array of items. Pure.
+import { activityAt } from "./worked.ts";
 import { ALL_PROJECTS, DEFAULT_SECTIONS, type ActiveSort, type SavedState, type Section, type SectionConfig } from "./shared.ts";
-import { isTasked, isWorking, needsYou, restsSettled, type StoreThread } from "./store.ts";
+import { attentionKind, isTasked, isWorking, needsYou, restsSettled, type AttentionKind, type StoreThread } from "./store.ts";
 
 export type { Section };
 export const SECTION_TITLES: Record<Section, string> = { pinned: "Pinned", active: "Active", settled: "Settled" };
@@ -21,7 +22,7 @@ export type Item =
   | { kind: "super"; key: string; foldKey: string; count: number; folded: boolean; foldedByDefault: boolean }
   | { kind: "project"; key: string; foldKey: string; projectId: string; title: string; color: string | null; edge?: string; edgeLive?: boolean; count: number; folded: boolean; foldedByDefault: boolean }
   | { kind: "section"; key: string; foldKey: string; section: Section; edge?: string; edgeLive?: boolean; count: number; folded: boolean; foldedByDefault: boolean }
-  | { kind: "row"; key: string; id: string; depth: number; foldKey: string | null; folded: boolean; bare?: Section; edge?: string; edgeLive?: boolean; settled?: boolean; kids?: number; rails?: string; more?: boolean; opens?: boolean }
+  | { kind: "row"; key: string; id: string; depth: number; foldKey: string | null; folded: boolean; bare?: Section; alone?: string; edge?: string; edgeLive?: boolean; settled?: boolean; kids?: number; rails?: string; more?: boolean; opens?: boolean }
   | { kind: "stub"; key: string; id: string; depth: number; bare?: Section; edge?: string; edgeLive?: boolean; rails?: string; more?: boolean; opens?: boolean };
 
 const hueOf = (text: string) => {
@@ -71,13 +72,13 @@ export function titleColors(projects: readonly { id: string; name: string }[], c
 }
 
 /** The word at a row's right edge. Worked out when the row renders: there is no clock. */
-export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread" | "updatedAt" | "activity" | "finished">, now: number): { word: string; tone: "ask" | "work" | "task" | "fail" | "new" | "quiet" } {
+export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread" | "updatedAt" | "activity" | "finished" | "id" | "createdAt" | "lastReadAt" | "latestAttentionAt" | "workedAt">, now: number): { word: string; tone: "ask" | "work" | "task" | "fail" | "new" | "quiet" } {
   if (thread.hasPendingInteraction) return { word: "Needs you", tone: "ask" };
   if (isWorking(thread)) return { word: "Working", tone: "work" };
   if (thread.status === "error") return { word: "Failed", tone: "fail" };
   if (isTasked(thread)) return { word: "Tasks", tone: "task" };
   if (thread.isUnread) return { word: thread.finished ? "Finished" : "Unread", tone: "new" };
-  return { word: thread.updatedAt === undefined ? "" : ageLabel(thread.updatedAt, now), tone: "quiet" };
+  return { word: ageLabel(activityAt(thread), now), tone: "quiet" };
 }
 
 /**
@@ -145,7 +146,7 @@ const attention = (thread: StoreThread) => thread.latestAttentionAt ?? thread.cr
 
 /** Active's order. Manual: threads never placed by hand come first, newest on top, then the saved order. */
 function activeOrder(sort: ActiveSort, saved: readonly string[] | undefined) {
-  if (sort === "recent") return (a: StoreThread, b: StoreThread) => attention(b) - attention(a) || byNewest(a, b);
+  if (sort === "recent") return (a: StoreThread, b: StoreThread) => activityAt(b) - activityAt(a) || byNewest(a, b);
   if (sort === "waiting") return (a: StoreThread, b: StoreThread) => attention(a) - attention(b) || byNewest(a, b);
   if (sort === "created" || !saved?.length) return byNewest;
   const rank = new Map(saved.map((id, index) => [id, index]));
@@ -174,6 +175,21 @@ export function standsAlone(child: StoreThread, parent: StoreThread, settled: Re
   return above === "settled" && ((own === "active" && isWorking(child)) || child.hasPendingInteraction);
 }
 
+/**
+ * Whether the open thread is kept in the list past a fold: under a folded parent, or under a folded project when it is
+ * one of the project's own threads. A child inside a folded project leaves the project fully folded.
+ */
+export function keepsOpen(thread: StoreThread, threadOf: (id: string) => StoreThread | undefined, folds: ReadonlySet<string>): boolean {
+  if (isFolded(folds, projectFoldKey(thread.projectId), false)) return !thread.parentThreadId;
+  const seen = new Set([thread.id]);
+  for (let at = thread.parentThreadId; at && !seen.has(at); ) {
+    seen.add(at);
+    if (isFolded(folds, threadFoldKey(at), true)) return true;
+    at = threadOf(at)?.parentThreadId ?? null;
+  }
+  return false;
+}
+
 /** A part of the sidebar drawn in a hover card: a project's sections and rows, or one thread's descendants. */
 export type ListScope = { project: string } | { thread: string };
 
@@ -181,7 +197,7 @@ export function buildLayout(
   all: Iterable<StoreThread>,
   projects: readonly { id: string; name: string }[],
   saved: Pick<SavedState, "folds" | "superPins" | "settled"> & { projects: Omit<SavedState["projects"], "colors"> & Partial<Pick<SavedState["projects"], "colors">> } & Partial<Pick<SavedState, "order">>,
-  { stubs = true, sort = "manual", needs = false, only = null, divider = false, countNested = false, superOn = true, scope = null }: { scope?: ListScope | null; superOn?: boolean; stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null; divider?: boolean; countNested?: boolean } = {},
+  { stubs = true, sort = "manual", needs = false, only = null, divider = false, countNested = false, superOn = true, scope = null, peek = null, peekProjects = null, keep = null }: { peek?: ReadonlySet<AttentionKind> | null; peekProjects?: ReadonlySet<AttentionKind> | null; keep?: string | null; scope?: ListScope | null; superOn?: boolean; stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null; divider?: boolean; countNested?: boolean } = {},
 ): Item[] {
   const shown = new Map<string, StoreThread>();
   for (const thread of all) if (!thread.isArchived && !thread.isHidden && (!only || only.has(thread.id))) shown.set(thread.id, thread);
@@ -198,7 +214,8 @@ export function buildLayout(
     if (parent && !standsAlone(thread, parent, saved.settled)) add(children, parent.id, thread);
     else add(roots, thread.projectId, thread);
   }
-  for (const [parentId, list] of children) list.sort(activeOrder("manual", saved.order?.[parentId]));
+  // Children keep the order the project's Active section uses; Manual reads each parent's own saved order.
+  for (const [parentId, list] of children) list.sort(activeOrder(sort, saved.order?.[parentId]));
 
   const folds = new Set(saved.folds);
   // A search shows what it found wherever it is folded away.
@@ -228,15 +245,41 @@ export function buildLayout(
     return { kids: seen.size - 1 };
   };
 
+  /** Whether a thread, or anything under it, has a status that keeps it showing under a folded parent. */
+  const busy = new Map<string, boolean>();
+  const keepsShowing = (thread: StoreThread, path: Set<string>): boolean => {
+    const known = busy.get(thread.id);
+    if (known !== undefined) return known;
+    busy.set(thread.id, false);
+    const kind = attentionKind(thread, saved.settled);
+    const own = thread.id === keep || (kind !== null && peek!.has(kind));
+    const result = own || (children.get(thread.id) ?? []).some((child) => !path.has(child.id) && keepsShowing(child, path));
+    busy.set(thread.id, result);
+    return result;
+  };
+
+  /** Whether a thread's own status (or being open) keeps it listed, whatever its children do. */
+  const showsItself = (thread: StoreThread, kinds: ReadonlySet<AttentionKind>): boolean => {
+    const kind = attentionKind(thread, saved.settled);
+    return thread.id === keep || (kind !== null && kinds.has(kind));
+  };
+
   /** A thread's full row and the family under it; a super-pinned one met below its top is a stub. */
-  const family = (thread: StoreThread, depth: number, path: Set<string>) => {
+  const family = (thread: StoreThread, depth: number, path: Set<string>, alone = false) => {
     const kids = (children.get(thread.id) ?? []).filter((child) => !path.has(child.id));
     const foldKey = kids.length > 0 ? threadFoldKey(thread.id) : null;
-    const folded = foldKey !== null && foldedAt(foldKey, true);
+    // Alone (under a folded project) its children are not drawn, so its chevron shows folded too.
+    const folded = foldKey !== null && (alone || foldedAt(foldKey, true));
     items.push({ kind: "row", key: `r:${thread.id}`, id: thread.id, depth, foldKey, folded, ...edgeOf(thread.projectId), settled: restsSettled(thread, saved.settled), ...(foldKey ? (countNested ? summary(thread.id) : { kids: kids.length }) : null) });
-    if (folded) return;
+    if (alone) {
+      // Its chevron opens the folded project around it as well.
+      if (foldKey) (items[items.length - 1] as Item & { kind: "row" }).alone = projectFoldKey(thread.projectId);
+      return;
+    }
     const below = new Set(path).add(thread.id);
-    for (const child of kids) {
+    // Folded, it still lists the children that are busy (the chevron stays folded: unfolding shows the rest).
+    if (folded && (!peek || (peek.size === 0 && !keep))) return;
+    for (const child of folded ? kids.filter((kid) => keepsShowing(kid, below)) : kids) {
       if (!superSet.has(child.id)) family(child, depth + 1, below);
       else if (stubs) items.push({ kind: "stub", key: `stub:${child.id}`, id: child.id, depth: depth + 1, ...edgeOf(child.projectId) });
     }
@@ -340,8 +383,23 @@ export function buildLayout(
     const foldKey = projectFoldKey(project.id);
     const folded = foldedAt(foldKey, false);
     items.push({ kind: "project", key: foldKey, foldKey, projectId: project.id, title: project.name, color: saved.projects.colors?.[project.id] ?? null, ...edgeOf(project.id), count: listed, folded, foldedByDefault: false });
-    if (folded) continue;
-    addSections(project.id, bySection, config, (section) => sectionFoldKey(project.id, section), project.id);
+    if (!folded) addSections(project.id, bySection, config, (section) => sectionFoldKey(project.id, section), project.id);
+    else if (peekProjects && peek && (peekProjects.size > 0 || keep)) {
+      // Folded, it still lists its own top-level threads that are busy or open, without section headers or children;
+      // the project's chevron stays folded.
+      for (const section of sectionRun(config)) {
+        const rows = (bySection.get(section) ?? []).filter((thread) => !superSet.has(thread.id) && showsItself(thread, peekProjects));
+        rows.sort(sectionSort(section, sort, saved.order?.[project.id]));
+        for (const thread of rows) {
+          const start = items.length;
+          family(thread, 1, new Set(), true);
+          for (let at = start; at < items.length; at += 1) {
+            const item = items[at]!;
+            if (item.kind === "row" || item.kind === "stub") item.bare = section;
+          }
+        }
+      }
+    }
   }
   if (divider) {
     const firstProject = items.findIndex((item) => item.kind === "project");

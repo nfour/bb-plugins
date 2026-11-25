@@ -19,15 +19,20 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
   });
 
   const load = async () => (finished ??= readFinished(await kv.get(KEY)));
-  const change = (next: FinishedChange) =>
-    (writing = writing.then(async () => {
+  // One failed write must not stop the ones after it, and memory only takes what kv holds.
+  const change = (next: FinishedChange) => {
+    const work = async () => {
       const before = await load();
       const after = applyFinished(before, next);
       if (after === before) return;
-      finished = after;
       await kv.set(KEY, after);
+      finished = after;
       bb.realtime.publish(FINISHED_CHANNEL, next);
-    }));
+    };
+    const run = writing.then(work, work);
+    writing = run.catch((error) => bb.log.warn(`Saving finished turns failed: ${String(error)}`));
+    return writing;
+  };
 
   const lastRead = async (id: string) => {
     try {
@@ -54,10 +59,15 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
   const recheck = () =>
     (checking ??= (async () => {
       try {
-        const current = await load();
-        for (const [id, at] of Object.entries(current)) {
-          const read = await lastRead(id);
-          if (read === undefined || seenSince(at, read)) await change({ kind: "clear", id });
+        const entries = Object.entries(await load());
+        // Four at a time, so a long list does not wait on each thread in turn.
+        for (let from = 0; from < entries.length; from += 4) {
+          const part = entries.slice(from, from + 4);
+          const reads = await Promise.all(part.map(([id]) => lastRead(id)));
+          for (const [index, [id, at]] of part.entries()) {
+            const read = reads[index];
+            if (read === undefined || seenSince(at, read)) await change({ kind: "clear", id });
+          }
         }
       } finally {
         checking = null;

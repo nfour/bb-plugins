@@ -2,6 +2,7 @@ import { useTooltips } from "./tooltip";
 import { demoThreads, getDemoUntil, subscribeDemo } from "./demo";
 import { attachAges } from "./ages";
 import { applyFinished, FINISHED_CHANNEL, markFinished, type Finished, type FinishedChange } from "./finished";
+import { applyWorkedPush, markWorked, WORKED_CHANNEL, type Worked, type WorkedPush } from "./worked";
 import { PHASE_KEYS, applyPhaseValues } from "./phaseLook";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
@@ -32,11 +33,13 @@ import { CapThumb, CappedRun, useRange } from "./Capped";
 import { capChain, capHeightFor, flowSegments, foldRun, makeFlow, subFlow, topOf } from "./flow";
 import { collapse, expand, resizeBox, slideBox } from "./foldMotion";
 import { setSpinnerStyle } from "./Spinner";
-import { buildLayout, hiddenActiveMarks, sectionOf, threadFoldKey, type Item } from "./layout";
-import { CHANNEL, FULL_EXTRA, SETTINGS, readBoolean, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
-import { isWorking, restsSettled } from "./store";
+import { keepsOpen, isFolded, buildLayout, hiddenActiveMarks, sectionOf, threadFoldKey, type Item } from "./layout";
+import { CHANNEL, FULL_EXTRA, SETTINGS, readBoolean, readText, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
+import { ATTENTION_KINDS, isWorking, restsSettled, type AttentionKind } from "./store";
+import { readCardOff } from "./cardLayout";
 import { store } from "./threads";
 import { JUMP_ROWS, gapNav, keptIndexes } from "./window";
+import { setPanelOpen } from "./Panel";
 
 export { store };
 // Automated pages only: the budget probes read the store from here.
@@ -88,15 +91,23 @@ function useSavedState() {
   const rpc = useRpc<typeof rpcContract>();
   useEffect(() => {
     let live = true;
-    // A failed load leaves the empty state: the list still works, and the next mount asks again.
-    rpc.call("state", {}).then(
-      (state) => {
-        if (live) store.load(state);
-      },
-      () => store.markLoaded(),
-    );
+    let timer = 0;
+    // A failed load draws without the saved state and asks again, later each time; drags wait until it arrives.
+    const ask = (attempt: number) =>
+      rpc.call("state", {}).then(
+        (state) => {
+          if (live) store.load(state);
+        },
+        () => {
+          if (!live) return;
+          store.markLoaded();
+          timer = window.setTimeout(() => ask(attempt + 1), Math.min(30_000, 1000 * 2 ** attempt));
+        },
+      );
+    ask(0);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [rpc]);
   useRealtime(CHANNEL, (payload) => store.apply(payload as Change));
@@ -162,8 +173,11 @@ function Interactions({ children }: { children: ReactNode }) {
     [rpc],
   );
   const [target, setTarget] = useState<PluginSidebarThread | null>(null);
-  // Until the first right click the menu is closed, so any thread will do.
-  const thread = target ?? (store.threads().next().value as PluginSidebarThread);
+  // Until the first right click the menu is closed, so any thread will do; the last one seen if the store empties
+  // before this unmounts (it mounts only once a thread is there).
+  const lastThread = useRef<PluginSidebarThread | null>(null);
+  const thread = (target ?? (store.threads().next().value as PluginSidebarThread | undefined) ?? lastThread.current) as PluginSidebarThread;
+  lastThread.current = thread;
   const split = useRef<SplitAim | null>(null);
   const aimMenu = (id: string) => {
     const next = store.getThread(id) ?? null;
@@ -316,6 +330,14 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
   const toggle = useCallback<Toggle>(
     (key, foldedByDefault, folded) => {
       const { motion, scroller, saveToggle, maxHeight } = foldWith.current;
+      // A thread shown alone under its folded project: open the project, and the thread unless it is open already.
+      const lone = latest.current.items.find((item) => item.kind === "row" && item.foldKey === key);
+      if (lone?.kind === "row" && lone.alone) {
+        opening.current = key;
+        saveToggle(lone.alone, false, true);
+        if (isFolded(new Set(store.getSaved().folds), key, foldedByDefault)) saveToggle(key, foldedByDefault, true);
+        return;
+      }
       if (!motion || !scroller) return saveToggle(key, foldedByDefault, folded);
       if (folded) {
         opening.current = key;
@@ -374,12 +396,13 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
     };
     const detach = attachDrag(scroller, {
       items: () => latest.current.items,
+      ready: store.hasSaved,
       itemHeight: () => latest.current.itemHeight,
       resolve: (from, over, fraction) => resolveDrop(latest.current.items, from, over, fraction, context()),
       commit,
     });
     const onKey = (event: KeyboardEvent) => {
-      if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown") || "searching" in scroller.dataset) return;
+      if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown") || "searching" in scroller.dataset || !store.hasSaved()) return;
       const id = (event.target as Element).closest?.("[data-threaded-id]")?.getAttribute("data-threaded-id");
       const from = latest.current.items.findIndex((item) => (item.kind === "row" || item.kind === "stub") && item.id === id);
       const drop = from < 0 ? null : stepDrop(latest.current.items, from, event.key === "ArrowUp" ? -1 : 1, context());
@@ -565,7 +588,8 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   const phaseKey = JSON.stringify(PHASE_KEYS.map((key) => values?.[key]));
   useLayoutEffect(() => applyPhaseValues(values), [phaseKey]);
   const sort = readChoice(values, "activeSort") as ActiveSort;
-  useEffect(() => store.setAttentionSort(sort === "recent" || sort === "waiting"), [sort]);
+  useEffect(() => store.setAttentionSort(sort === "waiting"), [sort]);
+  useEffect(() => store.setActivitySort(sort === "recent"), [sort]);
   const needs = readBoolean(values, "needsYou");
   const superOn = readBoolean(values, "superPinsOn");
   useLayoutEffect(() => {
@@ -574,16 +598,28 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   }, [superOn]);
   const divider = readBoolean(values, "groupDivider");
   const countNested = readBoolean(values, "countNested");
+  const peek = usePeek(values, "peekChildren", "peekStatusesOff");
+  const projectPeek = usePeek(values, "peekProjects", "peekProjectStatusesOff");
+  // Folded projects follow their own statuses, and only while busy children show at all.
+  const peekProjects = peek ? projectPeek : null;
+  useEffect(() => store.setPeek(Boolean(peek && (peek.size > 0 || (projectPeek?.size ?? 0) > 0))), [peek, projectPeek]);
+  // The open thread stays listed under a folded parent or project while busy children show. Only a thread a fold
+  // hides is returned, so a switch between listed threads rebuilds nothing.
+  const keep = useSyncExternalStore(store.subscribeActive, () => {
+    const id = store.getActive();
+    const thread = id && peek ? store.getThread(id) : undefined;
+    return thread && keepsOpen(thread, store.getThread, new Set(store.getSaved().folds)) ? thread.id : null;
+  });
   const query = useSearch();
   const only = useMemo(() => searchIds(store.threads(), projects, query), [version, projects, query]);
-  const items = useMemo(() => (ready ? buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only, divider, countNested, superOn }) : NO_ITEMS), [ready, version, projects, saved, stubs, sort, needs, only, divider, countNested, superOn]);
+  const items = useMemo(() => (ready ? buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only, divider, countNested, superOn, peek, peekProjects, keep }) : NO_ITEMS), [ready, version, projects, saved, stubs, sort, needs, only, divider, countNested, superOn, peek, peekProjects, keep]);
   const look = useLook(values);
   if (!ready) return null;
   if (only && items.length === 0) return <div className="threaded-search-empty">No threads match</div>;
   return <ListLook values={values}><Windowed {...look} items={items} searching={only !== null} sort={sort} toggle={toggle} onNavigate={onNavigate} /></ListLook>;
 });
 
-type BodyProps = { onNavigate: () => void };
+type BodyProps = { onNavigate: () => void; empty?: boolean };
 
 const NO_NAVIGATE = () => {};
 
@@ -617,10 +653,11 @@ export const CardList = memo(function CardList({ projectId, threadId, maxHeight,
   const sort = readChoice(values, "activeSort") as ActiveSort;
   const superOn = readBoolean(values, "superPinsOn");
   const countNested = readBoolean(values, "countNested");
+  const peek = usePeek(values, "peekChildren", "peekStatusesOff");
   const items = useMemo(() => {
     const scope = threadId ? { thread: threadId } : projectId ? { project: projectId } : null;
-    return scope ? buildLayout(store.threads(), projects, { ...saved, folds }, { stubs, sort, countNested, superOn, scope }) : NO_ITEMS;
-  }, [version, projects, saved, folds, stubs, sort, countNested, superOn, projectId, threadId]);
+    return scope ? buildLayout(store.threads(), projects, { ...saved, folds }, { stubs, sort, countNested, superOn, scope, peek }) : NO_ITEMS;
+  }, [version, projects, saved, folds, stubs, sort, countNested, superOn, peek, projectId, threadId]);
   const look = useLook(values);
   const motion = readBoolean(values, "foldMotion");
   useLayoutEffect(() => {
@@ -667,7 +704,7 @@ function AutoSettle() {
 }
 
 /** The menu stays outside the layout, so a row moving does not render it. */
-const Body = memo(function Body({ onNavigate }: BodyProps) {
+const Body = memo(function Body({ onNavigate, empty }: BodyProps) {
   const hasThreads = useSyncExternalStore(store.subscribeLayout, () => store.size > 0);
   const layout = <Layout onNavigate={onNavigate} />;
   // A ref, not state: setting state here would draw the whole shell twice on load.
@@ -696,6 +733,15 @@ const Body = memo(function Body({ onNavigate }: BodyProps) {
       <SearchSlot at="bottom" />
       {/* Outside Interactions: React sends a portal's events to its parents, and a right click there is the list's. */}
       <HoverHost store={store} projects={Projects} />
+    </div>
+  ) : empty ? (
+    // bb has answered and there is nothing to list: say so, and leave a way to the settings.
+    <div className="threaded-empty">
+      <b>No threads yet</b>
+      <span>Start a thread in any project and it shows here, under its project.</span>
+      <button type="button" className="threaded-reset" onClick={() => setPanelOpen(true)}>
+        Threaded settings
+      </button>
     </div>
   ) : (
     layout
@@ -754,19 +800,51 @@ function useFinished(activeThreadId: string | null | undefined): Finished | null
   return useMemo(() => (!on ? null : Object.keys(away).length ? { ...finished, ...away } : finished), [on, finished, away]);
 }
 
+/** When each thread last did work, from the backend; asked once per page for the threads it has. */
+function useWorked(ids: readonly string[]): Worked {
+  const rpc = useRpc<typeof rpcContract>();
+  const [worked, setWorked] = useState<Worked>({});
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current || ids.length === 0) return;
+    asked.current = true;
+    rpc.call("worked_list", { ids: [...ids] }).then((list) => setWorked((current) => applyWorkedPush(current, { times: list })), () => (asked.current = false));
+  }, [ids, rpc]);
+  useRealtime(WORKED_CHANNEL, (payload) => setWorked((current) => applyWorkedPush(current, payload as WorkedPush)));
+  return worked;
+}
+
+/** The statuses that keep a child listed under its folded parent; null while that is off. One set per choice, so memos hold. */
+function usePeek(values: Record<string, unknown> | undefined, onKey: "peekChildren" | "peekProjects", offKey: "peekStatusesOff" | "peekProjectStatusesOff"): ReadonlySet<AttentionKind> | null {
+  const on = readBoolean(values, onKey);
+  const off = readText(values, offKey);
+  const peek = useMemo(() => {
+    if (!on) return null;
+    const left = readCardOff(off, ATTENTION_KINDS);
+    return new Set(ATTENTION_KINDS.filter((kind) => !left.has(kind)));
+  }, [on, off]);
+  return peek;
+}
+
 /** The only component that reads bb's thread list. It feeds the store and hands stable props down. */
 export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListProps) {
   useTooltips();
-  const { threads, projects } = experimental_useSidebarThreads();
+  const { threads, projects, status } = experimental_useSidebarThreads();
+  const empty = status === "ready" && threads.length === 0;
   // First paint: the effects below have not run yet, so read this render's array.
   const demo = useSyncExternalStore(subscribeDemo, getDemoUntil);
   // Animate All: the page's copy shows every thread outside Settled working until the preview ends.
   const finished = useFinished(activeThreadId);
+  // Asked once with every thread there is; threads that arrive later get their times from turn events.
+  const ids = useMemo(() => threads.map((thread) => thread.id), [threads.length > 0]);
+  const worked = useWorked(ids);
   const copies = useRef(new WeakMap<(typeof threads)[number], (typeof threads)[number]>()).current;
+  const workedCopies = useRef(new WeakMap<(typeof threads)[number], (typeof threads)[number]>()).current;
   const shown = useMemo(() => {
-    const base = demo ? demoThreads(threads, store.getSaved().settled) : threads;
+    const timed = markWorked(threads, worked, workedCopies);
+    const base = demo ? demoThreads(timed, store.getSaved().settled) : timed;
     return finished ? markFinished(base, finished, copies) : base;
-  }, [threads, demo, finished, copies]);
+  }, [threads, demo, finished, copies, worked, workedCopies]);
   if (store.size === 0 && shown.length > 0) store.ingest(shown);
   useLayoutEffect(() => void store.ingest(shown), [shown]);
   useLayoutEffect(() => store.setActive(activeThreadId), [activeThreadId]);
@@ -776,11 +854,15 @@ export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListPro
     const ages = attachAges();
     const offChanges = store.subscribeChanges(ages.poke);
     const offSaved = store.subscribeSaved(ages.poke);
-    document.addEventListener("scrollend", ages.poke, true);
+    // Only Threaded's own scrolling mounts new ages: the timeline's scroll ends during a streaming turn are left alone.
+    const onScrollEnd = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest("[class^='threaded-'], [class*=' threaded-']")) ages.poke();
+    };
+    document.addEventListener("scrollend", onScrollEnd, true);
     return () => {
       offChanges();
       offSaved();
-      document.removeEventListener("scrollend", ages.poke, true);
+      document.removeEventListener("scrollend", onScrollEnd, true);
       ages.stop();
     };
   }, []);
@@ -788,6 +870,6 @@ export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListPro
   const navigateRef = useRef(onNavigate);
   navigateRef.current = onNavigate;
   const navigated = useCallback(() => navigateRef.current(), []);
-  const body = useMemo(() => <Body onNavigate={navigated} />, [navigated]);
+  const body = useMemo(() => <Body onNavigate={navigated} empty={empty} />, [navigated, empty]);
   return <Projects.Provider value={projects}>{body}</Projects.Provider>;
 }

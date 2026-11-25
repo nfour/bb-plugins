@@ -73,9 +73,22 @@ export function createLimits(bb: BbPluginApi) {
   const known = ({ thread }: { thread: { id: string } }) => {
     if (limits.has(thread.id)) void refresh(thread.id);
   };
+  // A turn that finished well means the limit is over: a Continue still waiting would start a turn no one asked for.
+  const afterTurn = (id: string) =>
+    locked(id, async () => {
+      const thread = await bb.sdk.threads.get({ threadId: id });
+      if (thread.status === "error") return;
+      const [last] = (await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: "1", types: ["turn/completed"] } as never)) as unknown as { data?: { status?: unknown } }[];
+      if (!last || last.data?.status === "failed") return;
+      const { own } = await queued(id);
+      if (own && own.state !== "claimed") await bb.sdk.threads.queuedMessages.delete({ threadId: id, queuedMessageId: own.id });
+    }).catch((error) => bb.log.warn(`Cancelling a scheduled Continue failed: ${error instanceof Error ? error.message : String(error)}`));
   bb.events.on("thread.failed", ({ thread }) => void refresh(thread.id));
   bb.events.on("thread.active", known);
-  bb.events.on("thread.idle", known);
+  bb.events.on("thread.idle", ({ thread }) => {
+    if (!limits.get(thread.id)?.continueId) return known({ thread });
+    void afterTurn(thread.id).finally(() => refresh(thread.id));
+  });
   for (const event of ["thread.deleted", "thread.archived"] as const) bb.events.on(event, ({ thread }) => store(thread.id, null));
   for (const event of ["message.queued", "message.dispatched", "message.cancelled"] as const) {
     bb.events.on(event, ({ entry }) => {

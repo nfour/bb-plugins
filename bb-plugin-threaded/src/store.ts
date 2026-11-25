@@ -2,6 +2,7 @@
 // last one by identity and wakes only the listeners of the ids that changed. The layout is rebuilt only when
 // a changed field is one it depends on.
 import { applyChange, mergeFold } from "./saved.ts";
+import { activityAt } from "./worked.ts";
 import { BUSY_STATUSES, EMPTY_STATE, type Change, type SavedState, type LimitChange, type PortChange, type RowPort, type ThreadLimit } from "./shared.ts";
 
 /** What the store needs of a bb thread. */
@@ -15,6 +16,9 @@ export type StoreThread = {
   activity?: { workflows: number; backgroundAgents: number; backgroundCommands: number };
   providerId?: string;
   updatedAt?: number;
+  lastReadAt?: number | null;
+  /** Added by Threaded: when it last started or finished a turn (`worked.ts`). */
+  workedAt?: number;
   isUnread?: boolean;
   /** Marked unread by Threaded: its turn ended since the reader last opened it (`finished.ts`). */
   finished?: boolean;
@@ -91,8 +95,12 @@ export function createStore<T extends StoreThread>() {
   let activeId: string | null = null;
   let mountedLists = 0;
   let hasLoaded = false;
+  let fromServer = false;
   /** Set while the Active sort reads attention times. */
   let attentionSort = false;
+  let activitySort = false;
+  /** Set while folded threads list their busy children: a child's status then decides whether it shows. */
+  let peekOn = false;
   let superPinsOn = true;
   const activeListeners = new Set<Listener>();
   let saved: SavedState = EMPTY_STATE;
@@ -123,7 +131,7 @@ export function createStore<T extends StoreThread>() {
         if (previous === thread) continue;
         threads.set(thread.id, thread);
         changed.push(thread.id);
-        if (!previous || movesLayout(previous, thread) || (saved.settled[thread.id] !== undefined && wakesSettled(previous, thread)) || (previous.latestAttentionAt !== thread.latestAttentionAt && !isWorking(thread) && (attentionSort || needsYou(thread)))) layout = true;
+        if (!previous || movesLayout(previous, thread) || (saved.settled[thread.id] !== undefined && wakesSettled(previous, thread)) || (previous.latestAttentionAt !== thread.latestAttentionAt && !isWorking(thread) && (attentionSort || needsYou(thread))) || (activitySort && !isWorking(thread) && activityAt(previous) !== activityAt(thread)) || (peekOn && attentionKind(previous, saved.settled) !== attentionKind(thread, saved.settled))) layout = true;
       }
       if (threads.size > next.length) {
         const present = new Set(next.map((thread) => thread.id));
@@ -143,8 +151,15 @@ export function createStore<T extends StoreThread>() {
     setSuperOn(on: boolean) {
       superPinsOn = on;
     },
+    /** Recent: the order follows each thread's last activity, so a finished turn moves it. */
+    setActivitySort(on: boolean) {
+      activitySort = on;
+    },
     setAttentionSort(on: boolean) {
       attentionSort = on;
+    },
+    setPeek(on: boolean) {
+      peekOn = on;
     },
     getThread: (id: string) => threads.get(id),
     threads: () => threads.values(),
@@ -206,9 +221,12 @@ export function createStore<T extends StoreThread>() {
       for (const key of pendingFolds.keys()) folds = mergeFold(folds, key, saved.folds.includes(key));
       saved = { ...state, folds: folds as string[] };
       hasLoaded = true;
+      fromServer = true;
       savedListeners.forEach((listener) => listener());
       bumpLayout();
     },
+    /** The saved state really arrived, not just given up on: only then may an order be written over it. */
+    hasSaved: () => fromServer,
     /** The saved state has arrived, or will not: the list can draw once instead of redrawing when it lands. */
     isLoaded: () => hasLoaded,
     markLoaded() {

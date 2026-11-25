@@ -1,14 +1,14 @@
 // The settings, floating over the page from a thread action, and the same content as a section of bb's settings
 // page. Mounted only while open. Sliders write the list's custom properties while dragged and save once on release.
-import { RAIL_ICONS } from "./PanelIcons";
+import { PART_ICONS, RAIL_ICONS } from "./PanelIcons";
 import { useTooltips } from "./tooltip";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
 import { store } from "./threads";
-import { PANEL, matchGroup, type GroupId, type PanelGroup, type PanelTab, type SettingKey } from "./panelLayout";
+import { PANEL, PART_TITLES, matchGroup, partOf, partsOf, type GroupId, type Part, type PanelGroup, type PanelTab, type SettingKey } from "./panelLayout";
 import { SearchIcon } from "./SearchIcon";
-import { GroupReset, Shown, found } from "./panelControls";
+import { GroupReset, InPartOf, SaveNote, Shown, found } from "./panelControls";
 import { GroupBody } from "./panelPages";
 
 // The tab stays where it was when the panel is opened again.
@@ -39,11 +39,31 @@ function FoundGroup({ group, tab, query }: { group: PanelPage["groups"][number];
       <section className="threaded-tabbox" data-found="">
         <h5 className="threaded-found-title">
           <span>{tab === group.title ? tab : `${tab} › ${group.title}`}</span>
-          <GroupReset keys={group.keys} />
+          {/* Only what the find box shows: a reset must not reach settings the reader cannot see. */}
+          <GroupReset keys={match === "all" ? group.keys : group.keys.filter((key) => match.has(key))} />
         </h5>
         <GroupBody id={group.id} />
       </section>
     </Shown.Provider>
+  );
+}
+
+const PART_SHOWN: Record<Part, (key: SettingKey) => boolean> = { behavior: (key) => partOf(key) === "behavior", layout: (key) => partOf(key) === "layout" };
+
+/** One titled box of a group: its Behavior settings or its Layout ones. */
+function PartBox({ part, id }: { part: Part; id: GroupId }) {
+  return (
+    <InPartOf.Provider value={part}>
+      <Shown.Provider value={PART_SHOWN[part]}>
+        <section className="threaded-tabbox threaded-part" data-part={part} aria-label={PART_TITLES[part]}>
+          <h5 className="threaded-part-title">
+            {PART_ICONS[part]}
+            <span>{PART_TITLES[part]}</span>
+          </h5>
+          <GroupBody id={id} />
+        </section>
+      </Shown.Provider>
+    </InPartOf.Provider>
   );
 }
 
@@ -83,6 +103,7 @@ function Content({ head }: { head: (find: ReactNode) => ReactNode }) {
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !query) return;
           event.stopPropagation();
+          event.preventDefault();
           setQuery("");
         }}
       />
@@ -118,9 +139,11 @@ function Content({ head }: { head: (find: ReactNode) => ReactNode }) {
                   : null}
                 <span className="threaded-subtabs-end"><GroupReset keys={group.keys} /></span>
               </div>
-              <section className="threaded-tabbox" role="tabpanel" aria-label={group.title}>
-                <GroupBody key={group.id} id={group.id} />
-              </section>
+              <div className="threaded-parts" role="tabpanel" aria-label={group.title}>
+                {partsOf(group).map((part) => (
+                  <PartBox key={`${group.id}:${part}`} part={part} id={group.id} />
+                ))}
+              </div>
               {group.about ? <p className="threaded-tab-about">{group.about}</p> : null}
             </div>
           )}
@@ -142,7 +165,8 @@ function Floating() {
   const grab = useRef<{ dx: number; dy: number; width: number } | null>(null);
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPanelOpen(false);
+      // An Escape a field inside used (the find box clearing) is not one for the panel.
+      if (event.key === "Escape" && !event.defaultPrevented) setPanelOpen(false);
     };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
@@ -166,6 +190,7 @@ function Floating() {
         head={(find) => (
           <div className="threaded-titlebar" data-threaded-tip="Drag to move" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
             <b>Threaded settings</b>
+            <SaveNote />
             {find}
             <button type="button" aria-label="Close" onClick={() => setPanelOpen(false)}>
               ✕
@@ -192,6 +217,7 @@ export function SettingsPage() {
         head={(find) => (
           <div className="threaded-titlebar" data-page="">
             <b>Settings</b>
+            <SaveNote />
             {find}
           </div>
         )}

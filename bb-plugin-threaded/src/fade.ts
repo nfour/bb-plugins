@@ -1,5 +1,6 @@
 // Activity Fade: thread and project titles drift to one colour the longer they sit quiet. Rows are never rendered for
 // it: each mounted title registers here, and only the ones whose value changed get a new custom property.
+import { activityAt } from "./worked.ts";
 import { isWorking, type StoreThread } from "./store.ts";
 
 const HOUR_MS = 3_600_000;
@@ -18,10 +19,10 @@ export function fadeOf(lastActive: number, now: number, durationMs: number) {
   return Math.round(share * FADE_STEPS) / FADE_STEPS;
 }
 
-type FadeThread = Pick<StoreThread, "id" | "projectId" | "parentThreadId" | "status" | "isArchived" | "isHidden" | "createdAt" | "updatedAt" | "latestAttentionAt">;
+type FadeThread = Pick<StoreThread, "id" | "projectId" | "parentThreadId" | "status" | "isArchived" | "isHidden" | "createdAt" | "updatedAt" | "latestAttentionAt" | "lastReadAt" | "workedAt">;
 
 // The newer of the two: the age a row shows is its update time, and attention can be far older.
-const lastActive = (thread: FadeThread, now: number) => (isWorking(thread) ? now : Math.max(thread.latestAttentionAt ?? 0, thread.updatedAt ?? 0) || thread.createdAt);
+const lastActive = (thread: FadeThread, now: number) => (isWorking(thread) ? now : activityAt(thread) || thread.createdAt);
 
 /** When each thread and project last had activity. A parent counts its children's, a project all of its threads'. */
 export function activityTimes(threads: Iterable<FadeThread>, now: number) {
@@ -94,7 +95,7 @@ type FadeStore = {
   subscribeChanges: (listener: (ids: readonly string[]) => void) => () => void;
 };
 
-const signature = (thread: FadeThread | undefined) => (thread ? `${isWorking(thread)}:${thread.latestAttentionAt}:${thread.updatedAt}:${thread.parentThreadId}:${thread.isArchived}:${thread.isHidden}` : "");
+const signature = (thread: FadeThread | undefined) => (thread ? `${isWorking(thread)}:${activityAt(thread)}:${thread.parentThreadId}:${thread.isArchived}:${thread.isHidden}` : "");
 
 /**
  * Runs only while the fade is on. Repaints when a thread's activity changes, at most once a second, and on one slow

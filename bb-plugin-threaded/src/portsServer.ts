@@ -5,6 +5,7 @@ import { assignPorts, type FoundPort, type ThreadPort } from "./portScan";
 import { PORTS_CHANNEL, type PortChange } from "./shared";
 
 const SETTLE_MS = 1500;
+const SCAN_GAP_MS = 10_000;
 const PAGE = 200;
 const SCAN_TIMEOUT = 20_000;
 
@@ -17,6 +18,7 @@ export function createPorts(bb: BbPluginApi, enabled: () => Promise<boolean>) {
   const ports = new Map<string, ThreadPort[]>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let scanning = false;
+  const unsupported = new Set<string>();
   let again = false;
   bb.onDispose(() => {
     controller.abort();
@@ -63,13 +65,19 @@ export function createPorts(bb: BbPluginApi, enabled: () => Promise<boolean>) {
     const failed = new Set<string>();
     await Promise.all(
       [...byHost].map(async ([hostId, list]) => {
+        // A machine that cannot list ports is asked once, not on every turn.
+        if (unsupported.has(hostId)) return;
         try {
           const result = await host.call("scan", { roots: list.map(({ id, path }) => ({ environmentId: id, path })) }, { hostId, signal: signal() });
           found.push(...result.ports);
         } catch (error) {
           controller.signal.throwIfAborted();
           for (const { id } of list) failed.add(id);
-          bb.log.warn(`Port scan failed: ${error instanceof Error ? error.message : String(error)}`);
+          const message = error instanceof Error ? error.message : String(error);
+          if (/needs macOS or Linux|ENOENT/.test(message)) {
+            unsupported.add(hostId);
+            bb.log.warn(`Ports are not shown for machine ${hostId}: ${message}`);
+          } else bb.log.warn(`Port scan failed: ${message}`);
         }
       }),
     );
@@ -83,12 +91,18 @@ export function createPorts(bb: BbPluginApi, enabled: () => Promise<boolean>) {
     }
   };
 
-  const runScan = async () => {
+  // Look Again during a scan waits for the scan that will include it, instead of answering at once.
+  let current: Promise<void> = Promise.resolve();
+  const runScan = (): Promise<void> => {
     if (scanning) {
       again = true;
-      return;
+      return current;
     }
     scanning = true;
+    current = scanLoop();
+    return current;
+  };
+  const scanLoop = async () => {
     try {
       do {
         again = false;
@@ -103,12 +117,15 @@ export function createPorts(bb: BbPluginApi, enabled: () => Promise<boolean>) {
   };
 
   /** One scan for a burst of events. */
+  // A burst of events is one scan, and scans are at least SCAN_GAP_MS apart while agents take turns.
+  let lastScanAt = 0;
   const request = () => {
     if (timer || controller.signal.aborted) return;
     timer = setTimeout(() => {
       timer = null;
+      lastScanAt = Date.now();
       void runScan();
-    }, SETTLE_MS);
+    }, Math.max(SETTLE_MS, lastScanAt + SCAN_GAP_MS - Date.now()));
   };
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.deleted"] as const) bb.events.on(event, request);
 

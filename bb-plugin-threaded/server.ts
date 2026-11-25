@@ -19,6 +19,8 @@ import { decidePolicy, readPullRequest, type PolicyPullRequest, type PolicyRules
 import { readPins, mergeFold, expandParent, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
 import { empty, nothing, record, schema, trusted } from "./src/schema";
 import { createFinished } from "./src/finishedServer";
+import { createWorked } from "./src/workedServer";
+import { MAX_WORKED_LOOKUPS, type Worked } from "./src/worked";
 import type { Finished } from "./src/finished";
 import { BUSY_STATUSES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
 import { readDetails } from "./src/hoverInfo";
@@ -40,6 +42,12 @@ const idInput = schema((value) => {
   const { id } = record(value);
   if (!isId(id)) throw new Error("Expected a thread id");
   return { id };
+});
+
+const idsInput = schema((value) => {
+  const { ids } = record(value);
+  if (!Array.isArray(ids)) throw new Error("Expected thread ids");
+  return { ids: ids.filter(isId).slice(0, MAX_WORKED_LOOKUPS * 4) as string[] };
 });
 
 const sectionsInput = schema((value) => {
@@ -220,11 +228,12 @@ export const rpcContract = defineRpcContract({
   },
   notices_seen: { input: empty, output: nothing },
   finished_list: { input: empty, output: trusted<Finished>() },
+  worked_list: { input: idsInput, output: trusted<Worked>() },
   finished_seen: { input: idInput, output: nothing },
   notice_seq: {
     input: schema<{ threadId: string; at: number }>((value) => {
       const { threadId, at } = record(value);
-      if (typeof threadId !== "string" || !threadId || threadId.length > 200 || typeof at !== "number" || !Number.isFinite(at)) throw new Error("Bad notification");
+      if (!isId(threadId) || typeof at !== "number" || !Number.isFinite(at)) throw new Error("Bad notification");
       return { threadId, at };
     }),
     output: trusted<number | null>(),
@@ -273,6 +282,13 @@ function keptWith(kept: Record<string, number>, id: string, at: number | null) {
 // Split so the build does not read a utility word here.
 const LISTED = "vis" + "ible";
 
+/** The rules run this long after the activity that asked for them, and at most once per gap. */
+const RULES_WAIT_MS = 30_000;
+const RULES_GAP_MS = 10 * 60_000;
+
+/** How long a bb call made while saving may take. */
+const BB_CALL_WAIT = 15_000;
+
 export default async function plugin(bb: BbPluginApi) {
   // What each thread's turn count stood at, so a refresh reads only the turns since.
   const turnCounts = new Map<string, { seq: string; counted: number; more: boolean }>();
@@ -293,7 +309,33 @@ export default async function plugin(bb: BbPluginApi) {
   const publish = (change: Change) => bb.realtime.publish(CHANNEL, change);
   const limits = createLimits(bb);
   const finished = createFinished(bb, async () => (await settings.get() as Record<string, unknown>).finishedUnread !== false);
+  const worked = createWorked(bb);
   const ports = createPorts(bb, async () => (await settings.get() as Record<string, unknown>).showPorts !== false);
+
+  // A thread that is gone takes its saved fold, Super Pin and settle with it, so they never fill the limits.
+  for (const event of ["thread.deleted", "thread.archived"] as const)
+    bb.events.on(event, ({ thread }) => {
+      const id = thread.id;
+      void serial(async () => {
+        const folds = readFolds(await kv.get("folds"));
+        const key = `t:${id}`;
+        if (folds.includes(key)) {
+          await kv.set("folds", mergeFold(folds, key, false));
+          publish({ kind: "fold", key, on: false });
+        }
+        const ids = readOrder(await kv.get("super"));
+        const next = mergeSuper(ids, id, false);
+        if (next !== ids) {
+          await kv.set("super", next);
+          publish({ kind: "super", ids: [...next] });
+        }
+        const settled = readSettled(await kv.get("settled"));
+        if (settled[id] !== undefined) {
+          await kv.set("settled", mergeSettled(settled, id, null));
+          publish({ kind: "settle", id, at: null });
+        }
+      }).catch((error) => bb.log.warn(`Forgetting a removed thread failed: ${String(error)}`));
+    });
 
   bb.events.on("thread.created", ({ thread }) => {
     const parentId = thread.parentThreadId;
@@ -309,7 +351,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   const clean = createClean(bb, ports, {
-    enabled: async () => ((await settings.get()) as Record<string, unknown>).cleanOnSettle !== false,
+    enabled: async () => ((await settings.get()) as Record<string, unknown>).cleanOnSettle === true,
     settled: async () => readSettled(await kv.get("settled")),
   });
 
@@ -319,6 +361,8 @@ export default async function plugin(bb: BbPluginApi) {
     if (!on && settled[id] === undefined) return;
     const at = on ? Date.now() : null;
     await kv.set("settled", mergeSettled(settled, id, at));
+    // Told as soon as it is saved, so a later write that fails cannot leave other windows behind.
+    publish({ kind: "settle", id, at });
     // By hand: a rule no longer owns it, and one that would settle it again waits for something newer.
     const auto = readOrder(await kv.get("auto"));
     if (auto.includes(id)) await kv.set("auto", auto.filter((item) => item !== id));
@@ -328,11 +372,13 @@ export default async function plugin(bb: BbPluginApi) {
       const next = mergeSuper(ids, id, false);
       if (next !== ids) await kv.set("super", next);
     }
-    publish({ kind: "settle", id, at });
     // Only here: rules and the import write `settled` themselves, and neither may close anything.
     if (on) clean.after(id);
   };
 
+  /** A bb call inside the write queue gives up after a while, so one that hangs cannot hold every later save back. */
+  const bounded = <T,>(call: Promise<T>): Promise<T> =>
+    Promise.race([call, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("bb did not answer in time")), BB_CALL_WAIT))]);
   const perform = async (effect: Effect) => {
     switch (effect.do) {
       case "super":
@@ -353,13 +399,13 @@ export default async function plugin(bb: BbPluginApi) {
       case "settle":
         return settle(effect.id, effect.on);
       case "pin":
-        await (effect.on ? bb.sdk.threads.pin({ threadId: effect.id }) : bb.sdk.threads.unpin({ threadId: effect.id }));
+        await bounded(effect.on ? bb.sdk.threads.pin({ threadId: effect.id }) : bb.sdk.threads.unpin({ threadId: effect.id }));
         return;
       case "pinOrder":
-        await bb.sdk.threads.reorderPinned({ threadId: effect.id, previousThreadId: effect.previous, nextThreadId: effect.next });
+        await bounded(bb.sdk.threads.reorderPinned({ threadId: effect.id, previousThreadId: effect.previous, nextThreadId: effect.next }));
         return;
       case "parent":
-        await bb.sdk.threads.update({ threadId: effect.id, parentThreadId: effect.parent });
+        await bounded(bb.sdk.threads.update({ threadId: effect.id, parentThreadId: effect.parent }));
     }
   };
 
@@ -477,6 +523,8 @@ export default async function plugin(bb: BbPluginApi) {
     if (!read) {
       read = readIcon(projectId)
         .then((icon) => {
+          // Expired entries go as new ones arrive, so the cache holds only projects asked for lately.
+          for (const [id, entry] of icons) if (entry.until < Date.now()) icons.delete(id);
           icons.set(projectId, { until: Date.now() + ICON_KEEP_MS, icon });
           return icon;
         })
@@ -611,10 +659,27 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  bb.background.schedule("auto-collapse", "*/15 * * * *", () => runAutoCollapse().catch((error) => bb.log.warn(`Auto-collapse failed: ${String(error)}`)));
-
-  // Hourly, on the backend: a merged pull request settles its thread with no page open. With no rule on this reads one key.
-  bb.background.schedule("auto-settle", "17 * * * *", () => runPolicy().catch((error) => bb.log.warn(`Auto-settle failed: ${String(error)}`)));
+  // The rules run after threads finish turns or are settled, at most once per RULES_GAP_MS; a daily run catches what
+  // only time changes (a thread going quiet, a pull request merged with nothing else happening).
+  const runRules = () => {
+    lastRulesAt = Date.now();
+    void runPolicy().catch((error) => bb.log.warn(`Auto-settle failed: ${String(error)}`));
+    void runAutoCollapse().catch((error) => bb.log.warn(`Auto-collapse failed: ${String(error)}`));
+  };
+  let lastRulesAt = 0;
+  let rulesTimer: ReturnType<typeof setTimeout> | null = null;
+  const rulesSoon = () => {
+    if (rulesTimer) return;
+    rulesTimer = setTimeout(() => {
+      rulesTimer = null;
+      runRules();
+    }, Math.max(RULES_WAIT_MS, lastRulesAt + RULES_GAP_MS - Date.now()));
+  };
+  bb.onDispose(() => {
+    if (rulesTimer) clearTimeout(rulesTimer);
+  });
+  for (const event of ["thread.idle", "thread.archived"] as const) bb.events.on(event, rulesSoon);
+  bb.background.schedule("rules", "17 4 * * *", runRules);
 
   bb.rpc.register(rpcContract, {
     state: async () => {
@@ -680,6 +745,7 @@ export default async function plugin(bb: BbPluginApi) {
     settle: ({ id, on }) =>
       serial(async () => {
         await settle(id, on);
+        rulesSoon();
         return null;
       }),
     move: ({ effects }) =>
@@ -756,7 +822,12 @@ export default async function plugin(bb: BbPluginApi) {
         delete sections[projectId];
         await kv.set("projects", { ...projects, colors, sections, order: projects.order.filter((id) => id !== projectId), omitted: projects.omitted.filter((id) => id !== projectId) });
         await kv.delete(ORDER_PREFIX + projectId);
+        // Every key it cleaned, so other windows drop it now rather than on reload.
         publish({ kind: "color", projectId, color: null });
+        publish({ kind: "sections", projectId, value: null });
+        publish({ kind: "order", projectId, ids: [] });
+        publish({ kind: "projectOrder", ids: projects.order.filter((id) => id !== projectId) });
+        publish({ kind: "omitted", ids: projects.omitted.filter((id) => id !== projectId) });
         return null;
       });
     },
@@ -882,6 +953,7 @@ export default async function plugin(bb: BbPluginApi) {
         return null;
       }),
     finished_list: () => finished.list(),
+    worked_list: ({ ids }) => worked.list(ids),
     finished_seen: async ({ id }) => {
       await finished.seen(id);
       return null;

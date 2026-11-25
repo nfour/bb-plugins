@@ -4464,3 +4464,70 @@ button.threaded-fold {
 :root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-guides[data-live] > .threaded-guides-glow {
   display: initial;
 }
+
+/* On the plugin's own page in BB's settings, the rich section replaces the plain list BB generates from the setting
+   definitions (both write the same settings). Scoped to this plugin's page; the two test ids are BB's own. */
+[data-testid="plugin-detail-threaded"] > :not([data-testid="plugin-settings-sections"]) {
+  display: none;
+}
+
+/* Each page's settings in two titled boxes: Behavior (what Threaded does) above Layout (how it looks). */
+.threaded-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.threaded-part-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 6px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: color-mix(in oklab, var(--foreground) 70%, transparent);
+}
+
+.threaded-part-title svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.threaded-part[data-part="behavior"] .threaded-part-title svg {
+  color: color-mix(in oklab, #e5a50a 80%, var(--foreground));
+}
+
+.threaded-part[data-part="layout"] .threaded-part-title svg {
+  color: color-mix(in oklab, #3584e4 80%, var(--foreground));
+}
+
+/* A dependant whose switch sits in the other box starts its own box: nothing above it to nest under. */
+.threaded-part-title + .threaded-opt[data-indent] {
+  padding-left: 0;
+}
+
+.threaded-save-note {
+  flex: none;
+  font-size: 11px;
+  color: color-mix(in oklab, #e5484d 80%, var(--foreground));
+}
+
+.threaded-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px 14px;
+  font-size: 12px;
+  color: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+.threaded-empty b {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--foreground);
+}

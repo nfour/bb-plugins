@@ -7,6 +7,8 @@ import type { Item } from "./layout";
 
 export type DragHost = {
   items: () => readonly Item[];
+  /** False until the saved state has arrived. */
+  ready: () => boolean;
   itemHeight: () => number;
   resolve: (from: number, over: number, fraction: number) => Drop | null;
   commit: (drop: Drop) => void;
@@ -57,9 +59,12 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     return { index: -1, fraction: 0, top: 0 };
   };
 
+  let cancelDrag = () => {};
   const onPointerDown = (down: PointerEvent) => {
     // A search shows part of each list, and an order written from that would lose the rest.
     if ("searching" in list.dataset) return;
+    // Until the saved state has arrived, an order written now would replace the saved one with what is on screen.
+    if (!host.ready()) return;
     const start = down.target as Element;
     if (down.button !== 0 || down.pointerType === "touch" || start.closest(".threaded-fold, .threaded-pill, .threaded-capped-thumb")) return;
     const carrier = start.closest<HTMLElement>("[data-threaded-id], .threaded-header[data-level=top]");
@@ -202,6 +207,7 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     };
 
     const finish = (commit: boolean) => {
+      cancelDrag = () => {};
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
@@ -227,6 +233,7 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     };
     const onUp = () => finish(true);
     const onCancel = () => finish(false);
+    cancelDrag = () => finish(false);
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !ghost) return;
       event.stopPropagation();
@@ -243,6 +250,8 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
   list.addEventListener("pointerdown", onPointerDown);
   list.addEventListener("dragstart", onDragStart);
   return () => {
+    // A list that goes away mid-drag takes its ghost and listeners with it.
+    cancelDrag();
     list.removeEventListener("pointerdown", onPointerDown);
     list.removeEventListener("dragstart", onDragStart);
   };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { ageLabel, autoColor, markGuides, statusWord, titleColors } from "./layout.ts";
 import { test } from "node:test";
-import { buildLayout, placedIn, sectionOf, type Item, type Section } from "./layout.ts";
+import { buildLayout, keepsOpen, placedIn, sectionOf, type Item, type Section } from "./layout.ts";
 import { EMPTY_STATE, type SavedState } from "./shared.ts";
 import type { StoreThread } from "./store.ts";
 
@@ -157,11 +157,11 @@ test("a settled child moves to Settled; a working child leaves a settled parent"
 
 test("the row's status word puts what needs the reader first", () => {
   const now = 3_600_000;
-  assert.equal(statusWord({ status: "active", hasPendingInteraction: true }, now).word, "Needs you");
-  assert.equal(statusWord({ status: "active", hasPendingInteraction: false, isUnread: true }, now).word, "Working");
-  assert.equal(statusWord({ status: "error", hasPendingInteraction: false, isUnread: true }, now).word, "Failed");
-  assert.equal(statusWord({ status: "idle", hasPendingInteraction: false, isUnread: true }, now).word, "Unread");
-  assert.equal(statusWord({ status: "idle", hasPendingInteraction: false, updatedAt: now }, now).tone, "quiet");
+  assert.equal(statusWord({ id: "t", createdAt: 0, status: "active", hasPendingInteraction: true }, now).word, "Needs you");
+  assert.equal(statusWord({ id: "t", createdAt: 0, status: "active", hasPendingInteraction: false, isUnread: true }, now).word, "Working");
+  assert.equal(statusWord({ id: "t", createdAt: 0, status: "error", hasPendingInteraction: false, isUnread: true }, now).word, "Failed");
+  assert.equal(statusWord({ id: "t", createdAt: 0, status: "idle", hasPendingInteraction: false, isUnread: true }, now).word, "Unread");
+  assert.equal(statusWord({ id: "t", createdAt: 0, status: "idle", hasPendingInteraction: false, updatedAt: now }, now).tone, "quiet");
 });
 
 test("a parent counts its direct children, or everything under it when asked", () => {
@@ -273,4 +273,77 @@ test("an open thread folded away marks the ancestor rows still shown, or the fol
   const project = { kind: "project", key: "head", foldKey: "p:p", projectId: "p", folded: true } as never;
   assert.deepEqual(hiddenActiveMarks([project], "c", of, {}), { rows: [], headers: ["head"] });
   assert.deepEqual(hiddenActiveMarks([row("a")], null, of, {}), { rows: [], headers: [] });
+});
+
+test("a folded parent still lists its busy children, and the ones leading to them, while its chevron stays folded", () => {
+  const family = [
+    thread("p"),
+    thread("quiet", { parentThreadId: "p", createdAt: 5 }),
+    thread("work", { parentThreadId: "p", status: "active", createdAt: 4 }),
+    thread("via", { parentThreadId: "p", createdAt: 3 }),
+    thread("ask", { parentThreadId: "via", hasPendingInteraction: true }),
+    thread("new", { parentThreadId: "p", isUnread: true, createdAt: 2 }),
+  ];
+  const peek = new Set(["working", "asking"] as const);
+  const items = buildLayout(family, PROJECTS, EMPTY_STATE, { peek });
+  assert.deepEqual(shape(items).slice(2), ["row:p@1", "row:work@2", "row:via@2", "row:ask@3"]);
+  const parent = items.find((item) => item.kind === "row" && item.id === "p");
+  assert.equal(parent?.kind === "row" && parent.folded, true);
+  assert.deepEqual(shape(buildLayout(family, PROJECTS, EMPTY_STATE, {})).slice(2), ["row:p@1"]);
+});
+
+test("children follow the Active section's order", () => {
+  const family = [thread("p", { createdAt: 0 }), thread("old", { parentThreadId: "p", createdAt: 1, latestAttentionAt: 50 }), thread("young", { parentThreadId: "p", createdAt: 2, latestAttentionAt: 10 })];
+  const open = { ...EMPTY_STATE, folds: ["t:p"] };
+  assert.deepEqual(shape(buildLayout(family, PROJECTS, open, { sort: "created" })).slice(3), ["row:young@2", "row:old@2"]);
+  assert.deepEqual(shape(buildLayout(family, PROJECTS, open, { sort: "recent" })).slice(3), ["row:old@2", "row:young@2"]);
+});
+
+test("a folded project lists its busy threads without section headers, when that is on", () => {
+  const threads = [thread("calm"), thread("work", { status: "active" }), thread("pin", { isPinned: true, hasPendingInteraction: true })];
+  const saved = { ...EMPTY_STATE, folds: ["p:a"] };
+  const peek = new Set(["working", "asking"] as const);
+  assert.deepEqual(shape(buildLayout(threads, PROJECTS, saved, { peek, peekProjects: peek })), ["project:a", "row:pin@1", "row:work@1"]);
+  assert.deepEqual(shape(buildLayout(threads, PROJECTS, saved, { peek })), ["project:a"]);
+  const project = buildLayout(threads, PROJECTS, saved, { peek, peekProjects: peek })[0];
+  assert.equal(project?.kind === "project" && project.folded, true);
+});
+
+test("the open thread stays listed under a folded parent or project", () => {
+  const family = [thread("p"), thread("c", { parentThreadId: "p" }), thread("d", { parentThreadId: "p" })];
+  const peek = new Set(["working"] as const);
+  assert.deepEqual(shape(buildLayout(family, PROJECTS, EMPTY_STATE, { peek, keep: "c" })).slice(2), ["row:p@1", "row:c@2"]);
+  const folded = { ...EMPTY_STATE, folds: ["p:a"] };
+  assert.deepEqual(shape(buildLayout(family, PROJECTS, folded, { peek, peekProjects: peek, keep: "p" })), ["project:a", "row:p@1"]);
+  const busyChild = family.map((item) => (item.id === "c" ? { ...item, status: "active" as const } : item));
+  assert.deepEqual(shape(buildLayout(busyChild, PROJECTS, folded, { peek, peekProjects: peek })), ["project:a"]);
+});
+
+test("a folded project keeps only its own open thread, not a child's", () => {
+  const family = [thread("p"), thread("c", { parentThreadId: "p" })];
+  const of = (id: string) => family.find((item) => item.id === id);
+  assert.equal(keepsOpen(family[0]!, of, new Set(["p:a"])), true);
+  assert.equal(keepsOpen(family[1]!, of, new Set(["p:a"])), false);
+  assert.equal(keepsOpen(family[1]!, of, new Set()), true);
+  assert.equal(keepsOpen(family[0]!, of, new Set()), false);
+});
+
+test("a thread alone under its folded project points its chevron at the project", () => {
+  const family = [thread("p"), thread("c", { parentThreadId: "p" })];
+  const folded = { ...EMPTY_STATE, folds: ["p:a"] };
+  const row = buildLayout(family, PROJECTS, folded, { peek: new Set(["working"] as const), peekProjects: new Set(["working"] as const), keep: "p" })[1];
+  assert.equal(row?.kind === "row" && row.alone, "p:a");
+  assert.equal(row?.kind === "row" && row.folded, true);
+});
+
+test("Recent puts the thread that worked last on top, not the one opened last", () => {
+  const threads = [thread("read", { updatedAt: 900, lastReadAt: 900, workedAt: 100 }), thread("ran", { workedAt: 500 })];
+  assert.deepEqual(shape(buildLayout(threads, PROJECTS, EMPTY_STATE, { sort: "recent" })).slice(2), ["row:ran@1", "row:read@1"]);
+});
+
+test("a folded project follows its own statuses, not the children's", () => {
+  const threads = [thread("work", { status: "active" }), thread("ask", { hasPendingInteraction: true })];
+  const saved = { ...EMPTY_STATE, folds: ["p:a"] };
+  const peek = new Set(["working", "asking"] as const);
+  assert.deepEqual(shape(buildLayout(threads, PROJECTS, saved, { peek, peekProjects: new Set(["asking"] as const) })), ["project:a", "row:ask@1"]);
 });

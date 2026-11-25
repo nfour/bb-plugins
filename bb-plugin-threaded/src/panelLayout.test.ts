@@ -56,3 +56,15 @@ test("only Settled can start folded, and writing clears an old folded Pinned or 
   assert.deepEqual(withSection(old, "off", "active", true).off, ["active"]);
   assert.deepEqual(withSection(DEFAULT_SECTIONS, "folded", "settled", false).folded, []);
 });
+
+test("every group has a Behavior or Layout box, and the page order keeps Behavior first", async () => {
+  const { partsOf, partOf } = await import("./panelLayout.ts");
+  for (const group of groups) assert.ok(partsOf(group).length > 0, group.id);
+  assert.equal(partOf("autoCollapse"), "behavior");
+  assert.equal(partOf("rowHeight"), "layout");
+  // A switch that turns a feature on or off is Behavior, even where the rest of its page is Layout.
+  for (const key of ["searchBox", "noticesBox", "hoverCard", "hoverComposer", "needsYou", "superPinsOn"] as const) assert.equal(partOf(key), "behavior", key);
+  assert.equal(partOf("searchPlace"), "layout");
+  const opening = groups.find((group) => group.id === "opening")!;
+  assert.deepEqual(partsOf(opening), ["behavior", "layout"]);
+});

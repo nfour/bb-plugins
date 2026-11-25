@@ -1,5 +1,6 @@
 // The hover card and the card a kept one is drawn from. Its listeners sit on the list; a timer runs only while the
 // pointer is deciding between a row and the card. Rows and actions are arranged in `cardLayout.ts`.
+import { activityAt } from "./worked";
 import { ThreadStatus } from "./Spinner";
 import { CARD_ACTIONS, CARD_ROWS, readCardOff, readCardOrder, type CardAction, type CardRow } from "./cardLayout";
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type Context, type CSSProperties, type MouseEvent, Fragment, type ReactNode } from "react";
@@ -681,7 +682,7 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
       <>
       {show("hoverTimes") ? (
         <div className="threaded-hover-chips">
-          <Chip icon="Clock" title={`Updated ${ago(thread.updatedAt, now)}`}>{ago(thread.updatedAt, now)}</Chip>
+          <Chip icon="Clock" title={`Last active ${ago(activityAt(thread), now)}`}>{ago(activityAt(thread), now)}</Chip>
           <Chip icon="Plus" title={`Created ${ago(thread.createdAt, now)}`}>{ago(thread.createdAt, now)}</Chip>
           <Chip icon="MessageSquare" title="Turns">{info ? `${info.turns}${info.turnsCapped ? "+" : ""}` : LOADING}</Chip>
           <Chip title="State">{marks || null}</Chip>

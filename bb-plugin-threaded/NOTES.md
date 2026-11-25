@@ -1,6 +1,6 @@
 # Threaded: working notes
 
-Local only: never tag or release it (decided 2026-11-21). The full plan and every decision live in the owner thread's `PLAN.md`.
+Not released yet (Local only until 2026-11-25, when the user chose to prepare it for release): no tag, version bump or index entry until the user asks. The full plan and every decision live in the owner thread's `PLAN.md`.
 
 ## Where things are
 
@@ -33,6 +33,10 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 - Pure modules import with the `.ts` extension, so `node --test` runs them.
 
 `restsSettled` (`src/store.ts`) is the one test for settled: a woken thread has a record but does not rest, so every Settle control offers Settle.
+
+## Busy children under a folded parent
+
+`peekChildren` (default on) with `peekStatusesOff` (statuses left out, default none): a folded thread still lists each child whose `attentionKind` is picked, or that leads to one (`keepsShowing` in `buildLayout`). The parent's row keeps `folded: true`, so its chevron stays folded and unfolding shows the rest. While it is on, the store rebuilds the layout when a thread's `attentionKind` changes (`setPeek`). `peekProjects` (nested, default on) does the same for a folded project: only its own top-level threads that are busy or open are listed under its title, alone (no children, chevron folded) and without section headers; a busy or open child leaves the project fully folded. Folded sections stay fully closed (user, 2026-11-25) (marked `bare` with their section), in section order. Children follow the Active section's sort (`activeOrder(sort, saved.order[parentId])`); Manual uses each parent's saved order.
 
 ## Ages
 
@@ -129,3 +133,28 @@ Never use the native `title` attribute on an element. Put `data-threaded-tip="te
 A component that draws a thread takes its id and reads it from `src/threads.ts` (`useThread`, `useThreadIndicator`, `useWorkingFacts`). Never pass a thread object or its status down as a prop to something reusable: a parent that does not re-render leaves it showing the old status. `ThreadStatus`, `Crumb`, `CrumbRow`, `FamilyRow` and `LiveTitle` take only ids, so TypeScript refuses the old way.
 
 A project title outside the list's own header is always `ProjectName` (`src/Items.tsx`), so the Project text settings apply everywhere. Weight and size stay the surface's own until the user sets them.
+
+## Last activity times
+
+BB moves `updatedAt` whenever a thread is opened (it then equals `lastReadAt`), so ages read from it go stale-young. `src/worked.ts` (`activityAt`: newest of last turn, attention, an update that is not a read, creation) and `src/workedServer.ts` (kv `worked`, set on `thread.active`/`thread.idle`, a thread never seen is looked up once by its last turn event; RPC `worked_list {ids}`, realtime `threaded-worked`). Row ages, Activity Fade and the hover card time all use `activityAt`.
+
+## Settings page
+
+On `/settings/plugins/threaded` a rule in `src/styles.css` hides the plain list BB generates from the definitions, inside `[data-testid="plugin-detail-threaded"]`, leaving only `[data-testid="plugin-settings-sections"]` (both test ids are BB's, as in Minimap; recheck after a BB upgrade). Settings values can be undefined there on first render: every reader must tolerate it.
+
+## Behavior and Layout boxes
+
+Every settings tab draws its group twice, as a Behavior box (what Threaded does) above a Layout box (how it looks), each titled with an icon (`PART_ICONS` in `src/PanelIcons.tsx`). `partOf(key)` in `src/panelLayout.ts` classifies settings (`BEHAVIOR_KEYS`; everything else is Layout); `extras` says where a group's non-setting controls go, which `GroupBody` wraps in `InPart`. A box with nothing in it is left out. The find box still shows whole groups. A new setting that changes behaviour must be added to `BEHAVIOR_KEYS`.
+
+## Durability (release review, 2026-11-25)
+
+- Every backend write chain (`serial` in `server.ts`, `write` in `src/workedServer.ts`, `change` in `src/finishedServer.ts`) runs the next write after a failed one; memory takes a value only after kv holds it.
+- Capped maps (`worked`, `finished`, `settled`, `folds`) keep the newest past their cap; a removed or archived thread's fold, Super Pin, settle and turn time are forgotten.
+- bb calls inside the write queue give up after `BB_CALL_WAIT` (15 s), so one hung call cannot hold later saves.
+- The page retries a failed `state` read (1 s, doubling to 30 s) and refuses drags and Alt-arrow moves until it has arrived, so an empty screen order is never written over the saved one.
+- Turn times: `worked_list` answers with what is known at once and pushes looked-up times in batches of 40 (`{ times }` on `threaded-worked`); a turn's start is not pushed.
+- Ports: a machine whose scan fails with "needs macOS or Linux" or ENOENT is not asked again until the backend restarts; Look Again waits for the scan already running.
+- A failed settings save shows "Could not save" in the panel header for 4 s (`noteSaveFailure`, `SaveNote` in `src/panelControls.tsx`).
+- Rules (auto-settle, auto-collapse) run 30 s after a thread goes idle, is archived or is settled by hand, at most once per 10 minutes, plus one daily cron (`rules`, 04:17). Port scans are at least 10 s apart.
+- A scheduled Continue is deleted when the thread finishes a turn that did not fail (`afterTurn` in `src/limitsServer.ts`), unless bb has already claimed it.
+- Defaults are for a stranger (2026-11-25, user's 3.1): Clean On Settle, quiet auto-settle and auto-collapse off, row Pin/Settle on, hover delay 300 ms, default weights and letter case. The author's own values were written explicitly first, so they did not change.

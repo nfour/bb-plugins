@@ -15,14 +15,10 @@ export type FinishedChange = { kind: "set"; id: string; at: number } | { kind: "
 export function readFinished(value: unknown): Finished {
   const out: Finished = {};
   if (typeof value !== "object" || value === null || Array.isArray(value)) return out;
-  let count = 0;
-  for (const [id, at] of Object.entries(value)) {
-    if (count >= MAX_FINISHED) break;
-    if (/^thr_[a-z0-9]+$/.test(id) && typeof at === "number" && Number.isFinite(at)) {
-      out[id] = at;
-      count += 1;
-    }
-  }
+  // Past the cap, the newest are the ones kept.
+  const valid = Object.entries(value).filter((entry): entry is [string, number] => /^thr_[a-z0-9]+$/.test(entry[0]) && typeof entry[1] === "number" && Number.isFinite(entry[1]));
+  if (valid.length > MAX_FINISHED) valid.sort((a, b) => b[1] - a[1]).length = MAX_FINISHED;
+  for (const [id, at] of valid) out[id] = at;
   return out;
 }
 
@@ -30,7 +26,11 @@ export function readFinished(value: unknown): Finished {
 export const seenSince = (finishedAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt >= finishedAt - READ_SLACK;
 
 export function applyFinished(finished: Finished, change: FinishedChange): Finished {
-  if (change.kind === "set") return finished[change.id] === change.at ? finished : { ...finished, [change.id]: change.at };
+  if (change.kind === "set") {
+    if (finished[change.id] === change.at) return finished;
+    const next = { ...finished, [change.id]: change.at };
+    return change.id in finished || Object.keys(finished).length < MAX_FINISHED ? next : readFinished(next);
+  }
   if (!(change.id in finished)) return finished;
   const next = { ...finished };
   delete next[change.id];

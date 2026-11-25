@@ -11,7 +11,6 @@ import { ageLabel, titleColors } from "./layout";
 import { store, useThread } from "./threads";
 import { EMPTY_HEAD, NOTICES_CHANNEL, NOTICE_CHUNK, noticeAt, type Notice, type NoticeChange, type NoticeHead, plainNotice } from "./notices";
 import { readBoolean, readNumber, readText } from "./shared";
-import { } from "./store";
 
 const ROW_ONE = 30;
 const ROW_TWO = 52;
@@ -207,8 +206,11 @@ function NoticeList() {
   const missing = [...new Set(shown.filter((row) => !row.notice).map((row) => noticeAt(head, row.position)?.chunk).filter((chunk) => chunk !== undefined))].join(",");
   useEffect(() => {
     if (!missing) return;
-    for (const chunk of missing.split(",").map(Number)) {
-      if (loading.has(chunk)) continue;
+    let live = true;
+    const timers: number[] = [];
+    // A chunk that fails is asked for once more a little later, so its rows do not stay blank until a scroll.
+    const ask = (chunk: number, retry: boolean) => {
+      if (loading.has(chunk)) return;
       loading.add(chunk);
       rpc
         .call("notices_chunk", { chunk })
@@ -216,9 +218,16 @@ function NoticeList() {
           chunks.set(chunk, items);
           bump();
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (retry && live) timers.push(window.setTimeout(() => ask(chunk, false), CHUNK_RETRY_MS));
+        })
         .finally(() => loading.delete(chunk));
-    }
+    };
+    for (const chunk of missing.split(",").map(Number)) ask(chunk, true);
+    return () => {
+      live = false;
+      timers.forEach(clearTimeout);
+    };
   }, [missing, rpc]);
   useEffect(
     () => () => {
@@ -343,6 +352,9 @@ function NoticeBell({ open, toggle }: { open: boolean; toggle: () => void }) {
 
 /** The last known open state, so a remount draws the box at once. Saved in plugin storage, like folds. */
 let openNow: boolean | null = null;
+
+/** How long a failed notifications chunk waits before it is asked for again. */
+const CHUNK_RETRY_MS = 1500;
 
 export function NoticeDock({ at, search, on }: { at: "top" | "bottom"; search: ReactNode; on: boolean }) {
   const rpc = useRpc<typeof rpcContract>();

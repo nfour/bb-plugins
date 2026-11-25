@@ -45,7 +45,8 @@ export function mergeFold(folds: readonly string[], key: string, on: boolean): r
   const has = folds.includes(key);
   if (has === on) return folds;
   if (!on) return folds.filter((item) => item !== key);
-  return folds.length >= MAX_FOLDS ? folds : [...folds, key];
+  // At the limit the oldest fold goes, so the newest click is never the one lost.
+  return folds.length >= MAX_FOLDS ? [...folds.slice(folds.length - MAX_FOLDS + 1), key] : [...folds, key];
 }
 
 /** The folds with a parent thread open. A thread starts folded, so its saved key means open. */

@@ -17,14 +17,17 @@ test("saved values are read defensively", () => {
   assert.deepEqual(readProjects(null), { order: [], omitted: [], sections: {}, colors: {} });
 });
 
-test("mergeFold returns the same array when nothing changes and holds the cap", () => {
+test("mergeFold returns the same array when nothing changes, and past the cap drops the oldest", () => {
   const folds = ["p:a"];
   assert.equal(mergeFold(folds, "p:a", true), folds);
   assert.equal(mergeFold(folds, "p:b", false), folds);
   assert.deepEqual(mergeFold(folds, "p:b", true), ["p:a", "p:b"]);
   assert.deepEqual(mergeFold(folds, "p:a", false), []);
   const full = Array.from({ length: MAX_FOLDS }, (_, index) => `p:${index}`);
-  assert.equal(mergeFold(full, "p:more", true), full);
+  const next = mergeFold(full, "p:more", true);
+  assert.equal(next.length, MAX_FOLDS);
+  assert.equal(next[0], "p:1");
+  assert.equal(next.at(-1), "p:more");
 });
 
 test("numbers are held to their range", () => {

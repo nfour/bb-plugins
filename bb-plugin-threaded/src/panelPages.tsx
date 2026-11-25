@@ -2,13 +2,14 @@
 import { DEMO_MS, getDemoUntil, startDemo, stopDemo, subscribeDemo } from "./demo";
 import { CARD_ACTIONS, CARD_ROWS, moveCardItem, readCardOff, readCardOrder, withCardOff, type CardAction, type CardRow } from "./cardLayout";
 import { Spinner } from "./Spinner";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { ATTENTION_KINDS, type AttentionKind } from "./store";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import type { ImportPreview, rpcContract } from "../server";
 import { type GroupId } from "./panelLayout";
 import { FADE_STOPS, fadeStopLabel, SETTINGS, TEXT_TARGETS, readBoolean, readChoice, readText, type TextTarget, type BooleanKey, type ChoiceKey, type NumberKey } from "./shared";
 import { ProjectsShown, SectionsTab } from "./ProjectsEditor";
-import { FontName, OrderList, Segment, Slider, TextColor, Toggle, labelOf } from "./panelControls";
+import { FontName, InPart, OrderList, Segment, Shown, Slider, TextColor, Toggle, labelOf, noteSaveFailure } from "./panelControls";
 
 function SearchControls() {
   const { values } = useSettings();
@@ -39,6 +40,37 @@ const ROW_NAMES: Record<CardRow, string> = { actions: "Actions", title: "Title",
 /** The switch behind each row of the card; the title is always there. */
 const ROW_SWITCH: Record<CardRow, BooleanKey | null> = { actions: "hoverActions", title: null, times: "hoverTimes", location: "hoverLocation", messages: "hoverReply", composer: "hoverComposer", ports: "hoverPorts" };
 
+const PEEK_NAMES: Record<AttentionKind, string> = { asking: "Needs you", working: "Working", failed: "Failed", tasks: "Tasks", unread: "Unread and Finished" };
+
+function PeekControls() {
+  const rpc = useRpc<typeof rpcContract>();
+  const { values } = useSettings();
+  const off = readCardOff(readText(values, "peekStatusesOff"), ATTENTION_KINDS);
+  const projectOff = readCardOff(readText(values, "peekProjectStatusesOff"), ATTENTION_KINDS);
+  return (
+    <>
+      <Toggle name="peekChildren" />
+      <OrderList
+        name="peekStatusesOff"
+        items={ATTENTION_KINDS}
+        names={PEEK_NAMES}
+        dim={!readBoolean(values, "peekChildren")}
+        isOn={(kind: AttentionKind) => !off.has(kind)}
+        setOn={(kind: AttentionKind, on) => void rpc.call("set_text", { key: "peekStatusesOff", value: withCardOff(off, kind, !on) }).catch(noteSaveFailure)}
+      />
+      <Toggle name="peekProjects" indent dim={!readBoolean(values, "peekChildren")} />
+      <OrderList
+        name="peekProjectStatusesOff"
+        items={ATTENTION_KINDS}
+        names={PEEK_NAMES}
+        dim={!readBoolean(values, "peekChildren") || !readBoolean(values, "peekProjects")}
+        isOn={(kind: AttentionKind) => !projectOff.has(kind)}
+        setOn={(kind: AttentionKind, on) => void rpc.call("set_text", { key: "peekProjectStatusesOff", value: withCardOff(projectOff, kind, !on) }).catch(noteSaveFailure)}
+      />
+    </>
+  );
+}
+
 function ActionControls() {
   const rpc = useRpc<typeof rpcContract>();
   const { values } = useSettings();
@@ -56,8 +88,8 @@ function ActionControls() {
         names={ACTION_NAMES}
         dim={off}
         isOn={(action: CardAction) => !left.has(action)}
-        setOn={(action: CardAction, on) => void rpc.call("set_text", { key: "hoverActionsOff", value: withCardOff(left, action, !on) }).catch(() => undefined)}
-        move={(index, by) => void rpc.call("set_text", { key: "hoverActionOrder", value: moveCardItem(order, index, by).join(",") }).catch(() => undefined)}
+        setOn={(action: CardAction, on) => void rpc.call("set_text", { key: "hoverActionsOff", value: withCardOff(left, action, !on) }).catch(noteSaveFailure)}
+        move={(index, by) => void rpc.call("set_text", { key: "hoverActionOrder", value: moveCardItem(order, index, by).join(",") }).catch(noteSaveFailure)}
       />
     </>
   );
@@ -97,9 +129,9 @@ function CardContent() {
         }}
         setOn={(row: CardRow, on) => {
           const key = ROW_SWITCH[row];
-          if (key) void rpc.call("set_setting", { key, value: on }).catch(() => undefined);
+          if (key) void rpc.call("set_setting", { key, value: on }).catch(noteSaveFailure);
         }}
-        move={(index, by) => void rpc.call("set_text", { key: "hoverSectionOrder", value: moveCardItem(order, index, by).join(",") }).catch(() => undefined)}
+        move={(index, by) => void rpc.call("set_text", { key: "hoverSectionOrder", value: moveCardItem(order, index, by).join(",") }).catch(noteSaveFailure)}
       />
       <Toggle name="hoverChanges" dim={off} />
       <Toggle name="hoverFamily" dim={off} />
@@ -183,12 +215,13 @@ function SpinnerPick() {
   const { values } = useSettings();
   const value = readChoice(values, "spinner");
   const { label, options, experimental_optionLabels: labels } = SETTINGS.spinner;
+  if (!useContext(Shown)("spinner")) return null;
   return (
     <div className="threaded-opt" data-stack="">
       {labelOf("spinner")}
       <div className="threaded-spinner-picks" role="radiogroup" aria-label={label}>
         {options.map((option) => (
-          <button key={option} type="button" role="radio" aria-checked={option === value} className="threaded-spinner-pick" onClick={() => void rpc.call("set_choice", { key: "spinner", value: option }).catch(() => undefined)}>
+          <button key={option} type="button" role="radio" aria-checked={option === value} className="threaded-spinner-pick" onClick={() => void rpc.call("set_choice", { key: "spinner", value: option }).catch(noteSaveFailure)}>
             <span className="threaded-spinner-sample"><Spinner look={option} /></span>
             {(labels as Record<string, string>)[option]}
           </button>
@@ -293,7 +326,7 @@ export function GroupBody({ id }: { id: GroupId }) {
         <>
           <SpinnerPick />
           <Toggle name="foldMotion" />
-          <DemoButton />
+          <InPart part="layout"><DemoButton /></InPart>
         </>
       );
     case "phasing":
@@ -301,7 +334,7 @@ export function GroupBody({ id }: { id: GroupId }) {
         <>
           <Toggle name="phaseLines" />
           <PhaseControls />
-          <DemoButton />
+          <InPart part="layout"><DemoButton /></InPart>
         </>
       );
     case "needs":
@@ -329,7 +362,7 @@ export function GroupBody({ id }: { id: GroupId }) {
     case "sections":
       return (
         <>
-          <SectionsTab />
+          <InPart part="layout"><SectionsTab /></InPart>
           <Segment name="activeSort" />
           <Toggle name="sectionNames" />
           <CapControls {...CAP_KEYS.sections} />
@@ -338,7 +371,7 @@ export function GroupBody({ id }: { id: GroupId }) {
     case "sectionText":
       return <TextControls target="section" />;
     case "projects":
-      return <ProjectsShown />;
+      return <InPart part="behavior"><ProjectsShown /></InPart>;
     case "rows":
       return (
         <>
@@ -365,6 +398,7 @@ export function GroupBody({ id }: { id: GroupId }) {
       return (
         <>
           <Toggle name="guideLines" />
+          <PeekControls />
           <Toggle name="expandOnChild" />
           <Toggle name="countNested" />
           <CapControls {...CAP_KEYS.children} />
@@ -401,8 +435,10 @@ export function GroupBody({ id }: { id: GroupId }) {
     case "data":
       return (
         <>
-          <ImportRow />
-          <ResetAll />
+          <InPart part="behavior">
+            <ImportRow />
+            <ResetAll />
+          </InPart>
         </>
       );
   }
@@ -481,7 +517,7 @@ function ResetAll() {
             data-danger=""
             onClick={() => {
               setAsking(false);
-              void rpc.call("reset", {}).catch(() => undefined);
+              void rpc.call("reset", {}).catch(noteSaveFailure);
             }}
           >
             Reset All
