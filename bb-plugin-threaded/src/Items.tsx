@@ -111,9 +111,10 @@ const QUIET_WORDS: ReadonlySet<string> = new Set(["work", "task"]);
 function StatusLabel({ status, thread, now }: { status: ReturnType<typeof statusWord>; thread: { latestAttentionAt?: number; updatedAt?: number }; now: number }) {
   const since = status.tone === "ask" ? thread.latestAttentionAt ?? thread.updatedAt : undefined;
   return (
-    <span className="threaded-status" data-tone={status.tone}>
+    // `data-threaded-at` lets `ages.ts` keep the age current without rendering the row.
+    <span className="threaded-status" data-tone={status.tone} data-threaded-at={status.tone === "quiet" ? thread.updatedAt : undefined}>
       {status.word}
-      {since ? <span className="threaded-status-age">{ageLabel(since, now)}</span> : null}
+      {since ? <span className="threaded-status-age" data-threaded-at={since}>{ageLabel(since, now)}</span> : null}
     </span>
   );
 }
@@ -325,7 +326,10 @@ export const Row = memo(function Row(props: {
             </span>
             {full ? (
               <span className="threaded-sub">
-                <span className="threaded-sub-text">{[thread.environment?.branchName ?? thread.environment?.name, ageLabel(thread.updatedAt, Date.now())].filter(Boolean).join(" · ")}</span>
+                <span className="threaded-sub-text">
+                  {thread.environment?.branchName ?? thread.environment?.name ? `${thread.environment?.branchName ?? thread.environment?.name} · ` : null}
+                  {thread.updatedAt ? <span data-threaded-at={thread.updatedAt}>{ageLabel(thread.updatedAt, Date.now())}</span> : null}
+                </span>
                 <RowMetadata thread={thread} />
               </span>
             ) : null}

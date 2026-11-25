@@ -312,14 +312,14 @@ function NoticeList() {
                 {notice?.threadId && store.getThread(notice.threadId) ? <NoticeCrumbs threadId={notice.threadId} go={goTo} /> : <span className="threaded-notice-title">{notice?.title ?? ""}</span>}
                 <span className="threaded-notice-line">
                   <span className="threaded-notice-body">{plainNotice(notice?.body ?? "")}</span>
-                  {notice ? <time>{ageLabel(notice.at, now)}</time> : null}
+                  {notice ? <time data-threaded-at={notice.at}>{ageLabel(notice.at, now)}</time> : null}
                 </span>
               </>
             ) : (
               <>
                 <span className="threaded-notice-title">{notice?.threadId ? <LiveTitle id={notice.threadId} fallback={notice.title ?? ""} /> : notice?.title ?? ""}</span>
                 {notice?.body ? <span className="threaded-notice-body">{plainNotice(notice.body)}</span> : <span className="threaded-notice-rest" />}
-                {notice ? <time>{ageLabel(notice.at, now)}</time> : null}
+                {notice ? <time data-threaded-at={notice.at}>{ageLabel(notice.at, now)}</time> : null}
               </>
             )}
           </div>

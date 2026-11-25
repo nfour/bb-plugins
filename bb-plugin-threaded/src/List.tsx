@@ -1,5 +1,6 @@
 import { useTooltips } from "./tooltip";
 import { demoThreads, getDemoUntil, subscribeDemo } from "./demo";
+import { attachAges } from "./ages";
 import { applyFinished, FINISHED_CHANNEL, markFinished, type Finished, type FinishedChange } from "./finished";
 import { PHASE_KEYS, applyPhaseValues } from "./phaseLook";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
@@ -770,6 +771,19 @@ export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListPro
   useLayoutEffect(() => void store.ingest(shown), [shown]);
   useLayoutEffect(() => store.setActive(activeThreadId), [activeThreadId]);
   useLayoutEffect(() => store.mountList(), []);
+  // Ages on the page move on by themselves; rows that mount or change get looked at again.
+  useEffect(() => {
+    const ages = attachAges();
+    const offChanges = store.subscribeChanges(ages.poke);
+    const offSaved = store.subscribeSaved(ages.poke);
+    document.addEventListener("scrollend", ages.poke, true);
+    return () => {
+      offChanges();
+      offSaved();
+      document.removeEventListener("scrollend", ages.poke, true);
+      ages.stop();
+    };
+  }, []);
   // Stable for the rows' memo, whatever bb passes on each render.
   const navigateRef = useRef(onNavigate);
   navigateRef.current = onNavigate;
