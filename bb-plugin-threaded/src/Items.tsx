@@ -230,9 +230,15 @@ export const GuideLines = memo(function GuideLines({ itemKey, depth, rails, more
   const live = paint !== QUIET;
   const element = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (live && !fading) syncPhase(element.current?.closest(".threaded-list"));
+    // Only its own animation: the rest of the list is on the clock already.
+    if (live && !fading) syncPhase(element.current);
   }, [live, fading]);
-  return <span ref={element} className="threaded-guides" data-live={live || undefined} data-fading={fading ? "" : undefined} data-path={onPath(paint) || undefined} style={{ background: guideBackground(depth, rails, more, paint, opens) }} />;
+  return (
+    <span ref={element} className="threaded-guides" data-live={live || undefined} data-fading={fading ? "" : undefined} data-path={onPath(paint) || undefined} style={{ background: guideBackground(depth, rails, more, paint, opens) }}>
+      {/* The glow takes only the lit pieces, so a resting line that a working one passes never glows. */}
+      {live ? <i className="threaded-guides-glow" style={{ background: guideBackground(depth, rails, more, paint, opens, true) }} /> : null}
+    </span>
+  );
 });
 
 export const sectionTitle = (section: Section) => SECTION_TITLES[section];
@@ -360,7 +366,7 @@ export const Stub = memo(function Stub(props: { store: ListStore; id: string; de
     onNavigate();
   };
   return (
-    <button type="button" className="threaded-row threaded-stub" data-threaded-id={id} data-live={live || undefined} data-active={!live && store.getActive() === id ? "true" : undefined} style={{ "--threaded-depth": depth, ...(live ? { opacity: 1 } : null) } as CSSProperties} data-threaded-tip={live ? "Needs you" : "In Super Pins"} data-asking={status?.tone === "ask" || undefined} data-working={statusWord(thread, 0).tone === "work" || undefined} onClick={open}>
+    <button type="button" className="threaded-row threaded-stub" data-threaded-id={id} data-live={live || undefined} data-active={store.getActive() === id ? "true" : undefined} style={{ "--threaded-depth": depth, ...(live ? { opacity: 1 } : null) } as CSSProperties} data-threaded-tip={live ? "Needs you" : "In Super Pins"} data-asking={status?.tone === "ask" || undefined} data-working={statusWord(thread, 0).tone === "work" || undefined} onClick={open}>
       <ThreadStatus id={id} />
       <span className="threaded-label">
         <RowTitle id={id} text={thread.displayTitle} />

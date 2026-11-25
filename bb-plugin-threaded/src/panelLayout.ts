@@ -69,7 +69,6 @@ export const PANEL = [
 
 export type PanelTab = (typeof PANEL)[number]["tab"];
 export type GroupId = (typeof PANEL)[number]["groups"][number]["id"];
-export const PANEL_TABS = PANEL.map((page) => page.tab) as PanelTab[];
 
 /** Evenly spread labels under a slider, each placed at its real value. */
 export function sliderTicks(min: number, max: number, count = 5) {

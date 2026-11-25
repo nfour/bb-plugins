@@ -17,6 +17,8 @@
   /* No paint containment: the project line and guides reach 1px into the next row (see below). */
   position: relative;
   contain: layout style;
+  --threaded-live-full: var(--threaded-edge, currentColor);
+  --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) var(--threaded-phase-low, 50%), var(--threaded-line-solid));
 }
 
 /* At a display scale like 110% a row is a fraction of a screen pixel tall, and lines ending at its edge can stop a
@@ -317,7 +319,6 @@ button.threaded-fold {
 .threaded-opt[data-stack] {
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
 }
 
 .threaded-opt[data-indent] {
@@ -394,7 +395,6 @@ button.threaded-fold {
 }
 
 .threaded-slide output {
-  width: 44px;
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
@@ -884,11 +884,6 @@ button.threaded-fold {
   initial-value: transparent;
 }
 
-.threaded-item {
-  --threaded-live-full: var(--threaded-edge, currentColor);
-  --threaded-live-dim: color-mix(in srgb, var(--threaded-live-full) var(--threaded-phase-low, 50%), var(--threaded-line-solid));
-}
-
 @keyframes threaded-phase-guide {
   0%, 100% { --threaded-guide-live: var(--threaded-live-full); }
   50% { --threaded-guide-live: var(--threaded-live-dim); }
@@ -1103,6 +1098,7 @@ button.threaded-fold {
   font-family: var(--threaded-project-font, inherit);
   font-size: var(--threaded-project-size, inherit);
   font-weight: var(--threaded-project-weight, inherit);
+  --threaded-small-base: var(--threaded-project-weight, 600);
 }
 
 .threaded-header[data-level="section"] .threaded-label {
@@ -1149,10 +1145,6 @@ button.threaded-fold {
   font-size: 0.72em;
   font-weight: min(900, calc(var(--threaded-small-base, 400) * 1.38));
   text-transform: uppercase;
-}
-
-.threaded-header[data-level="top"] .threaded-label {
-  --threaded-small-base: var(--threaded-project-weight, 600);
 }
 
 .threaded-header[data-level="section"] .threaded-label {
@@ -1211,6 +1203,9 @@ button.threaded-fold {
   align-items: center;
   min-width: 0;
   font-size: 13px;
+  --threaded-edge-live: var(--threaded-live-full);
+  --threaded-title-rail: var(--threaded-line-solid);
+  --threaded-title-edge: color-mix(in srgb, var(--threaded-hover-color) 38%, var(--surface-raised-solid, var(--background)));
 }
 
 /* The crumbs light like the sidebar's working path, in the same phase. The phase property does not
@@ -1297,8 +1292,6 @@ button.threaded-fold {
 
 .threaded-hover-actions {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 1px;
 }
 
 .threaded-hover-act {
@@ -1962,6 +1955,7 @@ button.threaded-fold {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--threaded-messages-fade-top), #000 calc(100% - var(--threaded-messages-fade-end)), transparent);
 }
 
 .threaded-hover-messages-frame {
@@ -2940,8 +2934,6 @@ button.threaded-fold {
   container: threaded-box / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 12px;
   border: 1px solid color-mix(in oklab, var(--foreground) 18%, transparent);
   border-radius: 8px;
 }
@@ -2968,8 +2960,6 @@ button.threaded-fold {
 .threaded-opt-label {
   display: flex;
   flex: none;
-  align-items: center;
-  gap: 5px;
   width: 168px;
   min-width: 0;
 }
@@ -2985,6 +2975,8 @@ button.threaded-fold {
 .threaded-opt-label b {
   min-width: 0;
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .threaded-opt-end {
@@ -3207,9 +3199,6 @@ button.threaded-fold {
 }
 
 /* One line each: the label takes the row's free width, and its help sits a clear step after the text. */
-.threaded-opt-label {
-  gap: 8px;
-}
 
 .threaded-opt:has(> .threaded-opt-end) > .threaded-opt-label {
   flex: 1 1 auto;
@@ -3217,9 +3206,7 @@ button.threaded-fold {
 }
 
 .threaded-opt-label b {
-  overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .threaded-segment button {
@@ -3228,7 +3215,6 @@ button.threaded-fold {
 
 /* The panel has height to spare: rows get room to breathe. */
 .threaded-tabbox {
-  gap: 8px;
   padding: 12px 14px;
 }
 
@@ -3942,6 +3928,7 @@ button.threaded-fold {
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
     0 8px 24px color-mix(in oklab, black 26%, transparent);
   opacity: 0;
+  translate: 0 var(--threaded-notice-tip-y, 0);
 }
 
 .threaded-notice-tip[data-ready] {
@@ -3969,10 +3956,6 @@ button.threaded-fold {
   background: var(--surface-raised-solid, var(--background));
   box-shadow: -1px 1px 0 color-mix(in oklab, var(--foreground) 14%, transparent);
   pointer-events: none;
-}
-
-.threaded-notice-tip {
-  translate: 0 var(--threaded-notice-tip-y, 0);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -4103,7 +4086,6 @@ button.threaded-fold {
 }
 
 .threaded-hover-messages {
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--threaded-messages-fade-top), #000 calc(100% - var(--threaded-messages-fade-end)), transparent);
   animation: threaded-messages-fade-top linear both, threaded-messages-fade-end linear both;
   animation-timeline: scroll(self), scroll(self);
   animation-range: 0 28px, calc(100% - 28px) 100%;
@@ -4233,9 +4215,6 @@ button.threaded-fold {
    the first guide line on it 1px in. Each lights and phases as it does on the rows below. */
 .threaded-hover-crumbs {
   --threaded-guide-live: var(--threaded-live-full);
-  --threaded-edge-live: var(--threaded-live-full);
-  --threaded-title-rail: var(--threaded-line-solid);
-  --threaded-title-edge: color-mix(in srgb, var(--threaded-hover-color) 38%, var(--surface-raised-solid, var(--background)));
   position: relative;
 }
 
@@ -4261,7 +4240,6 @@ button.threaded-fold {
     animation: var(--threaded-phase-guide, threaded-phase-guide) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, ease-in-out) infinite, var(--threaded-phase-edge, threaded-phase-edge) var(--threaded-phase-duration, 2.4s) var(--threaded-phase-timing, ease-in-out) infinite;
   }
 }
-
 
 /* A child card floats beside the card it came from, so it keeps all four edges. It is where the pointer is, so it sits over kept cards too. */
 .threaded-hover[data-child] {
@@ -4411,7 +4389,7 @@ button.threaded-fold {
 }
 
 /* Glow: a soft light in the colour each piece is phasing through. */
-:root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-guides[data-live] {
+:root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-guides[data-live] > .threaded-guides-glow {
   filter: drop-shadow(0 0 var(--threaded-phase-glow-size, 1.88px) var(--threaded-guide-live));
 }
 
@@ -4427,7 +4405,6 @@ button.threaded-fold {
 :root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-guides[data-path] + .threaded-row .threaded-glyph:empty::before {
   filter: drop-shadow(0 0 var(--threaded-phase-glow-size, 1.88px) var(--threaded-live-full));
 }
-
 
 @property --threaded-fade-share {
   syntax: "<percentage>";
@@ -4474,4 +4451,16 @@ button.threaded-fold {
   .threaded-row .threaded-glyph {
     transition: color var(--threaded-phase-fade, 1500ms) ease-out;
   }
+}
+
+/* The lit pieces again, under the glow: drawn only while glow is on. */
+.threaded-guides-glow {
+  --threaded-guide-live: inherit;
+  display: none;
+  position: absolute;
+  inset: 0;
+}
+
+:root[data-threaded-phase-glow] .threaded-list[data-phase] .threaded-guides[data-live] > .threaded-guides-glow {
+  display: initial;
 }

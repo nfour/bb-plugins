@@ -74,22 +74,26 @@ const ink = (on: boolean) => {
 };
 
 /** A row's lines as one background. Every ink is solid, because a line runs 1px into the next row and a see-through one would show darker there. */
-export function guideBackground(depth: number, rails: string | undefined, more: boolean | undefined, paint: Paint, opens?: boolean): string {
+/** `litOnly` leaves out the resting pieces, for the glow drawn over the lit ones. */
+export function guideBackground(depth: number, rails: string | undefined, more: boolean | undefined, paint: Paint, opens?: boolean, litOnly = false): string {
   const lightDrop = paint.endsWith("^");
   const [flags = "000", onRails = ""] = paint.replace("^", "").split(":");
   const lit = new Set(onRails ? onRails.split(",") : []);
   const pieces: string[] = [];
+  const add = (on: boolean, place: string) => {
+    if (on || !litOnly) pieces.push(`${ink(on)} ${place}`);
+  };
   if (depth === 1) {
     // A root thread's elbow starts at the project's outer line.
-    pieces.push(`${ink(flags[2] === "1")} 2px var(--threaded-mid) / var(--threaded-elbow-reach) 1px no-repeat`);
+    add(flags[2] === "1", `2px var(--threaded-mid) / var(--threaded-elbow-reach) 1px no-repeat`);
   } else {
-    for (const level of rails ? rails.split(",") : []) pieces.push(`${ink(lit.has(level))} ${railAt(Number(level))} 0 / 1px 100% no-repeat`);
+    for (const level of rails ? rails.split(",") : []) add(lit.has(level), `${railAt(Number(level))} 0 / 1px 100% no-repeat`);
     const x = railAt(depth);
-    pieces.push(`${ink(flags[0] === "1")} ${x} 0 / 1px calc(var(--threaded-mid) + 1px) no-repeat`);
-    pieces.push(`${ink(flags[2] === "1")} calc(${x} + 1px) var(--threaded-mid) / var(--threaded-elbow-reach) 1px no-repeat`);
-    if (more) pieces.push(`${ink(flags[1] === "1")} ${x} calc(var(--threaded-mid) + 1px) / 1px calc(var(--threaded-row-height) - var(--threaded-mid)) no-repeat`);
+    add(flags[0] === "1", `${x} 0 / 1px calc(var(--threaded-mid) + 1px) no-repeat`);
+    add(flags[2] === "1", `calc(${x} + 1px) var(--threaded-mid) / var(--threaded-elbow-reach) 1px no-repeat`);
+    if (more) add(flags[1] === "1", `${x} calc(var(--threaded-mid) + 1px) / 1px calc(var(--threaded-row-height) - var(--threaded-mid)) no-repeat`);
   }
-  if (opens) pieces.push(`${ink(lightDrop)} ${railAt(depth + 1)} calc(var(--threaded-mid) + var(--threaded-drop)) / 1px calc(var(--threaded-row-height) - var(--threaded-mid) - var(--threaded-drop) + 1px) no-repeat`);
+  if (opens) add(lightDrop, `${railAt(depth + 1)} calc(var(--threaded-mid) + var(--threaded-drop)) / 1px calc(var(--threaded-row-height) - var(--threaded-mid) - var(--threaded-drop) + 1px) no-repeat`);
   return pieces.join(", ");
 }
 

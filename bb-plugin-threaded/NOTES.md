@@ -12,7 +12,7 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 - `src/layout.ts`: pure. The flat item list, `sectionOf` (the wake rule) and `placedIn` (a section switched off).
 - `src/actions.ts`: Super Pin and Settle in bb's thread menus, offered only while this list is mounted.
 - `src/window.ts`: pure. Which items are mounted; the range can be one render behind a shorter list, so `segments` clamps it.
-- `src/Panel.tsx`: the settings, floating from a thread action and as the settings page section. Sliders write the list's custom properties while dragged and save on release. The key `__all` in `projects.sections` is what every project follows until it has its own.
+- `src/Panel.tsx`: the settings shell (open state, drag, rail, find box), floating from a thread action and as the settings page section. Its parts: `src/panelControls.tsx` (switches, sliders, segments, colour and font pickers, help notes, group reset), `src/panelPages.tsx` (each group's own controls, picked in `GroupBody`), `src/ProjectsEditor.tsx` (default sections and each project's colour, sections, name, removal). Sliders write the list's custom properties while dragged and save on release. The key `__all` in `projects.sections` is what every project follows until it has its own.
 - `server.ts`: settings, key-value rows, one realtime channel. Read-merge-writes go through `serial`, so two folds at once cannot lose one.
 
 - `src/limits.ts`, `src/limitsServer.ts`: pure limit detection, and the backend's map of stopped threads with their scheduled Continue. Event driven, one scan at start.
@@ -20,7 +20,7 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 - `src/clean.ts`, `src/cleanServer.ts`: what a settle by hand closes. Rules and the import write `settled` themselves, so they never clean. Each step rereads the thread first. A terminal with typed input stays; only ports carrying this thread's `BB_THREAD_ID` are stopped, and not while another thread is working in the same checkout. Agent tools that inherit the marker (`isAgentTool`) are never listed or stopped.
 - Needs You: derived in `buildLayout` from bb's fields, no saved state. Its rows are links (`needsRow`), so a thread keeps one shortcut anchor.
 
-- `src/panelLayout.ts`: which tab and group holds each setting (a test keeps every setting in exactly one place) and what the find box matches. `src/Panel.tsx` draws it.
+- `src/panelLayout.ts`: which tab and group holds each setting (a test keeps every setting in exactly one place) and what the find box matches. `src/Panel.tsx` and `src/panelPages.tsx` draw it.
 - `src/messageFeed.ts`: keeps a card's messages current. Each thread change asks for a read: 700 ms after the last, 3 s at most during a stream, and one more 2 s after a burst, because bb can move a thread's time just before the event is readable. No timer while nothing changed. A waiting question comes from `system/interaction/lifecycle` (only an interaction's newest event counts) and shows only while bb says the thread has one pending.
 - `src/hoverData.ts`, `src/hoverParts.tsx`: what an open card reads, and the small pieces it is drawn from. Pointer logic and `Card` stay in `src/Hover.tsx`.
 - `src/ProjectMenu.tsx`: the right-click menu on a project title (Open Project, Remove From List, Threaded Settings). Its listeners exist only while it is open.
@@ -37,6 +37,8 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 ## Never in a probe
 
 With Clean On Settle on, settling a real thread closes its terminals and stops its processes. Probes must not settle a thread that has either.
+
+Clicking a row opens the thread, and opening a thread marks it read in BB for every client. A probe that switches threads must only open threads that are already read.
 
 Treat every write a probe triggers as saved, even a held request: settings, kept cards and folds have all reached the user's real state that way. Fake the state in the response and never press the control.
 

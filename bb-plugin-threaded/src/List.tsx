@@ -30,7 +30,7 @@ import { CapThumb, CappedRun, useRange } from "./Capped";
 import { capChain, capHeightFor, flowSegments, foldRun, makeFlow, subFlow, topOf } from "./flow";
 import { collapse, expand, resizeBox, slideBox } from "./foldMotion";
 import { setSpinnerStyle } from "./Spinner";
-import { buildLayout, sectionOf, threadFoldKey, type Item } from "./layout";
+import { buildLayout, hiddenActiveMarks, sectionOf, threadFoldKey, type Item } from "./layout";
 import { CHANNEL, FULL_EXTRA, SETTINGS, readBoolean, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
 import { isWorking, restsSettled } from "./store";
 import { store } from "./threads";
@@ -44,8 +44,8 @@ if (navigator.webdriver) (window as unknown as { __threaded: unknown }).__thread
 function attachActivePaint(list: HTMLElement) {
   const paint = (id: string | null, on: boolean) => {
     if (id === null) return;
-    const row = list.querySelectorAll<HTMLElement>(`.threaded-row:not([data-live])[data-threaded-id="${CSS.escape(id)}"]`);
-    // A Super Pin has two rows: its own, and the greyed one in its project.
+    const row = list.querySelectorAll<HTMLElement>(`.threaded-row[data-threaded-id="${CSS.escape(id)}"]`);
+    // A thread can have more than one row: a Super Pin's own and its greyed one, or its Needs You row and its own.
     for (const item of row) {
       const link = item.querySelector(":scope > .threaded-link");
       if (on) {
@@ -64,6 +64,17 @@ function attachActivePaint(list: HTMLElement) {
     paint(next, true);
     shown = next;
   });
+}
+
+const LIST = ".threaded-list[data-threaded-main]";
+/** The rule for `hiddenActiveMarks`: the open-row highlight at half its strength. */
+function activeWithinCss({ rows, headers }: { rows: string[]; headers: string[] }) {
+  const targets = [
+    ...rows.map((id) => `${LIST} .threaded-row:not(.threaded-stub)[data-threaded-id="${CSS.escape(id)}"]`),
+    ...headers.map((key) => `${LIST} .threaded-item[data-threaded-key="${CSS.escape(key)}"] > .threaded-header`),
+  ];
+  if (targets.length === 0) return "";
+  return `${targets.join(",")} { background: color-mix(in srgb, var(--threaded-row-active-color, currentColor) calc(var(--threaded-row-active-alpha, 10%) * 0.5), transparent); }`;
 }
 
 /** How long the first draw waits for the saved state and settings before drawing without them. */
@@ -222,9 +233,34 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
     return map;
   }, [items]);
   // Null while the open thread is inside the range, so a switch between mounted rows does not render the window.
-  useEffect(() => attachPhaseSync(document), []);
+  // One document listener for the page: the sidebar's. Card lists and hover cards are only ever open beside it.
+  useEffect(() => (inCard ? undefined : attachPhaseSync(document)), [inCard]);
   useLayoutEffect(() => (fade > 0 && !inCard ? attachFade(store, fade) : undefined), [fade, inCard]);
   useLayoutEffect(() => (scroller ? attachActivePaint(scroller) : undefined), [scroller]);
+  // The open thread folded out of view: its shown ancestors, or the folded header above it, get a fainter highlight.
+  // One small stylesheet rather than row renders, so a switch still wakes no row and rows scrolled in later match.
+  const activeSheet = useRef<HTMLStyleElement | null>(null);
+  useLayoutEffect(() => {
+    if (inCard) return;
+    const sheet = document.createElement("style");
+    document.head.append(sheet);
+    activeSheet.current = sheet;
+    return () => {
+      activeSheet.current = null;
+      sheet.remove();
+    };
+  }, [inCard]);
+  useLayoutEffect(() => {
+    const sheet = activeSheet.current;
+    if (!sheet) return;
+    // Written only when the rule changes: a new text restyles the page.
+    const write = () => {
+      const text = activeWithinCss(hiddenActiveMarks(items, store.getActive(), store.getThread, store.getSaved().settled));
+      if (sheet.textContent !== text) sheet.textContent = text;
+    };
+    write();
+    return store.subscribeActive(write);
+  }, [items, inCard]);
   const keptActive = useSyncExternalStore(store.subscribeActive, () => {
     const id = inCard ? null : store.getActive();
     const index = id === null ? undefined : indexOf.get(id);
@@ -271,8 +307,13 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
 
   const opening = useRef<string | null>(null);
   const closing = useRef(new Set<string>());
+  // Read when a fold is clicked, so the callback, and every row and header holding it, stays the same object:
+  // the scroller arrives a render after the first draw, and a new callback then re-rendered every row.
+  const foldWith = useRef({ motion, scroller, saveToggle, maxHeight });
+  foldWith.current = { motion, scroller, saveToggle, maxHeight };
   const toggle = useCallback<Toggle>(
     (key, foldedByDefault, folded) => {
+      const { motion, scroller, saveToggle, maxHeight } = foldWith.current;
       if (!motion || !scroller) return saveToggle(key, foldedByDefault, folded);
       if (folded) {
         opening.current = key;
@@ -293,7 +334,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
         requestAnimationFrame(() => resizing?.cancel());
       });
     },
-    [motion, scroller, saveToggle, inCard, maxHeight],
+    [inCard],
   );
   const shownHeight = useRef(0);
   useLayoutEffect(() => {
@@ -410,7 +451,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
   const renderItem = (index: number, stickTop?: number) => {
     const item = items[index]!;
     return (
-    <div key={item.key} className="threaded-item" data-kind={item.kind} data-threaded-index={index} data-project-live={edgeLive(item) || undefined} data-stuck={stickTop === undefined ? undefined : ""} style={stickTop === undefined ? edgeStyle(item) : ({ ...edgeStyle(item), "--threaded-stick-top": `${stickTop}px` } as CSSProperties)}>
+    <div key={item.key} className="threaded-item" data-threaded-key={item.key} data-kind={item.kind} data-threaded-index={index} data-project-live={edgeLive(item) || undefined} data-stuck={stickTop === undefined ? undefined : ""} style={stickTop === undefined ? edgeStyle(item) : ({ ...edgeStyle(item), "--threaded-stick-top": `${stickTop}px` } as CSSProperties)}>
       {guides ? guideFor(item) : null}
       {renderContent(item, index)}
     </div>
@@ -425,7 +466,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
   const listStyle = useMemo(() => (inCard ? { ...style, height: Math.min(maxHeight, topOf(flow, items.length)) } : style), [inCard, style, maxHeight, flow, items.length]);
   return (
     <GuidePaintOf.Provider value={paints}>
-    <div className="threaded-list" {...text.attrs} data-searching={searching ? "" : undefined} data-phase={phase || undefined} data-fade={fade > 0 ? "" : undefined} data-plain-rows={rowButtons && !inCard ? undefined : ""} data-card-list={inCard ? "" : undefined} style={listStyle} ref={setScroller}>
+    <div className="threaded-list" data-threaded-main={inCard ? undefined : ""} {...text.attrs} data-searching={searching ? "" : undefined} data-phase={phase || undefined} data-fade={fade > 0 ? "" : undefined} data-plain-rows={rowButtons && !inCard ? undefined : ""} data-card-list={inCard ? "" : undefined} style={listStyle} ref={setScroller}>
       {parts.map((part) =>
         part.kind === "gap" ? (
           <div
@@ -627,11 +668,12 @@ function AutoSettle() {
 const Body = memo(function Body({ onNavigate }: BodyProps) {
   const hasThreads = useSyncExternalStore(store.subscribeLayout, () => store.size > 0);
   const layout = <Layout onNavigate={onNavigate} />;
-  const [shell, setShell] = useState<HTMLElement | null>(null);
+  // A ref, not state: setting state here would draw the whole shell twice on load.
+  const shellRef = useRef<HTMLDivElement>(null);
   // bb's wrapper keeps its own scrollbar lane, which stays empty because this list does the scrolling.
   // Held here, not by the rows, so a search with no results keeps the full width.
   useLayoutEffect(() => {
-    let outer = shell?.parentElement ?? null;
+    let outer = shellRef.current?.parentElement ?? null;
     for (let step = 0; outer && step < 5 && !getComputedStyle(outer).scrollbarGutter.includes("stable"); step += 1) outer = outer.parentElement;
     if (!outer || !getComputedStyle(outer).scrollbarGutter.includes("stable")) return;
     const wrapper = outer;
@@ -640,9 +682,9 @@ const Body = memo(function Body({ onNavigate }: BodyProps) {
     return () => {
       wrapper.style.scrollbarGutter = before;
     };
-  }, [shell]);
+  }, [hasThreads]);
   return hasThreads ? (
-    <div ref={setShell} className="threaded-shell">
+    <div ref={shellRef} className="threaded-shell">
       <SearchSlot at="top" />
       <Interactions>
         {layout}

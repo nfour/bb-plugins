@@ -258,3 +258,19 @@ test("a thread's card list holds its descendants from depth 1, then children lis
   assert.deepEqual(buildLayout(threads, PROJECTS, EMPTY_STATE, { scope: { thread: "x" } }), []);
 });
 
+
+test("an open thread folded away marks the ancestor rows still shown, or the folded header above it", async () => {
+  const { hiddenActiveMarks } = await import("./layout.ts");
+  const threads = new Map<string, never>([
+    ["a", { id: "a", projectId: "p", parentThreadId: null, status: "idle", isPinned: false } as never],
+    ["b", { id: "b", projectId: "p", parentThreadId: "a", status: "idle", isPinned: false } as never],
+    ["c", { id: "c", projectId: "p", parentThreadId: "b", status: "idle", isPinned: false } as never],
+  ]);
+  const of = (id: string) => threads.get(id);
+  const row = (id: string) => ({ kind: "row", key: id, id, depth: 1, foldKey: null, folded: false }) as never;
+  assert.deepEqual(hiddenActiveMarks([row("a"), row("b"), row("c")], "c", of, {}), { rows: [], headers: [] });
+  assert.deepEqual(hiddenActiveMarks([row("a"), row("b")], "c", of, {}), { rows: ["b", "a"], headers: [] });
+  const project = { kind: "project", key: "head", foldKey: "p:p", projectId: "p", folded: true } as never;
+  assert.deepEqual(hiddenActiveMarks([project], "c", of, {}), { rows: [], headers: ["head"] });
+  assert.deepEqual(hiddenActiveMarks([row("a")], null, of, {}), { rows: [], headers: [] });
+});

@@ -350,3 +350,33 @@ export function buildLayout(
   markGuides(items);
   return items;
 }
+
+/**
+ * Where the open thread is when a fold hides its row: every ancestor row still in the list, or, when they are all
+ * folded away too, the folded section or project header it is under. Empty while its own row is in the list.
+ */
+export function hiddenActiveMarks(
+  items: readonly Item[],
+  active: string | null,
+  threadOf: (id: string) => StoreThread | undefined,
+  settled: Readonly<Record<string, number>>,
+): { rows: string[]; headers: string[] } {
+  const none = { rows: [], headers: [] };
+  const thread = active === null ? undefined : threadOf(active);
+  if (!thread) return none;
+  const rows = new Set<string>();
+  for (const item of items) if (item.kind === "row") rows.add(item.id);
+  if (rows.has(thread.id)) return none;
+  const chain: StoreThread[] = [];
+  const seen = new Set<string>([thread.id]);
+  for (let parent = thread.parentThreadId ? threadOf(thread.parentThreadId) : undefined; parent && !seen.has(parent.id); parent = parent.parentThreadId ? threadOf(parent.parentThreadId) : undefined) {
+    seen.add(parent.id);
+    chain.push(parent);
+  }
+  const shown = chain.filter((parent) => rows.has(parent.id)).map((parent) => parent.id);
+  if (shown.length > 0) return { rows: shown, headers: [] };
+  const top = chain.at(-1) ?? thread;
+  const folded = new Set([sectionFoldKey(thread.projectId, sectionOf(top, settled)), projectFoldKey(thread.projectId)]);
+  const headers = items.filter((item) => (item.kind === "section" || item.kind === "project") && item.folded && folded.has(item.foldKey)).map((item) => item.key);
+  return { rows: [], headers };
+}
