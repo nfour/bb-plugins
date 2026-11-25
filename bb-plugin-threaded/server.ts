@@ -18,6 +18,8 @@ import { addNotice, NOTICES_CHANNEL, readNoticeChunk, readNoticeHead, readNotice
 import { decidePolicy, readPullRequest, type PolicyPullRequest, type PolicyRules, type PolicyThread } from "./src/policy";
 import { readPins, mergeFold, expandParent, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
 import { empty, nothing, record, schema, trusted } from "./src/schema";
+import { createFinished } from "./src/finishedServer";
+import type { Finished } from "./src/finished";
 import { BUSY_STATUSES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
 import { readDetails } from "./src/hoverInfo";
 import { BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_PINS, MAX_SEND_LENGTH, readSendAttachments, MAX_SUPER_PINS, isColor, isPinnedSpot, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
@@ -32,6 +34,12 @@ const toggleInput = schema((value) => {
   const { id, on } = record(value);
   if (!isId(id) || typeof on !== "boolean") throw new Error("Expected a thread id and a boolean");
   return { id, on };
+});
+
+const idInput = schema((value) => {
+  const { id } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  return { id };
 });
 
 const sectionsInput = schema((value) => {
@@ -211,6 +219,8 @@ export const rpcContract = defineRpcContract({
     output: trusted<Notice[]>(),
   },
   notices_seen: { input: empty, output: nothing },
+  finished_list: { input: empty, output: trusted<Finished>() },
+  finished_seen: { input: idInput, output: nothing },
   notice_seq: {
     input: schema<{ threadId: string; at: number }>((value) => {
       const { threadId, at } = record(value);
@@ -282,6 +292,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
   const publish = (change: Change) => bb.realtime.publish(CHANNEL, change);
   const limits = createLimits(bb);
+  const finished = createFinished(bb, async () => (await settings.get() as Record<string, unknown>).finishedUnread !== false);
   const ports = createPorts(bb, async () => (await settings.get() as Record<string, unknown>).showPorts !== false);
 
   bb.events.on("thread.created", ({ thread }) => {
@@ -870,6 +881,11 @@ export default async function plugin(bb: BbPluginApi) {
         await kv.set(NOTICES_OPEN, open);
         return null;
       }),
+    finished_list: () => finished.list(),
+    finished_seen: async ({ id }) => {
+      await finished.seen(id);
+      return null;
+    },
     notices_chunk: async ({ chunk }) => readNoticeChunk(await kv.get(`${NOTICE_PREFIX}${chunk}`)),
     notices_seen: () =>
       serial(async () => {

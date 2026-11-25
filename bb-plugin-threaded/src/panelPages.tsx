@@ -268,6 +268,11 @@ function NeedsTitleToggle() {
   return <Toggle name="needsTitle" indent dim={!readBoolean(values, "needsYou")} />;
 }
 
+function FinishedAwayToggle() {
+  const { values } = useSettings();
+  return <Toggle name="finishedAway" indent dim={!readBoolean(values, "finishedUnread")} />;
+}
+
 export function GroupBody({ id }: { id: GroupId }) {
   switch (id) {
     case "general":
@@ -341,6 +346,8 @@ export function GroupBody({ id }: { id: GroupId }) {
           <Slider name="rowHeight" />
           <Slider name="indent" />
           <Toggle name="rowButtons" />
+          <Toggle name="finishedUnread" />
+          <FinishedAwayToggle />
           <Toggle name="showPorts" />
           <StickToggle />
         </>

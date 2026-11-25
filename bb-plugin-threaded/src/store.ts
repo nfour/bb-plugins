@@ -16,6 +16,8 @@ export type StoreThread = {
   providerId?: string;
   updatedAt?: number;
   isUnread?: boolean;
+  /** Marked unread by Threaded: its turn ended since the reader last opened it (`finished.ts`). */
+  finished?: boolean;
   isPinned: boolean;
   pinnedAt: number | null;
   pinSortKey: string | null;

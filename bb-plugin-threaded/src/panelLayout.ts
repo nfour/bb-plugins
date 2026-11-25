@@ -46,7 +46,7 @@ export const PANEL = [
   {
     tab: "Threads",
     groups: [
-      { id: "rows", title: "Rows", keys: ["density", "rowHeight", "indent", "rowButtons", "showPorts", "stickWorking"] },
+      { id: "rows", title: "Rows", keys: ["density", "rowHeight", "indent", "rowButtons", "finishedUnread", "finishedAway", "showPorts", "stickWorking"] },
       { id: "highlights", title: "Highlights", keys: ["rowActiveColor", "rowActiveAlpha", "rowHoverColor", "rowHoverAlpha"], words: "selected current alpha opacity background" },
       { id: "children", title: "Children", keys: ["guideLines", "expandOnChild", "countNested", "capChildren", "capChildUnit", "capChildView", "capChildPixels"], words: "long lines" },
       { id: "text", title: "Text", keys: textOf("thread"), words: "thread title font colour color weight case" },
@@ -112,6 +112,8 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   threadSlant: ["Italic", "Upright"],
   projectIcons: ["Icon Shown", "Icon Hidden"],
   rowButtons: ["Buttons", "Status"],
+  finishedUnread: SHOWN,
+  finishedAway: ON,
   showPorts: SHOWN,
   cleanOnSettle: ON,
   guideLines: SHOWN,

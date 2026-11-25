@@ -34,6 +34,12 @@ Local only: never tag or release it (decided 2026-11-21). The full plan and ever
 
 `restsSettled` (`src/store.ts`) is the one test for settled: a woken thread has a record but does not rest, so every Settle control offers Settle.
 
+## Finished turns
+
+BB marks a finished turn unread only when the thread's notification level is "all"; child threads default to "input-only" (questions only), so they never showed Unread after a turn. `src/finishedServer.ts` notes a turn's end on `thread.idle`, waits 3s for an open view to mark it read, and keeps it in kv `finished` if `lastReadAt` is still older. The page (`useFinished` in `src/List.tsx`) copies those threads with `isUnread`, `finished` and the unread indicator before the store ingests them (`markFinished` in `src/finished.ts`, one stable copy per bb object), so every row, pill and card treats them as unread; the word is Finished. Opening the thread clears it here at once, and anywhere else on the next `finished_list` (which rechecks `lastReadAt`). Setting `finishedUnread`, default on.
+
+Finished While Away (`finishedAway`, nested, default on): BB marks an open thread read even in a background window, so the page also notes a thread going from working to idle while `document.hasFocus()` is false, on this page only, and drops those on the window's `focus` event.
+
 ## Never in a probe
 
 With Clean On Settle on, settling a real thread closes its terminals and stops its processes. Probes must not settle a thread that has either.

@@ -71,12 +71,12 @@ export function titleColors(projects: readonly { id: string; name: string }[], c
 }
 
 /** The word at a row's right edge. Worked out when the row renders: there is no clock. */
-export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread" | "updatedAt" | "activity">, now: number): { word: string; tone: "ask" | "work" | "task" | "fail" | "new" | "quiet" } {
+export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread" | "updatedAt" | "activity" | "finished">, now: number): { word: string; tone: "ask" | "work" | "task" | "fail" | "new" | "quiet" } {
   if (thread.hasPendingInteraction) return { word: "Needs you", tone: "ask" };
   if (isWorking(thread)) return { word: "Working", tone: "work" };
   if (thread.status === "error") return { word: "Failed", tone: "fail" };
   if (isTasked(thread)) return { word: "Tasks", tone: "task" };
-  if (thread.isUnread) return { word: "Unread", tone: "new" };
+  if (thread.isUnread) return { word: thread.finished ? "Finished" : "Unread", tone: "new" };
   return { word: thread.updatedAt === undefined ? "" : ageLabel(thread.updatedAt, now), tone: "quiet" };
 }
 

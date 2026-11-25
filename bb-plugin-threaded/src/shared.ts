@@ -100,6 +100,8 @@ export const SETTINGS = {
   threadCase: { type: "select", label: "Thread letter case", short: "Letter case", hint: "Changes how it shows, not the name", default: "asis", options: ["asis", "words", "caps", "minis", "lower"], experimental_optionLabels: { asis: "As written", words: "Capitalize", caps: "Upper", minis: "Small Caps", lower: "Lower" } },
   threadSlant: { type: "boolean", label: "Thread Italic", short: "Italic", hint: "Slanted letters", default: false },
   projectIcons: { type: "boolean", label: "Project icons", short: "Project icons", hint: "The icon from each project's files, or its first letter", default: true },
+  finishedUnread: { type: "boolean", label: "Finished turns", short: "Finished turns", hint: "A thread whose turn ended since you last opened it shows the unread dot and Finished", default: true },
+  finishedAway: { type: "boolean", label: "Finished while away", short: "While the window is away", hint: "A turn that ends while BB's window is not focused counts too, even with the thread open, until you come back", default: true },
   rowButtons: { type: "boolean", label: "Pin and Settle on row hover", short: "Pin and Settle on hover", hint: "Off, a row keeps its status on hover and the hover card has these actions", default: false },
   showPorts: { type: "boolean", label: "Open ports", short: "Open ports", hint: "Dev servers each thread has listening, read when a thread starts or stops", default: true },
   cleanOnSettle: { type: "boolean", label: "Clean on settle", short: "Clean on settle", hint: "Settling by hand closes the thread's terminals and stops the ports it started", default: true },

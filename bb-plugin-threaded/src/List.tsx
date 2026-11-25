@@ -1,5 +1,6 @@
 import { useTooltips } from "./tooltip";
 import { demoThreads, getDemoUntil, subscribeDemo } from "./demo";
+import { applyFinished, FINISHED_CHANNEL, markFinished, type Finished, type FinishedChange } from "./finished";
 import { PHASE_KEYS, applyPhaseValues } from "./phaseLook";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
@@ -702,6 +703,56 @@ const Body = memo(function Body({ onNavigate }: BodyProps) {
 
 const noteTitle = (id: string) => store.getThread(id)?.displayTitle;
 
+/**
+ * Threads whose turn ended since the reader last opened them, while Finished Turns is on (null when off). Opening one
+ * here clears it at once; opening it elsewhere clears it through the backend.
+ */
+function useFinished(activeThreadId: string | null | undefined): Finished | null {
+  const rpc = useRpc<typeof rpcContract>();
+  const { values } = useSettings();
+  const on = readBoolean(values, "finishedUnread");
+  const awayOn = on && readBoolean(values, "finishedAway");
+  const [finished, setFinished] = useState<Finished>({});
+  // Turns that ended while the window was in the background, kept on this page only until the window is back.
+  const [away, setAway] = useState<Finished>({});
+  useEffect(() => {
+    if (!awayOn) return setAway({});
+    const busy = new Map<string, boolean>();
+    for (const thread of store.threads()) busy.set(thread.id, isWorking(thread));
+    const stop = store.subscribeChanges((ids) => {
+      for (const id of ids) {
+        const thread = store.getThread(id);
+        const now = thread ? isWorking(thread) : false;
+        if (busy.get(id) && !now && thread?.status === "idle" && !document.hasFocus()) setAway((current) => ({ ...current, [id]: Date.now() }));
+        busy.set(id, now);
+      }
+    });
+    const back = () => setAway((current) => (Object.keys(current).length ? {} : current));
+    window.addEventListener("focus", back);
+    return () => {
+      stop();
+      window.removeEventListener("focus", back);
+    };
+  }, [awayOn]);
+  useEffect(() => {
+    if (!on) return setFinished({});
+    let live = true;
+    rpc.call("finished_list", {}).then((list) => live && setFinished(list), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [on, rpc]);
+  useRealtime(FINISHED_CHANNEL, (payload) => {
+    if (on) setFinished((current) => applyFinished(current, payload as FinishedChange));
+  });
+  useEffect(() => {
+    if (!on || !activeThreadId || !(activeThreadId in finished)) return;
+    setFinished((current) => applyFinished(current, { kind: "clear", id: activeThreadId }));
+    void rpc.call("finished_seen", { id: activeThreadId }).catch(() => undefined);
+  }, [on, activeThreadId, finished, rpc]);
+  return useMemo(() => (!on ? null : Object.keys(away).length ? { ...finished, ...away } : finished), [on, finished, away]);
+}
+
 /** The only component that reads bb's thread list. It feeds the store and hands stable props down. */
 export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListProps) {
   useTooltips();
@@ -709,7 +760,12 @@ export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListPro
   // First paint: the effects below have not run yet, so read this render's array.
   const demo = useSyncExternalStore(subscribeDemo, getDemoUntil);
   // Animate All: the page's copy shows every thread outside Settled working until the preview ends.
-  const shown = useMemo(() => (demo ? demoThreads(threads, store.getSaved().settled) : threads), [threads, demo]);
+  const finished = useFinished(activeThreadId);
+  const copies = useRef(new WeakMap<(typeof threads)[number], (typeof threads)[number]>()).current;
+  const shown = useMemo(() => {
+    const base = demo ? demoThreads(threads, store.getSaved().settled) : threads;
+    return finished ? markFinished(base, finished, copies) : base;
+  }, [threads, demo, finished, copies]);
   if (store.size === 0 && shown.length > 0) store.ingest(shown);
   useLayoutEffect(() => void store.ingest(shown), [shown]);
   useLayoutEffect(() => store.setActive(activeThreadId), [activeThreadId]);
