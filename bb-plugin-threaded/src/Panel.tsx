@@ -3,10 +3,11 @@
 import { PART_ICONS, RAIL_ICONS } from "./PanelIcons";
 import { useTooltips } from "./tooltip";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { useRpc } from "@get-bb/plugin-sdk/app";
+import { useRpc, useSettings } from "@get-bb/plugin-sdk/app";
+import { SETTINGS, readBoolean, type BooleanKey } from "./shared";
 import type { rpcContract } from "../server";
 import { store } from "./threads";
-import { PANEL, PART_TITLES, matchGroup, partOf, partsOf, type GroupId, type Part, type PanelGroup, type PanelTab, type SettingKey } from "./panelLayout";
+import { NEEDS, PANEL, PART_TITLES, matchGroup, partOf, partsOf, type GroupId, type Part, type PanelGroup, type PanelTab, type SettingKey } from "./panelLayout";
 import { SearchIcon } from "./SearchIcon";
 import { GroupReset, InPartOf, SaveNote, Shown, found } from "./panelControls";
 import { GroupBody } from "./panelPages";
@@ -60,11 +61,25 @@ function PartBox({ part, id }: { part: Part; id: GroupId }) {
             {PART_ICONS[part]}
             <span>{PART_TITLES[part]}</span>
           </h5>
+          {part === "layout" ? <NeedsNote id={id} /> : null}
           <GroupBody id={id} />
         </section>
       </Shown.Provider>
     </InPartOf.Provider>
   );
+}
+
+const GROUPS: readonly PanelGroup[] = PANEL.flatMap((page): readonly PanelGroup[] => page.groups);
+
+/** Names the Behavior switches that are off while settings in this Layout box wait on them. */
+function NeedsNote({ id }: { id: GroupId }) {
+  const { values } = useSettings();
+  const group = GROUPS.find((item) => item.id === id);
+  if (!group) return null;
+  const off = [...new Set(group.keys.flatMap((key) => (partOf(key) === "layout" ? (NEEDS[key] ?? []) : [])))].filter((key) => !readBoolean(values, key as BooleanKey));
+  if (off.length === 0) return null;
+  const names = off.map((key) => (SETTINGS[key] as { short?: string; label: string }).short ?? SETTINGS[key].label);
+  return <p className="threaded-needs-note">Greyed until {names.join(" and ")} {names.length === 1 ? "is" : "are"} on, in Behavior above.</p>;
 }
 
 /** The rail, the open page's tabs and their box. `head` draws the title bar around the find box, which searches every page. */

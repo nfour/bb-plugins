@@ -615,14 +615,34 @@ export default async function plugin(bb: BbPluginApi) {
       const next = addNotice(head, chunk, notice);
       await kv.set(`${NOTICE_PREFIX}${next.head.chunk}`, next.chunk);
       await kv.set(NOTICE_HEAD, next.head);
+      // Only the newest MAX_NOTICES are kept: a chunk that falls out goes once the next one starts.
+      if (next.drop !== null) await kv.delete(`${NOTICE_PREFIX}${next.drop}`);
       bb.realtime.publish(NOTICES_CHANNEL, { kind: "new", notice: next.chunk[next.chunk.length - 1]!, head: next.head } satisfies NoticeChange);
     });
-  // BB broadcasts notifications to its connected clients and stores none, so the backend stays connected as one.
+  // BB broadcasts notifications to its connected clients and stores none, so the backend stays connected as one,
+  // but only while the notifications box is on: BB counts a connected client as someone around.
   // It waits on the socket; the only timer is the retry after a lost connection.
+  const boxListeners = new Set<() => void>();
+  settings.onChange((next, prev) => {
+    const now = next as Record<string, unknown>;
+    if (settingOn(now, "noticesBox") !== settingOn(prev as Record<string, unknown>, "noticesBox")) boxListeners.forEach((listener) => listener());
+  });
+  const boxOn = async () => settingOn((await settings.get()) as Record<string, unknown>, "noticesBox");
   bb.background.service("notices", {
     start: async (signal) => {
       let wait = NOTICE_RETRY;
       while (!signal.aborted) {
+        if (!(await boxOn())) {
+          await new Promise<void>((done) => {
+            const finish = () => {
+              boxListeners.delete(finish);
+              done();
+            };
+            boxListeners.add(finish);
+            signal.addEventListener("abort", finish, { once: true });
+          });
+          continue;
+        }
         await new Promise<void>((done) => {
           let socket: WebSocket;
           try {
@@ -633,6 +653,8 @@ export default async function plugin(bb: BbPluginApi) {
           }
           const stop = () => socket.close();
           signal.addEventListener("abort", stop, { once: true });
+          // Turning the box off closes the connection; the loop then waits for it to come back on.
+          boxListeners.add(stop);
           socket.addEventListener("open", () => {
             wait = NOTICE_RETRY;
           });
@@ -643,10 +665,12 @@ export default async function plugin(bb: BbPluginApi) {
           socket.addEventListener("error", stop);
           socket.addEventListener("close", () => {
             signal.removeEventListener("abort", stop);
+            boxListeners.delete(stop);
             done();
           });
         });
         if (signal.aborted) return;
+        if (!(await boxOn())) continue;
         await new Promise<void>((done) => {
           const timer = setTimeout(done, wait);
           signal.addEventListener("abort", () => {

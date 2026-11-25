@@ -133,7 +133,7 @@ function ToggleControl({ name, indent, dim }: { name: BooleanKey; indent?: boole
   };
   const toggle = <Switch on={on} label={short} disabled={dim} onChange={() => write(!on)} />;
   return (
-    <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined}>
+    <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined} inert={dim || undefined}>
       {labelOf(name)}
       <span className="threaded-opt-end">
         <span className="threaded-segment threaded-state" role="radiogroup" aria-label={short}>
@@ -153,7 +153,7 @@ function ToggleControl({ name, indent, dim }: { name: BooleanKey; indent?: boole
 export function OrderList<T extends string>({ name, items, names, isOn, canSwitch, setOn, move, dim }: { name: SettingKey; items: readonly T[]; names: Record<T, string>; isOn: (item: T) => boolean; canSwitch?: (item: T) => boolean; setOn: (item: T, on: boolean) => void; move?: (index: number, by: -1 | 1) => void; dim?: boolean }) {
   if (!useContext(Shown)(name)) return null;
   return (
-    <div className="threaded-order-list" data-dim={dim || undefined}>
+    <div className="threaded-order-list" data-dim={dim || undefined} inert={dim || undefined}>
       {items.map((item, index) => {
         const title = names[item];
         return (
@@ -261,7 +261,7 @@ function TextColorControl({ name, target, indent, dim }: { name: TextKey; target
     return () => element?.removeEventListener("change", commit);
   }, []);
   return (
-    <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined}>
+    <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined} inert={dim || undefined}>
       {labelOf(name)}
       <span className="threaded-color">
         {saved ? (
@@ -289,7 +289,7 @@ function FontNameControl({ name, dim }: { name: TextKey; dim?: boolean }) {
     if (valid && draft !== saved) void rpc.call("set_text", { key: name, value: draft.trim() }).catch(() => (noteSaveFailure(), setDraft(saved)));
   };
   return (
-    <div className="threaded-opt" data-indent="" data-dim={dim || undefined}>
+    <div className="threaded-opt" data-indent="" data-dim={dim || undefined} inert={dim || undefined}>
       {labelOf(name)}
       <input
         className="threaded-font-name"
@@ -346,7 +346,7 @@ function SliderControl({ name, indent, dim, stops, label }: { name: NumberKey; i
   const shown = draft ?? saved;
   const ticks = stops ? sliderTicks(0, stops.length - 1) : sliderTicks(min, max);
   return (
-    <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined}>
+    <div className="threaded-opt" data-indent={indent || undefined} data-dim={dim || undefined} inert={dim || undefined}>
       {labelOf(name)}
       <div className="threaded-slide">
         <span className="threaded-track">
@@ -388,7 +388,7 @@ function SegmentControl({ name, indent, dim }: { name: ChoiceKey; indent?: boole
   const { short, options, experimental_optionLabels: labels } = SETTINGS[name];
   // Many choices get the row's full width under their label, so they stay on one line.
   return (
-    <div className="threaded-opt" data-stack={options.length > 4 ? "" : undefined} data-indent={indent || undefined} data-dim={dim || undefined}>
+    <div className="threaded-opt" data-stack={options.length > 4 ? "" : undefined} data-indent={indent || undefined} data-dim={dim || undefined} inert={dim || undefined}>
       {labelOf(name)}
       <div className="threaded-segment" role="radiogroup" aria-label={short}>
         {options.map((option) => (

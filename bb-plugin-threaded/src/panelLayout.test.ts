@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PANEL, STATE_WORDS, matchGroup, sliderTicks, type PanelGroup } from "./panelLayout.ts";
+import { NEEDS, PANEL, STATE_WORDS, matchGroup, partOf, sliderTicks, type PanelGroup } from "./panelLayout.ts";
 import { helpFor } from "./panelHelp.ts";
 import { DEFAULT_SECTIONS, SETTINGS, withSection } from "./shared.ts";
 
@@ -67,4 +67,14 @@ test("every group has a Behavior or Layout box, and the page order keeps Behavio
   assert.equal(partOf("searchPlace"), "layout");
   const opening = groups.find((group) => group.id === "opening")!;
   assert.deepEqual(partsOf(opening), ["behavior", "layout"]);
+});
+
+test("every greyed Layout setting waits on Behavior switches", () => {
+  for (const [key, needs] of Object.entries(NEEDS)) {
+    assert.equal(partOf(key as never), "layout", key);
+    for (const need of needs ?? []) {
+      assert.equal(partOf(need), "behavior", need);
+      assert.equal(SETTINGS[need].type, "boolean", need);
+    }
+  }
 });

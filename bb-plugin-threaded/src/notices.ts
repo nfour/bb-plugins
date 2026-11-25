@@ -53,19 +53,29 @@ export function readNoticeSignal(raw: string, now: number): Notice | null {
   return cleanNotice({ id, at: now, title, body: typeof body === "string" ? body : "", threadId: typeof threadId === "string" ? threadId : null });
 }
 
-/** The head and chunk after adding one; a full chunk starts the next. */
+/** How many notifications are kept, newest first: whole chunks, so the oldest go a chunk at a time. */
+export const MAX_NOTICES = 1000;
+const KEPT_CHUNKS = MAX_NOTICES / NOTICE_CHUNK;
+
+/** The head and chunk after adding one; a full chunk starts the next, and `drop` names a chunk that fell out. */
 export function addNotice(head: NoticeHead, chunk: readonly Notice[], notice: Notice) {
   const full = chunk.length >= NOTICE_CHUNK;
+  const at = full ? head.chunk + 1 : head.chunk;
+  const inLast = full ? 1 : chunk.length + 1;
+  // The last chunk and the full ones before it, never more than MAX_NOTICES.
+  const total = Math.min(head.total + 1, inLast + (KEPT_CHUNKS - 1) * NOTICE_CHUNK);
   return {
-    head: { chunk: full ? head.chunk + 1 : head.chunk, total: head.total + 1, unseen: head.unseen + 1 },
+    head: { chunk: at, total, unseen: Math.min(head.unseen + 1, total) },
     chunk: full ? [cleanNotice(notice)] : [...chunk, cleanNotice(notice)],
+    drop: full && at - KEPT_CHUNKS >= 0 ? at - KEPT_CHUNKS : null,
   };
 }
 
 /** Which chunk holds a position counted from the newest (0), and where in that chunk. Chunks before the last are full. */
 export function noticeAt(head: NoticeHead, position: number) {
-  const inLast = head.total - head.chunk * NOTICE_CHUNK;
   if (position < 0 || position >= head.total) return null;
+  // Every chunk but the last is full, and the oldest may have gone: the last chunk holds what is left over.
+  const inLast = ((head.total - 1) % NOTICE_CHUNK) + 1;
   if (position < inLast) return { chunk: head.chunk, index: inLast - 1 - position };
   const past = position - inLast;
   return { chunk: head.chunk - 1 - Math.floor(past / NOTICE_CHUNK), index: NOTICE_CHUNK - 1 - (past % NOTICE_CHUNK) };

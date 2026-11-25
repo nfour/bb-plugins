@@ -184,3 +184,49 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   autoCollapse: ON,
   showMenu: SHOWN,
 };
+
+/**
+ * Layout settings that only do something while a Behavior switch is on. With a switch off, the Layout box names it
+ * above its greyed settings (`NeedsNote` in `Panel.tsx`).
+ */
+const HOVER_CARD = ["hoverCard"] as const;
+export const NEEDS: Partial<Record<SettingKey, readonly SettingKey[]>> = {
+  noticesTwoRows: ["noticesBox"],
+  noticesColor: ["noticesBox"],
+  noticesTipWidth: ["noticesBox"],
+  hoverActions: HOVER_CARD,
+  hoverActionLabels: HOVER_CARD,
+  hoverActionsInBar: HOVER_CARD,
+  hoverActionOrder: HOVER_CARD,
+  hoverActionsOff: HOVER_CARD,
+  hoverWidth: HOVER_CARD,
+  hoverSectionOrder: HOVER_CARD,
+  hoverChanges: HOVER_CARD,
+  hoverFamily: HOVER_CARD,
+  hoverListView: HOVER_CARD,
+  hoverReply: HOVER_CARD,
+  hoverMessages: HOVER_CARD,
+  hoverMessagesUnit: HOVER_CARD,
+  hoverMessagesView: HOVER_CARD,
+  hoverMessagesHeight: HOVER_CARD,
+  hoverMessageLines: HOVER_CARD,
+  hoverComposerRows: ["hoverCard", "hoverComposer"],
+  phaseVariant: ["phaseLines"],
+  phaseStyle: ["phaseLines"],
+  phaseSpeed: ["phaseLines"],
+  phaseStrength: ["phaseLines"],
+  phaseFade: ["phaseLines"],
+  phaseGlow: ["phaseLines"],
+  phaseGlowSize: ["phaseLines"],
+  fadeColor: ["activityFade"],
+  fadeHours: ["activityFade"],
+  capUnit: ["capSections"],
+  capView: ["capSections"],
+  capPixels: ["capSections"],
+  capChildUnit: ["capChildren"],
+  capChildView: ["capChildren"],
+  capChildPixels: ["capChildren"],
+  superTitle: ["superPinsOn"],
+  superStubs: ["superPinsOn"],
+  needsTitle: ["needsYou"],
+};

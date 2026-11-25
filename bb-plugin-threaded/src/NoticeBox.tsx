@@ -58,7 +58,7 @@ function take(change: NoticeChange) {
     const held = chunks.get(head.chunk);
     if (held) {
       if (!held.some((item) => item.id === change.notice.id)) chunks.set(head.chunk, [...held, change.notice]);
-    } else if (head.total - head.chunk * NOTICE_CHUNK === 1) chunks.set(head.chunk, [change.notice]);
+    } else if ((head.total - 1) % NOTICE_CHUNK === 0) chunks.set(head.chunk, [change.notice]);
   }
   bump();
 }

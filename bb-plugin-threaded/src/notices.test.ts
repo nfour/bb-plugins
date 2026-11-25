@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addNotice, cleanNotice, EMPTY_HEAD, MAX_NOTICE_BODY, NOTICE_CHUNK, noticeAt, plainNotice, readNoticeChunk, readNoticeHead, readNoticeSignal, type Notice, type NoticeHead } from "./notices.ts";
+import { addNotice, cleanNotice, EMPTY_HEAD, MAX_NOTICE_BODY, MAX_NOTICES, NOTICE_CHUNK, noticeAt, plainNotice, readNoticeChunk, readNoticeHead, readNoticeSignal, type Notice, type NoticeHead } from "./notices.ts";
 
 const notice = (id: string, extra: Partial<Notice> = {}): Notice => ({ id, at: 1000, title: "A thread", body: "Done", threadId: "t", ...extra });
 const signal = (extra: Record<string, unknown> = {}, payload: Record<string, unknown> = {}) =>
@@ -46,4 +46,21 @@ test("a row shows a notification's text without its markdown", () => {
   assert.equal(plainNotice("**Body** of `the` *note*"), "Body of the note");
   assert.equal(plainNotice("# Heading\n- [a link](https://example.com)\nnext"), "Heading a link next");
   assert.equal(plainNotice("2 * 3 stays"), "2 * 3 stays");
+});
+
+test("only the newest notifications are kept, a chunk at a time, and positions still find them", () => {
+  let head: NoticeHead = EMPTY_HEAD;
+  let chunk: Notice[] = [];
+  const dropped: number[] = [];
+  for (let index = 0; index < MAX_NOTICES + NOTICE_CHUNK + 5; index += 1) {
+    const next = addNotice(head, chunk, notice(`n${index}`));
+    ({ head, chunk } = next);
+    if (next.drop !== null) dropped.push(next.drop);
+  }
+  assert.deepEqual(dropped, [0, 1]);
+  assert.equal(head.chunk, 11);
+  assert.equal(head.total, 5 + MAX_NOTICES - NOTICE_CHUNK);
+  assert.deepEqual(noticeAt(head, 0), { chunk: 11, index: 4 });
+  assert.deepEqual(noticeAt(head, head.total - 1), { chunk: 2, index: 0 });
+  assert.equal(noticeAt(head, head.total), null);
 });

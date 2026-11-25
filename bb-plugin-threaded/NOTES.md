@@ -158,3 +158,5 @@ Every settings tab draws its group twice, as a Behavior box (what Threaded does)
 - Rules (auto-settle, auto-collapse) run 30 s after a thread goes idle, is archived or is settled by hand, at most once per 10 minutes, plus one daily cron (`rules`, 04:17). Port scans are at least 10 s apart.
 - A scheduled Continue is deleted when the thread finishes a turn that did not fail (`afterTurn` in `src/limitsServer.ts`), unless bb has already claimed it.
 - Defaults are for a stranger (2026-11-25, user's 3.1): Clean On Settle, quiet auto-settle and auto-collapse off, row Pin/Settle on, hover delay 300 ms, default weights and letter case. The author's own values were written explicitly first, so they did not change.
+- Notifications: the newest 1,000 are kept (`MAX_NOTICES`, whole chunks of 100; `addNotice` returns the chunk to `drop`). The backend's socket to BB is open only while the Notifications box is on (`settings.onChange` wakes the service).
+- A Layout setting whose Behavior switch is off is greyed and `inert`, and its box says which switch to turn on (`NEEDS` in `src/panelLayout.ts`, `NeedsNote` in `src/Panel.tsx`).

@@ -4531,3 +4531,9 @@ button.threaded-fold {
   font-weight: 500;
   color: var(--foreground);
 }
+
+.threaded-needs-note {
+  margin: 0 0 2px;
+  font-size: 11px;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
