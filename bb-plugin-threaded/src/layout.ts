@@ -77,7 +77,8 @@ export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInter
   if (isWorking(thread)) return { word: "Working", tone: "work" };
   if (thread.status === "error") return { word: "Failed", tone: "fail" };
   if (isTasked(thread)) return { word: "Tasks", tone: "task" };
-  if (thread.isUnread) return { word: thread.finished ? "Finished" : "Unread", tone: "new" };
+  // A finished turn shows only the unread icon: the word read as if the work itself were done.
+  if (thread.isUnread) return { word: thread.finished ? "" : "Unread", tone: "new" };
   return { word: ageLabel(activityAt(thread), now), tone: "quiet" };
 }
 
