@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyFinished, markFinished, MAX_FINISHED, readFinished, seenSince, type Finished } from "./finished.ts";
+import { applyFinished, everOpened, markFinished, MAX_FINISHED, readFinished, seenSince, type Finished } from "./finished.ts";
 
 type T = { id: string; status: string; isUnread?: boolean; indicator?: string; finished?: boolean };
 const idle = (id: string, extra: Partial<T> = {}): T => ({ id, status: "idle", indicator: "none", ...extra });
@@ -45,4 +45,10 @@ test("past the cap the newest finished turns are kept", () => {
   assert.equal(Object.keys(next).length, MAX_FINISHED);
   assert.equal(next.thr_new, 999_999);
   assert.equal(next.thr_a0, undefined);
+});
+
+test("BB's read stamp at creation is not the reader opening the thread", () => {
+  assert.equal(everOpened(1000, 1046), false);
+  assert.equal(everOpened(1000, null), false);
+  assert.equal(everOpened(1000, 1000 + 60_000), true);
 });

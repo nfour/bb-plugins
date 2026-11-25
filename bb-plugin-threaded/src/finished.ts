@@ -22,6 +22,12 @@ export function readFinished(value: unknown): Finished {
   return out;
 }
 
+/** BB stamps a new thread read as it creates it; an open later than this after creation is the reader's own. */
+export const CREATED_READ_SLACK = 5000;
+
+/** Whether the reader has ever opened the thread themselves, as opposed to BB's stamp when it was created. */
+export const everOpened = (createdAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt - createdAt > CREATED_READ_SLACK;
+
 /** Whether the reader opened the thread after its turn ended. */
 export const seenSince = (finishedAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt >= finishedAt - READ_SLACK;
 

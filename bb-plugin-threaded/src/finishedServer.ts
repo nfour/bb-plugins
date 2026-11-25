@@ -1,7 +1,7 @@
 // Notes when a thread's turn ends while no one has it open, and forgets it once the reader opens it on any device.
 // Woken only by thread events and the page's calls: one short wait after a turn ends, no clock.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { applyFinished, FINISHED_CHANNEL, readFinished, seenSince, type Finished, type FinishedChange } from "./finished";
+import { applyFinished, everOpened, FINISHED_CHANNEL, readFinished, seenSince, type Finished, type FinishedChange } from "./finished";
 
 const KEY = "finished";
 /** Long enough for an open view to mark the thread read before it is counted as unseen. */
@@ -36,7 +36,9 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
 
   const lastRead = async (id: string) => {
     try {
-      return (await bb.sdk.threads.get({ threadId: id })).lastReadAt;
+      const thread = await bb.sdk.threads.get({ threadId: id });
+      // Null for a thread the reader never opened: it gets no Finished mark, and one it had is dropped.
+      return everOpened(thread.createdAt, thread.lastReadAt) ? thread.lastReadAt : null;
     } catch {
       return undefined;
     }
@@ -49,6 +51,8 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
       if (disposed || !(await enabled())) return;
       const read = await lastRead(id);
       if (read === undefined) return;
+      // A thread you have never opened (a bot's scan, say) is not one you are waiting on: no Finished mark.
+      if (read === null) return;
       await change(seenSince(at, read) ? { kind: "clear", id } : { kind: "set", id, at });
     }, SETTLE_WAIT);
     timers.add(timer);
@@ -66,7 +70,7 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
           const reads = await Promise.all(part.map(([id]) => lastRead(id)));
           for (const [index, [id, at]] of part.entries()) {
             const read = reads[index];
-            if (read === undefined || seenSince(at, read)) await change({ kind: "clear", id });
+            if (read === undefined || read === null || seenSince(at, read)) await change({ kind: "clear", id });
           }
         }
       } finally {
