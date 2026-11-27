@@ -1,12 +1,12 @@
 // What a folded project, section or thread is hiding: threads waiting on the reader, working, failed, with background tasks, or unread. One pass over the
 // threads when one of those facts changes; each title subscribes to its own line, so only the title that changed renders.
-import { NEEDS_FOLD_KEY, placedIn, projectFoldKey, sectionFoldKey, sectionOf, standsAlone, SUPER_FOLD_KEY, threadFoldKey } from "./layout.ts";
-import { ALL_PROJECTS, DEFAULT_SECTIONS, type SavedState } from "./shared.ts";
+import { NEEDS_FOLD_KEY, placedIn, projectFoldKey, sectionConfigOf, sectionFoldKey, sectionOf, standsAlone, SUPER_FOLD_KEY, threadFoldKey } from "./layout.ts";
+import { type SavedState } from "./shared.ts";
 import { ATTENTION_KINDS, attentionKind, isTasked, type AttentionKind, type StoreThread } from "./store.ts";
 
 export type ProjectActivity = Record<AttentionKind, number>;
 
-type ActivitySaved = Pick<SavedState, "settled" | "superPins"> & { projects: Pick<SavedState["projects"], "sections"> };
+type ActivitySaved = Pick<SavedState, "settled" | "superPins"> & Partial<Pick<SavedState, "filed">> & { projects: Pick<SavedState["projects"], "sections" | "folders"> };
 
 export const NOTHING = ATTENTION_KINDS.map(() => 0).join(":");
 
@@ -44,8 +44,8 @@ export function activityByProject(threads: Iterable<StoreThread>, saved: Activit
       count(projectFoldKey(thread.projectId), kind);
       continue;
     }
-    const config = saved.projects.sections[thread.projectId] ?? saved.projects.sections[ALL_PROJECTS] ?? DEFAULT_SECTIONS;
-    const section = placedIn(sectionOf(home, saved.settled), config.off);
+    const config = sectionConfigOf(saved.projects.sections, thread.projectId, saved.projects.folders);
+    const section = placedIn(sectionOf(home, saved.settled, saved.filed), config.off, config.order);
     if (!section) continue;
     count(projectFoldKey(thread.projectId), kind);
     count(sectionFoldKey(thread.projectId, section), kind);

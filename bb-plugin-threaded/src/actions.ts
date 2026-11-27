@@ -12,6 +12,8 @@ import type { rpcContract } from "../server";
 import { store } from "./threads";
 import { setPanelOpen } from "./Panel";
 import { parentCandidates } from "./parents";
+import { folderOf, foldersOf, sendToFolder } from "./folders";
+import { isFolderId } from "./shared";
 import { readBoolean, type Change, type SavedState } from "./shared";
 
 type Rpc = ReturnType<typeof useRpc<typeof rpcContract>>;
@@ -99,6 +101,38 @@ export const parentAction: PluginThreadActionRegistration<{ rpc: Rpc }> = {
         const parent = value === NO_PARENT ? null : value;
         if (parent === thread.parentThreadId) return;
         return rpc.call("move", { effects: [{ do: "parent", id: thread.id, parent }] }).then(() => undefined);
+      },
+    };
+  },
+};
+
+const OUT_OF_FOLDER = "__out";
+
+/** Send to Folder: the project's own folders, and a way back out. Offered only in projects that have folders. */
+export const folderAction: PluginThreadActionRegistration<{ rpc: Rpc }> = {
+  id: "folder",
+  title: "Send to Folder",
+  icon: "Folder",
+  group: GROUPS.organize,
+  order: 12,
+  useData: () => ({ rpc: useRpc<typeof rpcContract>() }),
+  item: ({ thread, data: { rpc } }) => {
+    if (!store.listMounted()) return null;
+    const folders = foldersOf(store, thread.projectId);
+    if (folders.length === 0) return null;
+    const current = folderOf(store, thread.id);
+    return {
+      label: "Send to Folder",
+      icon: "Folder",
+      choices: {
+        heading: "Send to folder",
+        items: [...folders.map((folder) => ({ id: folder.id, label: folder.name, selected: folder.id === current })), { id: OUT_OF_FOLDER, label: "Out of folder", selected: current === null }],
+      },
+      run: ({ value }) => {
+        if (!value) return;
+        const folder = value === OUT_OF_FOLDER ? null : isFolderId(value) ? value : undefined;
+        if (folder === undefined) return;
+        return sendToFolder(store, rpc, thread.id, folder);
       },
     };
   },

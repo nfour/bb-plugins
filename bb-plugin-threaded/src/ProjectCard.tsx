@@ -1,4 +1,5 @@
 // The hover card of a project title: its actions, what is going on in it and its top-level threads.
+import { openProjectSettings } from "./Panel";
 import { projectRootsOf, startGlide } from "./hoverInfo";
 import { Act, ListPill } from "./hoverParts";
 import { CardList } from "./List";
@@ -22,11 +23,6 @@ const REMOVE_ICON = (
   </svg>
 );
 
-/** bb's router follows history, so its settings page opens without reloading the app. */
-function goTo(href: string) {
-  history.pushState(null, "", href);
-  dispatchEvent(new PopStateEvent("popstate"));
-}
 
 export function ProjectCard(props: { project: PluginSidebarProject; left: number; rowTop: number; place: (node: HTMLElement, rowTop: number) => void; onEnter: () => void; onLeave: () => void; close: () => void; onPin?: (card: HTMLElement) => void; pin?: Pinned }) {
   const { project, left, rowTop, place, onEnter, onLeave, close, onPin, pin } = props;
@@ -102,11 +98,11 @@ export function ProjectCard(props: { project: PluginSidebarProject; left: number
       <Act icon={REMOVE_ICON} label="Hide" title="Hide from this list; bring it back in Threaded's settings" onClick={hide} />
       <Act
         icon="Settings"
-        label="Project"
-        title="bb's settings for this project"
+        label="Settings"
+        title="This project's settings: colour, sections and folders"
         onClick={() => {
           close();
-          goTo(project.settingsHref);
+          openProjectSettings(project.id);
         }}
       />
     </div>

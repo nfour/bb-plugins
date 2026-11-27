@@ -28,6 +28,21 @@ export const CREATED_READ_SLACK = 5000;
 /** Whether the reader has ever opened the thread themselves, as opposed to BB's stamp when it was created. */
 export const everOpened = (createdAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt - createdAt > CREATED_READ_SLACK;
 
+/**
+ * Whether the run of turns that just ended was started by the reader, from the thread's turn requests, newest first.
+ * bb's own follow-ups (a child finished, say) continue whatever run they are in, so they are passed over. A request
+ * from an automation or another plugin (bb sends those as the user too), or from another thread, is not the reader's.
+ * False when no request is found.
+ */
+export function readerStarted(requests: readonly unknown[]): boolean {
+  for (const raw of requests) {
+    const data = (raw as { data?: Record<string, unknown> } | null)?.data;
+    if (!data || data.initiator === "system") continue;
+    return data.initiator === "user" && !data.originPluginId && !data.senderThreadId;
+  }
+  return false;
+}
+
 /** Whether the reader opened the thread after its turn ended. */
 export const seenSince = (finishedAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt >= finishedAt - READ_SLACK;
 

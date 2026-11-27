@@ -16,7 +16,7 @@ import { queuedMessagesOf, collectMessages, fullTextOf, readWork, messageSeqAt }
 import { decideAutoFolds } from "./src/autoFold";
 import { addNotice, NOTICES_CHANNEL, readNoticeChunk, readNoticeHead, readNoticeSignal, type Notice, type NoticeChange, type NoticeHead } from "./src/notices";
 import { decidePolicy, readPullRequest, type PolicyPullRequest, type PolicyRules, type PolicyThread } from "./src/policy";
-import { readPins, mergeFold, expandParent, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
+import { readFiled, readFolderList, readPins, mergeFold, expandParent, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
 import { empty, nothing, record, schema, trusted } from "./src/schema";
 import { createFinished } from "./src/finishedServer";
 import { createWorked } from "./src/workedServer";
@@ -24,7 +24,7 @@ import { MAX_WORKED_LOOKUPS, type Worked } from "./src/worked";
 import type { Finished } from "./src/finished";
 import { BUSY_STATUSES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
 import { readDetails } from "./src/hoverInfo";
-import { BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_PINS, MAX_SEND_LENGTH, readSendAttachments, MAX_SUPER_PINS, isColor, isPinnedSpot, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
+import { MAX_FILED, isFolderId, type FolderId, BOOLEAN_KEYS, CHOICE_KEYS, CHANNEL, NUMBER_KEYS, SETTINGS, MAX_PINS, MAX_SEND_LENGTH, readSendAttachments, MAX_SUPER_PINS, isColor, isPinnedSpot, isFoldKey, isId, type BooleanKey, type Change, type ChoiceKey, type NumberKey, type SavedState, type SectionConfig, type ThreadLimit, type RowPort, type ThreadDetails } from "./src/shared";
 
 const foldInput = schema((value) => {
   const { key, on } = record(value);
@@ -57,6 +57,20 @@ const sectionsInput = schema((value) => {
   const read = readSectionConfig(config);
   if (!read) throw new Error("Expected a section config or null");
   return { projectId, value: read as SectionConfig | null };
+});
+
+const foldersInput = schema((value) => {
+  const { projectId, folders } = record(value);
+  if (!isId(projectId)) throw new Error("Expected a project id");
+  if (!Array.isArray(folders)) throw new Error("Expected a list of folders");
+  return { projectId, folders: readFolderList(folders) };
+});
+
+const fileInput = schema((value) => {
+  const { id, folder } = record(value);
+  if (!isId(id)) throw new Error("Expected a thread id");
+  if (folder !== null && !isFolderId(folder)) throw new Error("Expected a folder id or null");
+  return { id, folder: folder as FolderId | null };
 });
 
 const numberInput = schema((value) => {
@@ -205,6 +219,8 @@ export const rpcContract = defineRpcContract({
   super_pin: { input: toggleInput, output: nothing },
   settle: { input: toggleInput, output: nothing },
   sections: { input: sectionsInput, output: nothing },
+  folders: { input: foldersInput, output: nothing },
+  file: { input: fileInput, output: nothing },
   set_setting: { input: settingInput, output: nothing },
   set_choice: { input: choiceInput, output: nothing },
   set_number: { input: numberInput, output: nothing },
@@ -334,6 +350,8 @@ export default async function plugin(bb: BbPluginApi) {
           await kv.set("settled", mergeSettled(settled, id, null));
           publish({ kind: "settle", id, at: null });
         }
+        const filed = readFiled(await kv.get("filed"));
+        if (filed[id]) await file(id, null);
       }).catch((error) => bb.log.warn(`Forgetting a removed thread failed: ${String(error)}`));
     });
 
@@ -376,6 +394,23 @@ export default async function plugin(bb: BbPluginApi) {
     if (on) clean.after(id);
   };
 
+  /** Files a thread in a folder of its project, or takes it out with null. Inside the write queue. */
+  const file = async (id: string, folder: FolderId | null) => {
+    const filed = readFiled(await kv.get("filed"));
+    if ((filed[id] ?? null) === folder) return;
+    if (folder) filed[id] = folder;
+    else delete filed[id];
+    const entries = Object.entries(filed);
+    // The cap keeps the newest choices: entries are in the order they were made.
+    if (entries.length > MAX_FILED) {
+      delete filed[id];
+      const kept = Object.fromEntries(entries.filter(([key]) => key !== id).slice(-(MAX_FILED - 1)));
+      if (folder) kept[id] = folder;
+      await kv.set("filed", kept);
+    } else await kv.set("filed", filed);
+    publish({ kind: "file", id, folder });
+  };
+
   /** A bb call inside the write queue gives up after a while, so one that hangs cannot hold every later save back. */
   const bounded = <T,>(call: Promise<T>): Promise<T> =>
     Promise.race([call, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("bb did not answer in time")), BB_CALL_WAIT))]);
@@ -406,6 +441,9 @@ export default async function plugin(bb: BbPluginApi) {
         return;
       case "parent":
         await bounded(bb.sdk.threads.update({ threadId: effect.id, parentThreadId: effect.parent }));
+        return;
+      case "file":
+        return file(effect.id, effect.folder);
     }
   };
 
@@ -708,7 +746,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.rpc.register(rpcContract, {
     state: async () => {
       ports.request();
-      const [pins, folds, superPins, settled, auto, projects, orderKeys] = await Promise.all([
+      const [pins, folds, superPins, settled, auto, projects, orderKeys, filed] = await Promise.all([
         kv.get("pins"),
         kv.get("folds"),
         kv.get("super"),
@@ -716,6 +754,7 @@ export default async function plugin(bb: BbPluginApi) {
         kv.get("auto"),
         kv.get("projects"),
         kv.list(ORDER_PREFIX),
+        kv.get("filed"),
       ]);
       const orders = await Promise.all(orderKeys.map(async (key) => [key.slice(ORDER_PREFIX.length), readOrder(await kv.get(key))] as const));
       return {
@@ -726,6 +765,7 @@ export default async function plugin(bb: BbPluginApi) {
         auto: readOrder(auto),
         projects: readProjects(projects),
         order: Object.fromEntries(orders),
+        filed: readFiled(filed),
         limits: limits.all(),
         ports: ports.all(),
       };
@@ -786,6 +826,31 @@ export default async function plugin(bb: BbPluginApi) {
         publish({ kind: "sections", projectId, value });
         return null;
       }),
+    folders: ({ projectId, folders }) =>
+      serial(async () => {
+        const projects = readProjects(await kv.get("projects"));
+        const before = projects.folders?.[projectId] ?? [];
+        const all = { ...projects.folders };
+        if (folders.length) all[projectId] = folders;
+        else delete all[projectId];
+        await kv.set("projects", { ...projects, folders: all });
+        publish({ kind: "folders", projectId, folders });
+        // A folder that went takes its threads back to Active, and its order with it.
+        const kept = new Set(folders.map((folder) => folder.id));
+        const gone = before.filter((folder) => !kept.has(folder.id)).map((folder) => folder.id);
+        if (gone.length) {
+          const filed = readFiled(await kv.get("filed"));
+          const next = Object.fromEntries(Object.entries(filed).filter(([, folder]) => !gone.includes(folder)));
+          if (Object.keys(next).length !== Object.keys(filed).length) await kv.set("filed", next);
+          for (const id of gone) await kv.delete(ORDER_PREFIX + id);
+        }
+        return null;
+      }),
+    file: ({ id, folder }) =>
+      serial(async () => {
+        await file(id, folder);
+        return null;
+      }),
     auto_settle: async () => {
       await runPolicy();
       return null;
@@ -842,9 +907,18 @@ export default async function plugin(bb: BbPluginApi) {
         const projects = readProjects(await kv.get("projects"));
         const colors = { ...projects.colors };
         const sections = { ...projects.sections };
+        const folders = { ...projects.folders };
+        const gone = (folders[projectId] ?? []).map((folder) => folder.id as string);
         delete colors[projectId];
         delete sections[projectId];
-        await kv.set("projects", { ...projects, colors, sections, order: projects.order.filter((id) => id !== projectId), omitted: projects.omitted.filter((id) => id !== projectId) });
+        delete folders[projectId];
+        if (gone.length) {
+          const filed = readFiled(await kv.get("filed"));
+          await kv.set("filed", Object.fromEntries(Object.entries(filed).filter(([, folder]) => !gone.includes(folder))));
+          for (const id of gone) await kv.delete(ORDER_PREFIX + id);
+          publish({ kind: "folders", projectId, folders: [] });
+        }
+        await kv.set("projects", { ...projects, colors, sections, folders, order: projects.order.filter((id) => id !== projectId), omitted: projects.omitted.filter((id) => id !== projectId) });
         await kv.delete(ORDER_PREFIX + projectId);
         // Every key it cleaned, so other windows drop it now rather than on reload.
         publish({ kind: "color", projectId, color: null });

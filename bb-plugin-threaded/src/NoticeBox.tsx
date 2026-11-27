@@ -20,7 +20,6 @@ const BOX_PAD = 5;
 const BOX_GAP = 4;
 /** A little past the CSS transition, in case its end event never comes. */
 const CLOSE_WAIT = 240;
-const ROWS_SHOWN = 4;
 const OVERSCAN = 2;
 const TIP_DELAY = 150;
 const TIP_CLOSE = 160;
@@ -192,6 +191,7 @@ function NoticeList() {
   const two = readBoolean(values, "noticesTwoRows");
   const tipWidth = readNumber(values, "noticesTipWidth");
   const ROW = two ? ROW_TWO : ROW_ONE;
+  const rowsShown = readNumber(values, "noticesRows");
   useVersion();
   const [top, setTop] = useState(0);
   const timer = useRef(0);
@@ -200,7 +200,7 @@ function NoticeList() {
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const closing = useRef(false);
   const first = Math.max(0, Math.floor(top / ROW) - OVERSCAN);
-  const last = Math.min(head.total, Math.ceil(top / ROW) + ROWS_SHOWN + OVERSCAN);
+  const last = Math.min(head.total, Math.ceil(top / ROW) + rowsShown + OVERSCAN);
   const shown: { position: number; notice: Notice | undefined }[] = [];
   for (let position = first; position < last; position += 1) shown.push({ position, notice: noticeOn(position) });
   const missing = [...new Set(shown.filter((row) => !row.notice).map((row) => noticeAt(head, row.position)?.chunk).filter((chunk) => chunk !== undefined))].join(",");
@@ -299,7 +299,7 @@ function NoticeList() {
   };
   const now = Date.now();
   return (
-    <div className="threaded-notices" role="list" aria-label="Notifications" style={{ height: ROWS_SHOWN * ROW + BOX_PAD * 2 }} onScroll={(event) => setTop(event.currentTarget.scrollTop)} onPointerOver={onOver} onPointerLeave={closeSoon}>
+    <div className="threaded-notices" role="list" aria-label="Notifications" style={{ height: rowsShown * ROW + BOX_PAD * 2 }} onScroll={(event) => setTop(event.currentTarget.scrollTop)} onPointerOver={onOver} onPointerLeave={closeSoon}>
       {head.total === 0 ? <div className="threaded-notices-empty">No notifications yet</div> : null}
       <div style={{ height: head.total * ROW + BOX_PAD * 2 }}>
         {shown.map(({ position, notice }) => (
@@ -394,7 +394,7 @@ export function NoticeDock({ at, search, on }: { at: "top" | "bottom"; search: R
   const shown = on && open;
   const { values } = useSettings();
   const surface = readText(values, "noticesColor");
-  const openHeight = ROWS_SHOWN * (readBoolean(values, "noticesTwoRows") ? ROW_TWO : ROW_ONE) + BOX_PAD * 2 + BOX_GAP;
+  const openHeight = readNumber(values, "noticesRows") * (readBoolean(values, "noticesTwoRows") ? ROW_TWO : ROW_ONE) + BOX_PAD * 2 + BOX_GAP;
   // The list stays mounted while it folds shut.
   const [closing, setClosing] = useState(false);
   useEffect(() => {

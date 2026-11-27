@@ -347,3 +347,39 @@ test("a folded project follows its own statuses, not the children's", () => {
   const peek = new Set(["working", "asking"] as const);
   assert.deepEqual(shape(buildLayout(threads, PROJECTS, saved, { peek, peekProjects: new Set(["asking"] as const) })), ["project:a", "row:ask@1"]);
 });
+
+test("a filed thread sits in its folder, after Active; Pinned and Settled still show over it, and children follow their parent", () => {
+  const folder = { id: "fabcd" as const, name: "Later", icon: "folder", titled: false };
+  const items = build(
+    [thread("x"), thread("filed"), thread("kid", { parentThreadId: "filed" }), thread("pinned", { isPinned: true }), thread("rest"), thread("lone", { parentThreadId: "x" })],
+    { projects: { ...EMPTY_STATE.projects, folders: { a: [folder] } }, filed: { filed: "fabcd", pinned: "fabcd", rest: "fabcd", lone: "fabcd" }, settled: { rest: Date.now() + 1000 } },
+  );
+  const shapes = shape(items);
+  const at = (text: string) => shapes.indexOf(text);
+  assert.ok(at("section:active") < at("section:fabcd") && at("section:fabcd") < at("section:settled"));
+  assert.ok(at("row:filed@1") > at("section:fabcd"));
+  assert.ok(at("row:pinned@1") < at("section:active"));
+  // Settled starts folded, so the settled one is in neither list on show.
+  assert.ok(at("section:settled") > 0 && !shapes.includes("row:rest@1"));
+  // A filed child does not leave its parent.
+  assert.ok(at("section:fabcd") > at("row:x@1"));
+  assert.ok(!shapes.includes("row:lone@1"));
+});
+
+test("a folder that is gone or off sends its threads to Active", () => {
+  const items = build([thread("filed")], { filed: { filed: "fabcd" } });
+  assert.ok(shape(items).includes("section:active") && !shape(items).some((text) => text.startsWith("section:f")));
+});
+
+test("a project's count is its own top-level threads outside Settled", () => {
+  const threads = [
+    thread("r1", { projectId: "a" }),
+    thread("r2", { projectId: "a" }),
+    thread("c1", { projectId: "a", parentThreadId: "r1" }),
+    thread("g1", { projectId: "a", parentThreadId: "c1" }),
+    thread("apart", { projectId: "a", parentThreadId: "r2" }),
+    thread("old", { projectId: "a" }),
+  ];
+  const project = build(threads, { settled: { apart: 1, old: 1 } }).find((item) => item.kind === "project" && item.projectId === "a");
+  assert.equal(project?.kind === "project" ? project.count : -1, 2);
+});

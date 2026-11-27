@@ -1,10 +1,10 @@
 // What the list shows, as one flat array of items. Pure.
 import { activityAt } from "./worked.ts";
-import { ALL_PROJECTS, DEFAULT_SECTIONS, type ActiveSort, type SavedState, type Section, type SectionConfig } from "./shared.ts";
+import { ALL_PROJECTS, DEFAULT_SECTIONS, isFolderId, withFolders, type ActiveSort, type Folder, type FolderId, type SavedState, type Section, type SectionConfig } from "./shared.ts";
 import { attentionKind, isTasked, isWorking, needsYou, restsSettled, type AttentionKind, type StoreThread } from "./store.ts";
 
 export type { Section };
-export const SECTION_TITLES: Record<Section, string> = { pinned: "Pinned", active: "Active", settled: "Settled" };
+export const SECTION_TITLES: Record<"pinned" | "active" | "settled", string> = { pinned: "Pinned", active: "Active", settled: "Settled" };
 
 export const SUPER_FOLD_KEY = "p:super";
 export const NEEDS_FOLD_KEY = "p:needs";
@@ -21,7 +21,7 @@ export type Item =
   | { kind: "needsRow"; key: string; id: string; edge?: string; edgeLive?: boolean }
   | { kind: "super"; key: string; foldKey: string; count: number; folded: boolean; foldedByDefault: boolean }
   | { kind: "project"; key: string; foldKey: string; projectId: string; title: string; color: string | null; edge?: string; edgeLive?: boolean; count: number; folded: boolean; foldedByDefault: boolean }
-  | { kind: "section"; key: string; foldKey: string; section: Section; edge?: string; edgeLive?: boolean; count: number; folded: boolean; foldedByDefault: boolean }
+  | { kind: "section"; key: string; foldKey: string; section: Section; folder?: Folder; edge?: string; edgeLive?: boolean; count: number; folded: boolean; foldedByDefault: boolean }
   | { kind: "row"; key: string; id: string; depth: number; foldKey: string | null; folded: boolean; bare?: Section; alone?: string; edge?: string; edgeLive?: boolean; settled?: boolean; kids?: number; rails?: string; more?: boolean; opens?: boolean }
   | { kind: "stub"; key: string; id: string; depth: number; bare?: Section; edge?: string; edgeLive?: boolean; rails?: string; more?: boolean; opens?: boolean };
 
@@ -111,14 +111,20 @@ export function markGuides(items: Item[]) {
 /**
  * One section per thread. Pinned wins over Working; a settled thread that woke is back in Active.
  */
-export function sectionOf(thread: StoreThread, settled: Readonly<Record<string, number>>): Section {
+export function sectionOf(thread: StoreThread, settled: Readonly<Record<string, number>>, filed?: Readonly<Record<string, FolderId>>): Section {
   if (thread.isPinned) return "pinned";
-  if (isWorking(thread)) return "active";
-  return restsSettled(thread, settled) ? "settled" : "active";
+  // Only a top-level thread is in a folder: a child follows its parent. A folder holds its threads while they work.
+  const folder = thread.parentThreadId ? undefined : filed?.[thread.id];
+  if (isWorking(thread)) return folder ?? "active";
+  return restsSettled(thread, settled) ? "settled" : (folder ?? "active");
 }
 
-/** Only Settled can leave the list: Pinned and Active switched off keep their threads, without a header. */
-export function placedIn(section: Section, off: readonly Section[]): Section | null {
+/**
+ * Only Settled can leave the list: Pinned and Active switched off keep their threads, without a header. A folder that
+ * is off, or no longer in the project, gives its threads back to Active.
+ */
+export function placedIn(section: Section, off: readonly Section[], order?: readonly Section[]): Section | null {
+  if (isFolderId(section) && (off.includes(section) || (order && !order.includes(section)))) return placedIn("active", off);
   return section === "settled" && off.includes(section) ? null : section;
 }
 
@@ -155,7 +161,8 @@ function activeOrder(sort: ActiveSort, saved: readonly string[] | undefined) {
 }
 
 /** A project's own sections, else the ones every project follows. */
-export const sectionConfigOf = (sections: Readonly<Record<string, SectionConfig>>, projectId: string) => sections[projectId] ?? sections[ALL_PROJECTS] ?? DEFAULT_SECTIONS;
+export const sectionConfigOf = (sections: Readonly<Record<string, SectionConfig>>, projectId: string, folders?: Readonly<Record<string, readonly Folder[]>>) =>
+  withFolders(sections[projectId] ?? sections[ALL_PROJECTS] ?? DEFAULT_SECTIONS, folders?.[projectId]);
 
 /** Pinned or Active switched off: its threads stay, without a header. */
 const isBareIn = (config: SectionConfig, section: Section) => section !== "settled" && config.off.includes(section);
@@ -163,7 +170,10 @@ const isBareIn = (config: SectionConfig, section: Section) => section !== "settl
 /** Lists without a header come first, so their rows never read as part of a section above. */
 const sectionRun = (config: SectionConfig) => [...config.order.filter((section) => isBareIn(config, section)), ...config.order.filter((section) => !isBareIn(config, section))];
 
-const sectionSort = (section: Section, sort: ActiveSort, order: readonly string[] | undefined) => (section === "pinned" ? byPin : section === "active" ? activeOrder(sort, order) : byNewest);
+const sectionSort = (section: Section, sort: ActiveSort, order: readonly string[] | undefined) =>
+  section === "pinned" ? byPin : section === "active" || isFolderId(section) ? activeOrder(sort, order) : byNewest;
+/** A folder keeps its own manual order, saved under its id; every other section under the project's (or parent's). */
+const orderKeyOf = (section: Section, orderKey: string) => (isFolderId(section) ? section : orderKey);
 
 /**
  * A child normally sits under its parent. It gets its own place when it is settled and the parent is not, so settling
@@ -197,7 +207,7 @@ export type ListScope = { project: string } | { thread: string };
 export function buildLayout(
   all: Iterable<StoreThread>,
   projects: readonly { id: string; name: string }[],
-  saved: Pick<SavedState, "folds" | "superPins" | "settled"> & { projects: Omit<SavedState["projects"], "colors"> & Partial<Pick<SavedState["projects"], "colors">> } & Partial<Pick<SavedState, "order">>,
+  saved: Pick<SavedState, "folds" | "superPins" | "settled"> & { projects: Omit<SavedState["projects"], "colors"> & Partial<Pick<SavedState["projects"], "colors">> } & Partial<Pick<SavedState, "order" | "filed">>,
   { stubs = true, sort = "manual", needs = false, only = null, divider = false, countNested = false, superOn = true, scope = null, peek = null, peekProjects = null, keep = null }: { peek?: ReadonlySet<AttentionKind> | null; peekProjects?: ReadonlySet<AttentionKind> | null; keep?: string | null; scope?: ListScope | null; superOn?: boolean; stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null; divider?: boolean; countNested?: boolean } = {},
 ): Item[] {
   const shown = new Map<string, StoreThread>();
@@ -289,16 +299,19 @@ export function buildLayout(
   const intoSections = (list: readonly StoreThread[], config: SectionConfig) => {
     const bySection = new Map<Section, StoreThread[]>();
     let listed = 0;
+    // The project's pill: its own top-level threads outside Settled. Children listed apart from their parent and settled threads are left out.
+    let top = 0;
     for (const thread of list) {
       if (!stubs && superSet.has(thread.id)) continue;
-      const section = placedIn(sectionOf(thread, saved.settled), config.off);
+      const section = placedIn(sectionOf(thread, saved.settled, saved.filed), config.off, config.order);
       if (!section) continue;
       listed += 1;
+      if (!thread.parentThreadId && section !== "settled") top += 1;
       const rows = bySection.get(section);
       if (rows) rows.push(thread);
       else bySection.set(section, [thread]);
     }
-    return { bySection, listed };
+    return { bySection, listed, top };
   };
 
   /** Sections in the project's order, each with its rows; `keyOf` names a section's fold, `orderKey` its saved order. */
@@ -310,9 +323,11 @@ export function buildLayout(
       }
     };
     for (const section of sectionRun(config)) {
-      const rows = bySection.get(section);
+      // An empty folder still shows its header in its project's own list, so a thread can be dropped into it; not in a search.
+      const emptyFolder = isFolderId(section) && orderKey === projectId && !only && !isBareIn(config, section);
+      const rows = bySection.get(section) ?? (emptyFolder ? [] : undefined);
       if (!rows) continue;
-      rows.sort(sectionSort(section, sort, saved.order?.[orderKey]));
+      rows.sort(sectionSort(section, sort, saved.order?.[orderKeyOf(section, orderKey)]));
       if (isBareIn(config, section)) {
         const start = items.length;
         addRows(rows);
@@ -325,15 +340,16 @@ export function buildLayout(
       const key = keyOf(section);
       const foldedByDefault = config.folded.includes(section);
       const sectionFolded = foldedAt(key, foldedByDefault);
-      items.push({ kind: "section", key, foldKey: key, section, ...edgeOf(projectId), count: rows.length, folded: sectionFolded, foldedByDefault });
+      const folder = isFolderId(section) ? saved.projects.folders?.[projectId]?.find((item) => item.id === section) : undefined;
+      items.push({ kind: "section", key, foldKey: key, section, ...(folder ? { folder } : null), ...edgeOf(projectId), count: rows.length, folded: sectionFolded, foldedByDefault });
       if (!sectionFolded) addRows(rows);
     }
   };
 
   if (scope) {
     if ("project" in scope) {
-      const { bySection } = intoSections(roots.get(scope.project) ?? [], sectionConfigOf(saved.projects.sections, scope.project));
-      addSections(scope.project, bySection, sectionConfigOf(saved.projects.sections, scope.project), (section) => sectionFoldKey(scope.project, section), scope.project);
+      const { bySection } = intoSections(roots.get(scope.project) ?? [], sectionConfigOf(saved.projects.sections, scope.project, saved.projects.folders));
+      addSections(scope.project, bySection, sectionConfigOf(saved.projects.sections, scope.project, saved.projects.folders), (section) => sectionFoldKey(scope.project, section), scope.project);
     } else {
       const parent = shown.get(scope.thread);
       if (parent) {
@@ -344,7 +360,7 @@ export function buildLayout(
         }
         // Children listed in a section of their own (a settled child of a parent still at work) follow, under that section.
         const apart = (roots.get(parent.projectId) ?? []).filter((thread) => thread.parentThreadId === parent.id);
-        const config = sectionConfigOf(saved.projects.sections, parent.projectId);
+        const config = sectionConfigOf(saved.projects.sections, parent.projectId, saved.projects.folders);
         const { bySection } = intoSections(apart, { ...config, off: config.off.filter((section) => section === "settled") });
         addSections(parent.projectId, bySection, { ...config, off: [] }, (section) => sectionFoldKey(parent.id, section), parent.id);
       }
@@ -378,19 +394,19 @@ export function buildLayout(
   for (const { project } of ordered) {
     const list = roots.get(project.id);
     if (!list || omitted.has(project.id)) continue;
-    const config = sectionConfigOf(saved.projects.sections, project.id);
-    const { bySection, listed } = intoSections(list, config);
+    const config = sectionConfigOf(saved.projects.sections, project.id, saved.projects.folders);
+    const { bySection, listed, top } = intoSections(list, config);
     if (listed === 0) continue;
     const foldKey = projectFoldKey(project.id);
     const folded = foldedAt(foldKey, false);
-    items.push({ kind: "project", key: foldKey, foldKey, projectId: project.id, title: project.name, color: saved.projects.colors?.[project.id] ?? null, ...edgeOf(project.id), count: listed, folded, foldedByDefault: false });
+    items.push({ kind: "project", key: foldKey, foldKey, projectId: project.id, title: project.name, color: saved.projects.colors?.[project.id] ?? null, ...edgeOf(project.id), count: top, folded, foldedByDefault: false });
     if (!folded) addSections(project.id, bySection, config, (section) => sectionFoldKey(project.id, section), project.id);
     else if (peekProjects && peek && (peekProjects.size > 0 || keep)) {
       // Folded, it still lists its own top-level threads that are busy or open, without section headers or children;
       // the project's chevron stays folded.
       for (const section of sectionRun(config)) {
         const rows = (bySection.get(section) ?? []).filter((thread) => !superSet.has(thread.id) && showsItself(thread, peekProjects));
-        rows.sort(sectionSort(section, sort, saved.order?.[project.id]));
+        rows.sort(sectionSort(section, sort, saved.order?.[orderKeyOf(section, project.id)]));
         for (const thread of rows) {
           const start = items.length;
           family(thread, 1, new Set(), true);
@@ -419,6 +435,7 @@ export function hiddenActiveMarks(
   active: string | null,
   threadOf: (id: string) => StoreThread | undefined,
   settled: Readonly<Record<string, number>>,
+  filed?: Readonly<Record<string, FolderId>>,
 ): { rows: string[]; headers: string[] } {
   const none = { rows: [], headers: [] };
   const thread = active === null ? undefined : threadOf(active);
@@ -435,7 +452,7 @@ export function hiddenActiveMarks(
   const shown = chain.filter((parent) => rows.has(parent.id)).map((parent) => parent.id);
   if (shown.length > 0) return { rows: shown, headers: [] };
   const top = chain.at(-1) ?? thread;
-  const folded = new Set([sectionFoldKey(thread.projectId, sectionOf(top, settled)), projectFoldKey(thread.projectId)]);
+  const folded = new Set([sectionFoldKey(thread.projectId, sectionOf(top, settled, filed)), projectFoldKey(thread.projectId)]);
   const headers = items.filter((item) => (item.kind === "section" || item.kind === "project") && item.folded && folded.has(item.foldKey)).map((item) => item.key);
   return { rows: [], headers };
 }

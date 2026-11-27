@@ -1,6 +1,6 @@
 // bb-plugin-threaded — frontend entry. React and the SDK are provided by bb at load time, never bundled.
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
-import { copyAction, limitAction, parentAction, portsAction, stopPortAction, settingsAction, settleAction, superPinAction } from "./src/actions";
+import { copyAction, folderAction, limitAction, parentAction, portsAction, stopPortAction, settingsAction, settleAction, superPinAction } from "./src/actions";
 import { ThreadedList } from "./src/List";
 import { PanelHost, SettingsPage } from "./src/Panel";
 import "./src/styles.css";
@@ -15,6 +15,7 @@ export default definePluginApp((app) => {
   app.slots.experimental_threadAction(superPinAction);
   app.slots.experimental_threadAction(settleAction);
   app.slots.experimental_threadAction(parentAction);
+  app.slots.experimental_threadAction(folderAction);
   app.slots.experimental_threadAction(copyAction);
   app.slots.experimental_threadAction(limitAction);
   app.slots.experimental_threadAction(portsAction);

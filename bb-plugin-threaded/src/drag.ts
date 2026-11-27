@@ -10,7 +10,8 @@ export type DragHost = {
   /** False until the saved state has arrived. */
   ready: () => boolean;
   itemHeight: () => number;
-  resolve: (from: number, over: number, fraction: number) => Drop | null;
+  /** `across` is how far right in the row the pointer is, 0 to 1. */
+  resolve: (from: number, over: number, fraction: number, across: number) => Drop | null;
   commit: (drop: Drop) => void;
 };
 
@@ -54,9 +55,9 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     const element = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-threaded-index]");
     if (element && list.contains(element)) {
       const rect = element.getBoundingClientRect();
-      return { index: Number(element.dataset.threadedIndex), fraction: (clientY - rect.top) / rect.height, top: rect.top };
+      return { index: Number(element.dataset.threadedIndex), fraction: (clientY - rect.top) / rect.height, across: (clientX - rect.left) / rect.width, top: rect.top };
     }
-    return { index: -1, fraction: 0, top: 0 };
+    return { index: -1, fraction: 0, across: 0, top: 0 };
   };
 
   let cancelDrag = () => {};
@@ -81,6 +82,15 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
     let stepped: HTMLElement | null = null;
     let stepName = "";
     let parent: HTMLElement | null = null;
+    let aimed: HTMLElement | null = null;
+    /** The row under the pointer says whether a drop there would do anything: a green or a red dashed edge. */
+    const setAimed = (element: HTMLElement | null, valid: boolean) => {
+      const value = valid ? "ok" : "no";
+      if (element === aimed && element?.dataset.dropTarget === value) return;
+      if (aimed) delete aimed.dataset.dropTarget;
+      aimed = element;
+      if (element && element.getAttribute("data-drag-source") === null) element.dataset.dropTarget = value;
+    };
     const source = () => list.querySelector<HTMLElement>(`[data-threaded-index="${host.items().findIndex((item) => item.key === key)}"]`);
     const setStep = (element: HTMLElement | null, name: string) => {
       if (element === stepped && name === stepName) return;
@@ -156,10 +166,12 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
       const outside = lastX < bounds.left || lastX > bounds.right;
       if (outside) drop = null;
       else if (!onGhost()) {
-        const { index, fraction } = indexAt(lastX, Math.min(bounds.bottom - 1, Math.max(bounds.top, lastY)));
+        const { index, fraction, across } = indexAt(lastX, Math.min(bounds.bottom - 1, Math.max(bounds.top, lastY)));
         const at = host.items().findIndex((item) => item.key === key);
-        drop = at < 0 ? null : host.resolve(at, index, fraction);
+        drop = at < 0 ? null : host.resolve(at, index, fraction, across);
+        setAimed(index < 0 ? null : itemAt(index), Boolean(drop && drop.effects.length > 0));
       }
+      if (outside) setAimed(null, false);
       showGhost();
     };
 
@@ -218,6 +230,7 @@ export function attachDrag(list: HTMLElement, host: DragHost) {
       if (commit) place();
       setStep(null, "");
       setParent(null);
+      setAimed(null, false);
       ghost.remove();
       list.querySelector("[data-drag-source]")?.removeAttribute("data-drag-source");
       list.style.removeProperty("--threaded-ghost-shift");

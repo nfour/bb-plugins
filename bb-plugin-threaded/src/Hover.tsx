@@ -18,6 +18,8 @@ import { MessageTipHost } from "./MessageTip";
 import { ProjectCard } from "./ProjectCard";
 import { isWorking, type Store, restsSettled } from "./store";
 import { syncPhase } from "./phase";
+import { FOLDER_PATH, sendToFolder } from "./folders";
+import { folderIconPath } from "./folderIcons";
 import { words, clock, ago, Act, Chip, ContextRing, AgentChip, Crumb, TitleEdit, LOADING, PrWidget, PrRow, ListPill, CrumbRow } from "./hoverParts";
 import { details, useDetails, useWork, refreshMessages, useMessages } from "./hoverData";
 
@@ -416,6 +418,15 @@ type Thread = PluginSidebarThread;
 
 const COPIED_MS = 1200;
 
+/** A folder's icon at the size of bb's action icons. */
+function FolderGlyph({ path }: { path: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** Pin, Super Pin and Settle, shared by the row buttons and the card. Each shows now and saves after. */
 export function rowActions(store: Store<Thread>, rpc: Rpc) {
   const reload = () => rpc.call("state", {}).then(store.load, () => undefined);
@@ -517,6 +528,8 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
     return () => clearTimeout(timer);
   }, [copied]);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // The card whose folder choices are open under its actions.
+  const [filing, setFiling] = useState<string | null>(null);
   const [listFlipped, setListFlipped] = useState<string | null>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -534,6 +547,8 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
   const color = saved.projects.colors[thread.projectId] ?? titleColors(projects, saved.projects.colors).get(thread.projectId);
   const superOn = readBoolean(values, "superPinsOn");
   const isSuper = superOn && saved.superPins.includes(id);
+  const folders = saved.projects.folders?.[thread.projectId] ?? [];
+  const filedIn = thread.parentThreadId ? undefined : folders.find((folder) => folder.id === saved.filed?.[id]);
   const isSettled = restsSettled(thread, saved.settled);
   // A settled child of an unsettled parent is listed in Settled, so the parent's row has no pill for it.
   const family = childrenOf(store.threads(), id);
@@ -636,6 +651,16 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
     pin: <Act icon="Pin" label={thread.isPinned ? "Unpin" : "Pin"} title={thread.isPinned ? "Unpin" : "Pin in its project"} on={thread.isPinned} onClick={() => actions.pin(id)} />,
     super: superOn ? <Act icon={<SuperPinIcon />} label="Super Pin" title={isSuper ? "Remove Super Pin" : "Super Pin"} on={isSuper} onClick={() => actions.superPin(id)} /> : null,
     settle: <Act icon="Check" label={isSettled ? "Unsettle" : "Settle"} title={isSettled ? "Unsettle" : "Settle"} on={isSettled} onClick={() => actions.settle(id)} />,
+    folder: (
+      <Act
+        icon={<FolderGlyph path={FOLDER_PATH} />}
+        label="Folder"
+        title={folders.length ? (filedIn ? `In ${filedIn.name}: send to another folder` : "Send to Folder") : "No folders in this project yet: add them in its settings"}
+        on={filing === id || filedIn !== undefined}
+        disabled={folders.length === 0}
+        onClick={() => setFiling((before) => (before === id ? null : id))}
+      />
+    ),
     rename: <Act icon="Edit" label="Rename" title="Rename this thread" on={renaming === id} onClick={() => setRenaming(id)} />,
     split: (
       <Act
@@ -658,6 +683,21 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
           {actionOrder.filter((action) => !actionsOff.has(action) && !(action === "float" && actionsInBar)).map((action) => <Fragment key={action}>{actionNodes[action]}</Fragment>)}
           {limit?.continueId ? <Act icon="Clock" label="Cancel" title="Cancel the scheduled Continue" onClick={() => void rpc.call("limit_cancel", { id }).catch(() => undefined)} /> : null}
           {limit && !limit.continueId && !limit.retrying && limit.resetsAt !== null ? <Act icon="Clock" label="Continue" title="Continue after the limit resets" onClick={() => void rpc.call("limit_continue", { id, at: null }).catch(() => undefined)} /> : null}
+        </div>
+      ) : null}
+      {filing === id && folders.length > 0 ? (
+        <div className="threaded-hover-folders" role="group" aria-label="Send to folder">
+          {folders.map((folder) => (
+            <button key={folder.id} type="button" aria-pressed={folder.id === filedIn?.id} onClick={() => void sendToFolder(store, rpc, id, folder.id).then(() => setFiling(null))}>
+              <FolderGlyph path={folderIconPath(folder.icon)} />
+              <span>{folder.name}</span>
+            </button>
+          ))}
+          {filedIn ? (
+            <button type="button" onClick={() => void sendToFolder(store, rpc, id, null).then(() => setFiling(null))}>
+              <span>Out of folder</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
       </>

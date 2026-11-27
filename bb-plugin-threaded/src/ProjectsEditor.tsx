@@ -7,7 +7,18 @@ import type { rpcContract } from "../server";
 import { store } from "./threads";
 import { ALL_PROJECTS, DEFAULT_SECTIONS, type SectionConfig } from "./shared";
 import { Pair, SectionRows } from "./SectionRows";
-import { Label, Shown } from "./panelControls";
+import { Label } from "./panelControls";
+import { ProjectSections } from "./FolderRows";
+import { takeFocusProject } from "./Panel";
+
+// Split so the build does not read a utility word here.
+const NEAREST = { ["bl" + "ock"]: "nearest" } as ScrollIntoViewOptions;
+
+/** bb's router follows history, so its settings page opens without reloading the app. */
+function goTo(href: string) {
+  history.pushState(null, "", href);
+  dispatchEvent(new PopStateEvent("popstate"));
+}
 
 export function SectionsTab() {
   const rpc = useRpc<typeof rpcContract>();
@@ -63,11 +74,12 @@ export function ColorPick({ projectId, name, color, seeded }: { projectId: strin
   );
 }
 
-/** Rename, or remove once its name is typed. */
-function ProjectManage({ projectId, name }: { projectId: string; name: string }) {
+/** The project itself: its name, bb's own settings page, and removal once its name is typed. */
+function ProjectManage({ projectId, name, settingsHref, personal }: { projectId: string; name: string; settingsHref: string; personal: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const [title, setTitle] = useState(name);
   const [typed, setTyped] = useState("");
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = (work: Promise<unknown>) => {
@@ -76,21 +88,33 @@ function ProjectManage({ projectId, name }: { projectId: string; name: string })
     work.then(() => setTyped(""), (failure: unknown) => setError(failure instanceof Error ? failure.message : "That did not work")).finally(() => setBusy(false));
   };
   return (
-    <div className="threaded-manage">
-      <b>Name</b>
-      <div>
-        <input aria-label={`New name for ${name}`} value={title} onChange={(event) => setTitle(event.target.value)} />
-        <button type="button" className="threaded-reset" disabled={busy || !title.trim() || title.trim() === name} onClick={() => run(rpc.call("project_rename", { projectId, name: title }))}>
-          Rename
+    <div className="threaded-project-manage">
+      {personal ? null : (
+        <div className="threaded-project-line-edit">
+          <input aria-label={`New name for ${name}`} value={title} onChange={(event) => setTitle(event.target.value)} />
+          <button type="button" className="threaded-reset" disabled={busy || !title.trim() || title.trim() === name} onClick={() => run(rpc.call("project_rename", { projectId, name: title }))}>
+            Rename
+          </button>
+        </div>
+      )}
+      <div className="threaded-project-links">
+        <button type="button" className="threaded-reset" data-threaded-tip="Repository, environments and agents, on bb's own page" onClick={() => goTo(settingsHref)}>
+          bb's Project Settings ↗
         </button>
+        {personal ? null : (
+          <button type="button" className="threaded-reset" data-danger="" aria-expanded={removing} onClick={() => setRemoving(!removing)}>
+            Remove Project…
+          </button>
+        )}
       </div>
-      <b>Remove Project</b>
-      <div>
-        <input aria-label={`Type ${name} to remove it`} placeholder={`Type ${name} to confirm`} value={typed} onChange={(event) => setTyped(event.target.value)} />
-        <button type="button" className="threaded-reset" data-danger="" disabled={busy || typed !== name} onClick={() => run(rpc.call("project_remove", { projectId, confirmation: typed }))}>
-          Remove
-        </button>
-      </div>
+      {removing ? (
+        <div className="threaded-project-line-edit">
+          <input aria-label={`Type ${name} to remove it`} placeholder={`Type ${name} to confirm`} value={typed} onChange={(event) => setTyped(event.target.value)} />
+          <button type="button" className="threaded-reset" data-danger="" disabled={busy || typed !== name} onClick={() => run(rpc.call("project_remove", { projectId, confirmation: typed }))}>
+            Remove
+          </button>
+        </div>
+      ) : null}
       {error ? <span role="alert">{error}</span> : null}
     </div>
   );
@@ -100,7 +124,11 @@ function ProjectManage({ projectId, name }: { projectId: string; name: string })
 export function ProjectsShown() {
   const { projects } = experimental_useSidebarThreads();
   const saved = useSyncExternalStore(store.subscribeSaved, store.getSaved);
-  const [open, setOpen] = useState<string | null>(null);
+  // A project's hover card can open the panel straight at that project.
+  const [open, setOpen] = useState<string | null>(takeFocusProject);
+  useEffect(() => {
+    if (open) document.querySelector(`[data-threaded-project-fold="${CSS.escape(open)}"]`)?.scrollIntoView(NEAREST);
+  }, []);
   const seededColors = useMemo(() => titleColors(projects, saved.projects.colors), [projects, saved.projects.colors]);
   return (
     <div className="threaded-accordion">
@@ -119,43 +147,47 @@ export function ProjectsShown() {
 }
 
 /** One project: its name and whether it is listed on the line, everything else inside. */
-function ProjectFold({ project, open, toggle, color, seeded }: { project: { id: string; name: string; isPersonal: boolean }; open: boolean; toggle: () => void; color: string | undefined; seeded: string | undefined }) {
+function ProjectFold({ project, open, toggle, color, seeded }: { project: { id: string; name: string; isPersonal: boolean; settingsHref: string }; open: boolean; toggle: () => void; color: string | undefined; seeded: string | undefined }) {
   const rpc = useRpc<typeof rpcContract>();
   const saved = useSyncExternalStore(store.subscribeSaved, store.getSaved);
   const { omitted, sections } = saved.projects;
+  const folders = saved.projects.folders?.[project.id];
   const shown = !omitted.includes(project.id);
   const own = sections[project.id];
   const setShown = (on: boolean) => {
     store.apply({ kind: "omitted", ids: on ? omitted.filter((id) => id !== project.id) : [...omitted, project.id] });
     rpc.call("omit", { projectId: project.id, on: !on }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
   };
-  const writeSections = (value: SectionConfig | null) => {
-    store.apply({ kind: "sections", projectId: project.id, value });
-    rpc.call("sections", { projectId: project.id, value }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
-  };
   return (
-    <div className="threaded-acc" data-open={open || undefined}>
+    <div className="threaded-acc" data-open={open || undefined} data-threaded-project-fold={project.id}>
       <div className="threaded-acc-head">
         <button type="button" className="threaded-acc-toggle" aria-expanded={open} onClick={toggle}>
           <span className="threaded-acc-chevron" aria-hidden />
           <span className="threaded-acc-dot" style={{ background: color ?? seeded ?? "currentColor" }} />
           <span className="threaded-acc-name"><ProjectName name={project.name} /></span>
-          {own ? <small>Custom Sections</small> : null}
+          {own ? <small>Own sections</small> : null}
+          {folders?.length ? <small>{folders.length} folder{folders.length === 1 ? "" : "s"}</small> : null}
         </button>
         <Pair name={`${project.name}: Shown or Hidden`} first="Shown" second="Hidden" on={shown} pick={setShown} />
       </div>
       {open ? (
         <div className="threaded-acc-body">
-          <div className="threaded-opt">
-            <Label title="Colour" about="Marks this project's rows and lines." />
-            <ColorPick projectId={project.id} name={project.name} color={color} seeded={seeded} />
-          </div>
-          <div className="threaded-opt">
-            <Label title="Sections" about={own ? "This project has its own sections." : "Follows the Project Sections defaults."} />
-            <Pair name={`${project.name}: Default or Custom sections`} first="Default" second="Custom" on={!own} pick={(useDefault) => writeSections(useDefault ? null : (sections[ALL_PROJECTS] ?? DEFAULT_SECTIONS))} />
-          </div>
-          {own ? <SectionRows config={own} write={writeSections} /> : null}
-          {project.isPersonal ? null : <ProjectManage projectId={project.id} name={project.name} />}
+          <section className="threaded-project-part">
+            <h5>Look</h5>
+            <div className="threaded-opt">
+              <Label title="Colour" about="Marks this project's rows and lines." />
+              <ColorPick projectId={project.id} name={project.name} color={color} seeded={seeded} />
+            </div>
+          </section>
+          <section className="threaded-project-part">
+            <h5>Sections and Folders</h5>
+            <p className="threaded-opt-about">Folders are your own sections for this project. Send a thread to one from its hover card or menu, or drag it there.</p>
+            <ProjectSections projectId={project.id} />
+          </section>
+          <section className="threaded-project-part">
+            <h5>Project</h5>
+            <ProjectManage projectId={project.id} name={project.name} settingsHref={project.settingsHref} personal={project.isPersonal} />
+          </section>
         </div>
       ) : null}
     </div>

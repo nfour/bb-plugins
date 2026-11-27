@@ -1,7 +1,7 @@
 // What a hover card shows and in what order, read from its saved lists. Pure.
 // A new action or row goes in the list here; the compiler then asks for its name and node in `Panel.tsx` and
 // `Hover.tsx`. Saved lists need no migration: anything they do not name joins the end.
-export const CARD_ACTIONS = ["float", "pin", "super", "settle", "rename", "split", "more"] as const;
+export const CARD_ACTIONS = ["float", "pin", "super", "settle", "folder", "rename", "split", "more"] as const;
 export type CardAction = (typeof CARD_ACTIONS)[number];
 export const CARD_ROWS = ["actions", "title", "times", "location", "messages", "composer", "ports"] as const;
 export type CardRow = (typeof CARD_ROWS)[number];
@@ -10,8 +10,14 @@ const itemsOf = <T extends string>(value: string, all: readonly T[]): T[] => [..
 
 /** The saved order, without anything unknown; anything it does not name yet goes at the end. */
 export function readCardOrder<T extends string>(value: string, all: readonly T[]): T[] {
-  const saved = itemsOf(value, all);
-  return [...saved, ...all.filter((item) => !saved.includes(item))];
+  const order = itemsOf(value, all);
+  // Something new goes after the item it follows in the full list, so it lands where the default order has it.
+  all.forEach((item, index) => {
+    if (order.includes(item)) return;
+    const before = all.slice(0, index).reverse().find((other) => order.includes(other));
+    order.splice(before === undefined ? 0 : order.indexOf(before) + 1, 0, item);
+  });
+  return order;
 }
 
 export const readCardOff = <T extends string>(value: string, all: readonly T[]): ReadonlySet<T> => new Set(itemsOf(value, all));

@@ -1,6 +1,6 @@
 // What a drag or an Alt+arrow means: from the flat items and a pointer position to a list of effects. Pure.
 import type { Item } from "./layout.ts";
-import { isId, type Change, type Section } from "./shared.ts";
+import { isFolderId, isId, type Change, type DragKind, type FolderId, type Section } from "./shared.ts";
 
 export type Effect =
   | { do: "super"; ids: string[] }
@@ -9,7 +9,8 @@ export type Effect =
   | { do: "pin"; id: string; on: boolean }
   | { do: "pinOrder"; id: string; previous: string | null; next: string | null }
   | { do: "settle"; id: string; on: boolean }
-  | { do: "parent"; id: string; parent: string | null };
+  | { do: "parent"; id: string; parent: string | null }
+  | { do: "file"; id: string; folder: FolderId | null };
 
 /** `note` says why a drop changes nothing, for the drag to show; such a drop has no effects. */
 export type Drop = { index: number; edge: "before" | "after" | "on"; effects: Effect[]; note?: string };
@@ -20,13 +21,43 @@ export type DropContext = {
   isSettled?: (id: string) => boolean;
   thread: (id: string) => DropThread | undefined;
   settled: Readonly<Record<string, number>>;
+  /** Which folder each filed thread is in. */
+  filed?: Readonly<Record<string, FolderId>>;
   superPins: readonly string[];
   projectOrder: readonly string[];
   /** Whether Active is in manual order; in any other sort a position inside it means nothing. */
   manual: boolean;
   /** The Active sort's name, for saying why a position cannot be kept. */
   sortName?: string;
+  /** Kinds of drop the reader switched off. */
+  off?: ReadonlySet<DragKind>;
 };
+
+/** Which switch an effect of `drop` belongs to. A thread's own id as an order's owner is a parent's child order. */
+export function kindOf(effect: Effect, drop: Pick<Drop, "edge">, context: Pick<DropContext, "thread">): DragKind {
+  switch (effect.do) {
+    case "projects":
+      return "projects";
+    case "super":
+      return "super";
+    case "pin":
+    case "settle":
+    case "file":
+      return "sections";
+    case "pinOrder":
+      return "order";
+    case "order":
+      return context.thread(effect.projectId) ? "children" : "order";
+    case "parent":
+      return effect.parent === null ? "unnest" : drop.edge === "on" ? "nest" : "children";
+  }
+}
+
+/** The drop, or null when it needs a kind the reader switched off. */
+function allowed(drop: Drop | null, context: DropContext): Drop | null {
+  if (!drop || !context.off || context.off.size === 0) return drop;
+  return drop.effects.some((effect) => context.off!.has(kindOf(effect, drop, context))) ? null : drop;
+}
 
 type Place = { zone: "super" } | { zone: "section"; projectId: string; section: Section } | null;
 
@@ -81,8 +112,12 @@ function intoSection(thread: DropThread, section: Section, context: DropContext)
   const settled = context.isSettled ? context.isSettled(id) : context.settled[id] !== undefined;
   const effects: Effect[] = [];
   if (context.superPins.includes(id)) effects.push({ do: "super", ids: context.superPins.filter((item) => item !== id) });
+  const folder = isFolderId(section) ? section : null;
+  const filed = context.filed?.[id] ?? null;
+  // Pinned shows over a folder, and Settled keeps the folder for when the thread wakes: only Active takes it out.
   if (isPinned !== (section === "pinned")) effects.push({ do: "pin", id, on: section === "pinned" });
   if (settled !== (section === "settled")) effects.push({ do: "settle", id, on: section === "settled" });
+  if (folder ? filed !== folder : section === "active" && filed !== null) effects.push({ do: "file", id, folder });
   return effects;
 }
 
@@ -106,7 +141,22 @@ function projectDrop(items: readonly Item[], from: number, over: number, fractio
 }
 
 /** The drop for a pointer `fraction` of the way down item `over`, or null when nothing would happen there. */
-export function resolveDrop(items: readonly Item[], from: number, over: number, fraction: number, context: DropContext): Drop | null {
+export function resolveDrop(items: readonly Item[], from: number, over: number, fraction: number, context: DropContext, across?: number): Drop | null {
+  return allowed(anyDrop(items, from, over, fraction, context, across), context);
+}
+
+/**
+ * Which part of a row the pointer is on. With `across` (how far right, 0 to 1), the right half nests, short of the
+ * row's top and bottom edges, and the left half places above or below by its upper or lower half. Without it (Alt+arrow),
+ * the middle nests and the outer quarters place.
+ */
+export function rowZone(fraction: number, across?: number): "before" | "after" | null {
+  if (across === undefined) return fraction < 0.25 ? "before" : fraction > 0.75 ? "after" : null;
+  if (across >= 0.5 && fraction >= 0.15 && fraction <= 0.85) return null;
+  return fraction < 0.5 ? "before" : "after";
+}
+
+function anyDrop(items: readonly Item[], from: number, over: number, fraction: number, context: DropContext, across?: number): Drop | null {
   if (from === over) return null;
   const dragged = items[from];
   const target = items[over];
@@ -129,11 +179,11 @@ export function resolveDrop(items: readonly Item[], from: number, over: number, 
     const effects = intoSection(thread, target.section, context);
     if (!effects) return null;
     // The Active header is also how a child leaves its parent.
-    if (target.section === "active" && thread.parentThreadId !== null) effects.push({ do: "parent", id, parent: null });
+    if ((target.section === "active" || isFolderId(target.section)) && thread.parentThreadId !== null) effects.push({ do: "parent", id, parent: null });
     return effects.length > 0 ? { index: over, edge: "on", effects } : null;
   }
 
-  const edge = fraction < 0.25 ? "before" : fraction > 0.75 ? "after" : null;
+  const edge = rowZone(fraction, across);
   if (target.id === id) return null;
   if (edge !== null && target.depth > 1) return siblingDrop(items, thread, target.id, over, edge, context);
   if (edge === null) {
@@ -151,12 +201,14 @@ export function resolveDrop(items: readonly Item[], from: number, over: number, 
   if (dragged.depth > 1 && thread.parentThreadId !== null && !inSuper) effects.push({ do: "parent", id, parent: null });
   const ids = placed(siblings(items, over), id, target.id, after);
   if (place.section === "active" && context.manual) effects.push({ do: "order", projectId: thread.projectId, ids });
+  // A folder keeps its own order, saved under the folder's id.
+  if (isFolderId(place.section) && context.manual) effects.push({ do: "order", projectId: place.section, ids });
   if (place.section === "pinned") {
     const at = ids.indexOf(id);
     effects.push({ do: "pinOrder", id, previous: ids[at - 1] ?? null, next: ids[at + 1] ?? null });
   }
   if (effects.length > 0) return { index: over, edge, effects };
-  return place.section === "active" && !context.manual ? { index: over, edge, effects: [], note: `Sorted by ${context.sortName ?? "date"}` } : null;
+  return (place.section === "active" || isFolderId(place.section)) && !context.manual && !context.off?.has("order") ? { index: over, edge, effects: [], note: `Sorted by ${context.sortName ?? "date"}` } : null;
 }
 
 /** Where the dragged item would land: beside which item, how deep, and under which parent when it would nest. */
@@ -219,6 +271,8 @@ export function changeOf(effect: Effect, now: number): Change | null {
       return { kind: "projectOrder", ids: effect.ids };
     case "settle":
       return { kind: "settle", id: effect.id, at: effect.on ? now : null };
+    case "file":
+      return { kind: "file", id: effect.id, folder: effect.folder };
     default:
       return null;
   }
@@ -264,6 +318,9 @@ export function readEffects(value: unknown): Effect[] {
         return { do: "settle", id: anId(effect.id), on: aBoolean(effect.on) };
       case "parent":
         return { do: "parent", id: anId(effect.id), parent: idOrNull(effect.parent) };
+      case "file":
+        if (effect.folder !== null && !isFolderId(effect.folder)) throw new Error("Expected a folder id or null");
+        return { do: "file", id: anId(effect.id), folder: effect.folder };
       default:
         throw new Error("Unknown effect");
     }

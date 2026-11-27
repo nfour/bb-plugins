@@ -551,6 +551,21 @@ button.threaded-fold {
   opacity: 0.4;
 }
 
+/* While dragging, the plain hover tint would read as a yes: the row under the pointer says yes or no itself. */
+.threaded-list[data-dragging] :is(.threaded-header, .threaded-row):hover {
+  background: none;
+}
+
+.threaded-list[data-dragging] .threaded-item[data-drop-target] {
+  border-radius: 5px;
+  outline: 1px dashed var(--threaded-drop-ok, #3fb950);
+  outline-offset: -1px;
+}
+
+.threaded-list[data-dragging] .threaded-item[data-drop-target="no"] {
+  outline-color: var(--threaded-drop-no, #f85149);
+}
+
 .threaded-text {
   display: flex;
   flex: 1;
@@ -4536,4 +4551,337 @@ button.threaded-fold {
   margin: 0 0 2px;
   font-size: 11px;
   color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+/* Folders: a project's own sections, edited in its fold under Your Projects. */
+.threaded-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.threaded-folder-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+
+.threaded-folder-main,
+.threaded-folder-more,
+.threaded-folder-confirm,
+.threaded-folder-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.threaded-folder-more {
+  justify-content: space-between;
+  padding-inline-start: 30px;
+  font-size: 12px;
+  color: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+.threaded-folder-confirm {
+  padding-inline-start: 30px;
+  font-size: 12px;
+}
+
+.threaded-folder-confirm span {
+  flex: 1;
+  color: var(--destructive);
+}
+
+.threaded-folder-icon,
+.threaded-folder-remove,
+.threaded-folder-icons button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.threaded-folder-remove {
+  background: none;
+  color: color-mix(in oklab, var(--foreground) 50%, transparent);
+}
+
+.threaded-folder-remove:hover {
+  color: var(--destructive);
+}
+
+.threaded-folder-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-inline-start: 30px;
+}
+
+.threaded-folder-icons button[aria-checked="true"] {
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+
+.threaded-folder-name,
+.threaded-folder-add input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 16%, transparent);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.threaded-folder-name:not(:focus) {
+  border-color: transparent;
+}
+
+.threaded-order[data-off] {
+  display: none;
+}
+
+/* Send to Folder on a hover card: the project's folders, one row under the actions. */
+.threaded-hover-folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 12px 6px;
+}
+
+.threaded-hover-folders button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.threaded-hover-folders button:hover {
+  background: color-mix(in oklab, var(--foreground) 13%, transparent);
+}
+
+.threaded-hover-folders button[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--threaded-hover-color, var(--foreground)) 24%, transparent);
+}
+
+/* A project's fold: three parts, each under a small heading. */
+.threaded-project-part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.threaded-project-part + .threaded-project-part {
+  padding-block-start: 10px;
+  border-block-start: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+.threaded-project-part > h5 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-project-part > .threaded-opt-about {
+  margin: -4px 0 0;
+}
+
+/* Sections and folders as one list. */
+.threaded-sections-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.threaded-sections-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 7px;
+}
+
+.threaded-sections-item:hover,
+.threaded-sections-item:has([aria-expanded="true"]) {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+}
+
+.threaded-sections-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.threaded-sections-item[data-off] .threaded-sections-name,
+.threaded-sections-item[data-off] .threaded-folder-name,
+.threaded-sections-item[data-off] .threaded-sections-icon {
+  opacity: 0.5;
+}
+
+.threaded-sections-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: color-mix(in oklab, var(--foreground) 70%, transparent);
+}
+
+.threaded-sections-icon[data-edit] {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.threaded-sections-icon[data-edit]:hover {
+  background: color-mix(in oklab, var(--foreground) 14%, transparent);
+}
+
+.threaded-sections-name {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 7px;
+  font-weight: 500;
+}
+
+.threaded-sections-main .threaded-folder-name {
+  flex: 1;
+  font-weight: 500;
+}
+
+.threaded-sections-main .threaded-section-state {
+  flex: none;
+  width: 158px;
+}
+
+.threaded-sections-main .threaded-section-state button {
+  flex: 1;
+}
+
+.threaded-sections-fold {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.threaded-sections-fold:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+button.threaded-sections-fold:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* Pressed is folded: the chevron points right, as on a folded row. */
+.threaded-sections-fold .threaded-acc-chevron {
+  margin: 0;
+  rotate: 45deg;
+}
+
+.threaded-sections-fold[aria-pressed="true"] .threaded-acc-chevron {
+  rotate: -45deg;
+}
+
+span.threaded-folder-remove {
+  width: 24px;
+}
+
+.threaded-sections-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0 4px 30px;
+}
+
+.threaded-sections-edit .threaded-folder-icons,
+.threaded-sections-edit .threaded-folder-more {
+  padding-inline-start: 0;
+}
+
+.threaded-sections-list .threaded-folder-confirm {
+  padding: 0 0 4px 30px;
+}
+
+.threaded-sections-list .threaded-folder-add {
+  padding: 4px 4px 0;
+}
+
+.threaded-sections-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 4px 0;
+  font-size: 12px;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+
+.threaded-project-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.threaded-project-line-edit,
+.threaded-project-links {
+  display: flex;
+  gap: 6px;
+}
+
+.threaded-project-links {
+  flex-wrap: wrap;
+}
+
+.threaded-project-line-edit input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 16%, transparent);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.threaded-project-manage [role="alert"] {
+  color: var(--destructive);
 }

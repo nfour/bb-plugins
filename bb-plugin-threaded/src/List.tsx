@@ -1,7 +1,7 @@
 import { useTooltips } from "./tooltip";
 import { demoThreads, getDemoUntil, subscribeDemo } from "./demo";
 import { attachAges } from "./ages";
-import { applyFinished, FINISHED_CHANNEL, markFinished, type Finished, type FinishedChange } from "./finished";
+import { applyFinished, everOpened, FINISHED_CHANNEL, markFinished, type Finished, type FinishedChange } from "./finished";
 import { applyWorkedPush, markWorked, WORKED_CHANNEL, type Worked, type WorkedPush } from "./worked";
 import { PHASE_KEYS, applyPhaseValues } from "./phaseLook";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
@@ -34,7 +34,7 @@ import { capChain, capHeightFor, flowSegments, foldRun, makeFlow, subFlow, topOf
 import { collapse, expand, resizeBox, slideBox } from "./foldMotion";
 import { setSpinnerStyle } from "./Spinner";
 import { keepsOpen, isFolded, buildLayout, hiddenActiveMarks, sectionOf, threadFoldKey, type Item } from "./layout";
-import { CHANNEL, FULL_EXTRA, SETTINGS, readBoolean, readText, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
+import { CHANNEL, DRAG_KINDS, DRAG_SETTINGS, type DragKind, FULL_EXTRA, SETTINGS, readBoolean, readText, readChoice, readNumber, type ActiveSort, type Change, LIMITS_CHANNEL, PORTS_CHANNEL, type LimitChange, type PortChange } from "./shared";
 import { ATTENTION_KINDS, isWorking, restsSettled, type AttentionKind } from "./store";
 import { readCardOff } from "./cardLayout";
 import { store } from "./threads";
@@ -271,7 +271,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
     if (!sheet) return;
     // Written only when the rule changes: a new text restyles the page.
     const write = () => {
-      const text = activeWithinCss(hiddenActiveMarks(items, store.getActive(), store.getThread, store.getSaved().settled));
+      const text = activeWithinCss(hiddenActiveMarks(items, store.getActive(), store.getThread, store.getSaved().settled, store.getSaved().filed));
       if (sheet.textContent !== text) sheet.textContent = text;
     };
     write();
@@ -383,7 +383,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
         const thread = store.getThread(id);
         return thread !== undefined && restsSettled(thread, saved.settled);
       };
-      return { thread: (id) => store.getThread(id), isSettled, settled: saved.settled, superPins: store.superOn() ? saved.superPins : [], projectOrder: saved.projects.order, manual: latest.current.sort === "manual", sortName: SETTINGS.activeSort.experimental_optionLabels[latest.current.sort] };
+      return { thread: (id) => store.getThread(id), isSettled, settled: saved.settled, filed: saved.filed ?? {}, superPins: store.superOn() ? saved.superPins : [], projectOrder: saved.projects.order, off: dragOff(latest.current.values), manual: latest.current.sort === "manual", sortName: SETTINGS.activeSort.experimental_optionLabels[latest.current.sort] };
     };
     const commit = (drop: Drop) => {
       if (drop.effects.length === 0) return;
@@ -398,7 +398,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
       items: () => latest.current.items,
       ready: store.hasSaved,
       itemHeight: () => latest.current.itemHeight,
-      resolve: (from, over, fraction) => resolveDrop(latest.current.items, from, over, fraction, context()),
+      resolve: (from, over, fraction, across) => resolveDrop(latest.current.items, from, over, fraction, context(), across),
       commit,
     });
     const onKey = (event: KeyboardEvent) => {
@@ -463,7 +463,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
       case "project":
         return <Header level="top" title={item.title} color={item.color} projectId={item.projectId} count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
       case "section":
-        return <Header level="section" section={item.section} title={sectionTitle(item.section)} count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
+        return <Header level="section" section={item.section} folder={item.folder} title={sectionTitle(item.section, item.folder)} count={item.count} foldKey={item.foldKey} folded={item.folded} foldedByDefault={item.foldedByDefault} toggle={toggle} />;
       case "row":
         return <Row store={store} id={item.id} depth={item.depth} foldKey={item.foldKey} folded={item.folded} settled={item.settled} kids={item.kids} jump={jumpRows.has(item.id)} full={full} toggle={toggle} onNavigate={onNavigate} openInCard={cardGo} />;
       case "stub":
@@ -528,6 +528,11 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
 });
 
 /** The settings every list draws with. By value, so a settings refetch with the same numbers renders nothing. */
+/** The kinds of drop switched off in settings. */
+function dragOff(values: Record<string, unknown> | undefined): ReadonlySet<DragKind> {
+  return new Set(DRAG_KINDS.filter((kind) => !readBoolean(values, DRAG_SETTINGS[kind])));
+}
+
 function useLook(values: Record<string, unknown> | undefined): LookProps {
   const full = readChoice(values, "density") === "full";
   const look = textLook(values);
@@ -770,7 +775,8 @@ function useFinished(activeThreadId: string | null | undefined): Finished | null
       for (const id of ids) {
         const thread = store.getThread(id);
         const now = thread ? isWorking(thread) : false;
-        if (busy.get(id) && !now && thread?.status === "idle" && !document.hasFocus()) setAway((current) => ({ ...current, [id]: Date.now() }));
+        // Like the backend's marks, only for a thread the reader has opened themselves: a bot's scan stays quiet.
+        if (busy.get(id) && !now && thread?.status === "idle" && !document.hasFocus() && everOpened(thread.createdAt, thread.lastReadAt)) setAway((current) => ({ ...current, [id]: Date.now() }));
         busy.set(id, now);
       }
     });

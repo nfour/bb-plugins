@@ -1,5 +1,5 @@
 // Reading saved values, which are untrusted, and the one merge the backend does. Pure.
-import { MAX_FOLDS, MAX_PINS, MAX_SETTLED, MAX_SUPER_PINS, SECTIONS, isColor, isFoldKey, isId, isPinnedSpot, type Change, type PinnedSpot, type SavedState, type Section, type SectionConfig } from "./shared.ts";
+import { MAX_FOLDERS, MAX_FOLDS, MAX_PINS, MAX_SETTLED, MAX_SUPER_PINS, SECTIONS, isColor, isFolder, isFolderId, isFoldKey, isId, isPinnedSpot, isSection, type Change, type Folder, type FolderId, type PinnedSpot, type SavedState, type Section, type SectionConfig } from "./shared.ts";
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string"))] : []);
 
@@ -11,8 +11,8 @@ export function readSettled(value: unknown): Record<string, number> {
 }
 
 export function readProjects(value: unknown): SavedState["projects"] {
-  if (typeof value !== "object" || value === null) return { order: [], omitted: [], sections: {}, colors: {} };
-  const { order, omitted, sections, colors } = value as Record<string, unknown>;
+  if (typeof value !== "object" || value === null) return { order: [], omitted: [], sections: {}, colors: {}, folders: {} };
+  const { order, omitted, sections, colors, folders } = value as Record<string, unknown>;
   const configs: Record<string, SectionConfig> = {};
   if (typeof sections === "object" && sections !== null) {
     for (const [projectId, config] of Object.entries(sections)) {
@@ -24,10 +24,32 @@ export function readProjects(value: unknown): SavedState["projects"] {
   if (typeof colors === "object" && colors !== null) {
     for (const [projectId, color] of Object.entries(colors)) if (isId(projectId) && isColor(color)) colorMap[projectId] = color;
   }
-  return { order: strings(order), omitted: strings(omitted), sections: configs, colors: colorMap };
+  const folderMap: Record<string, Folder[]> = {};
+  if (typeof folders === "object" && folders !== null) {
+    for (const [projectId, list] of Object.entries(folders)) {
+      if (!isId(projectId) || !Array.isArray(list)) continue;
+      const kept = readFolderList(list);
+      if (kept.length) folderMap[projectId] = kept;
+    }
+  }
+  return { order: strings(order), omitted: strings(omitted), sections: configs, colors: colorMap, folders: folderMap };
 }
 
-const sectionList = (value: unknown): Section[] => strings(value).filter((item): item is Section => (SECTIONS as readonly string[]).includes(item));
+/** Saved folder choices: top-level thread id to folder id. */
+/** A project's folders: valid ones only, each id once, at most MAX_FOLDERS. */
+export function readFolderList(list: readonly unknown[]): Folder[] {
+  const seen = new Set<string>();
+  return list.filter((folder): folder is Folder => isFolder(folder) && !seen.has(folder.id) && Boolean(seen.add(folder.id))).slice(0, MAX_FOLDERS);
+}
+
+export function readFiled(value: unknown): Record<string, FolderId> {
+  const out: Record<string, FolderId> = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return out;
+  for (const [id, folder] of Object.entries(value)) if (isId(id) && isFolderId(folder)) out[id] = folder;
+  return out;
+}
+
+const sectionList = (value: unknown): Section[] => [...new Set(strings(value).filter(isSection))];
 
 /** A saved section config, complete: a section missing from the order joins at the end. Null when it is not one. */
 export function readSectionConfig(value: unknown): SectionConfig | null {
@@ -125,5 +147,22 @@ export function applyChange(state: SavedState, change: Change): SavedState {
     }
     case "omitted":
       return { ...state, projects: { ...state.projects, omitted: change.ids } };
+    case "folders": {
+      const folders = { ...state.projects.folders };
+      if (change.folders.length) folders[change.projectId] = change.folders;
+      else delete folders[change.projectId];
+      // A folder that went takes its threads' choices with it: they are back in Active.
+      const ids = new Set(change.folders.map((folder) => folder.id));
+      const gone = Object.entries(state.filed ?? {}).filter(([, folder]) => !ids.has(folder) && (state.projects.folders?.[change.projectId] ?? []).some((item) => item.id === folder));
+      const filed = gone.length ? Object.fromEntries(Object.entries(state.filed ?? {}).filter(([id]) => !gone.some(([other]) => other === id))) : state.filed;
+      return { ...state, filed, projects: { ...state.projects, folders } };
+    }
+    case "file": {
+      const filed = { ...state.filed };
+      if (change.folder) filed[change.id] = change.folder;
+      else if (filed[change.id]) delete filed[change.id];
+      else return state;
+      return { ...state, filed };
+    }
   }
 }

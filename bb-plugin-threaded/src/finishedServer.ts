@@ -1,7 +1,7 @@
 // Notes when a thread's turn ends while no one has it open, and forgets it once the reader opens it on any device.
 // Woken only by thread events and the page's calls: one short wait after a turn ends, no clock.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { applyFinished, everOpened, FINISHED_CHANNEL, readFinished, seenSince, type Finished, type FinishedChange } from "./finished";
+import { applyFinished, everOpened, FINISHED_CHANNEL, readFinished, readerStarted, seenSince, type Finished, type FinishedChange } from "./finished";
 
 const KEY = "finished";
 /** Long enough for an open view to mark the thread read before it is counted as unseen. */
@@ -44,6 +44,16 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
     }
   };
 
+  /** Whether the turns that just ended answer something the reader sent; an automation's run is not one they wait on. */
+  const askedByReader = async (id: string) => {
+    try {
+      const requests = await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: "20", types: ["client/turn/requested"] } as never);
+      return readerStarted(requests as unknown as unknown[]);
+    } catch {
+      return false;
+    }
+  };
+
   const ended = (id: string) => {
     const at = Date.now();
     const timer = setTimeout(async () => {
@@ -53,6 +63,7 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
       if (read === undefined) return;
       // A thread you have never opened (a bot's scan, say) is not one you are waiting on: no Finished mark.
       if (read === null) return;
+      if (!(await askedByReader(id))) return;
       await change(seenSince(at, read) ? { kind: "clear", id } : { kind: "set", id, at });
     }, SETTLE_WAIT);
     timers.add(timer);
@@ -70,7 +81,7 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
           const reads = await Promise.all(part.map(([id]) => lastRead(id)));
           for (const [index, [id, at]] of part.entries()) {
             const read = reads[index];
-            if (read === undefined || read === null || seenSince(at, read)) await change({ kind: "clear", id });
+            if (read === undefined || read === null || seenSince(at, read) || !(await askedByReader(id))) await change({ kind: "clear", id });
           }
         }
       } finally {

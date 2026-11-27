@@ -29,13 +29,14 @@ function NoticeControls() {
     <>
       <Toggle name="noticesBox" />
       <Toggle name="noticesTwoRows" indent dim={off} />
+      <Slider name="noticesRows" indent dim={off} />
       <TextColor name="noticesColor" target="notices" indent dim={off} />
       <Slider name="noticesTipWidth" indent dim={off} />
     </>
   );
 }
 
-const ACTION_NAMES: Record<CardAction, string> = { float: "Float", pin: "Pin", super: "Super Pin", settle: "Settle", rename: "Rename", split: "Split", more: "More" };
+const ACTION_NAMES: Record<CardAction, string> = { float: "Float", pin: "Pin", super: "Super Pin", settle: "Settle", folder: "Send to Folder", rename: "Rename", split: "Split", more: "More" };
 const ROW_NAMES: Record<CardRow, string> = { actions: "Actions", title: "Title", times: "Activity", location: "Location", messages: "Messages", composer: "Composer", ports: "Ports" };
 /** The switch behind each row of the card; the title is always there. */
 const ROW_SWITCH: Record<CardRow, BooleanKey | null> = { actions: "hoverActions", title: null, times: "hoverTimes", location: "hoverLocation", messages: "hoverReply", composer: "hoverComposer", ports: "hoverPorts" };
@@ -308,6 +309,18 @@ function FinishedAwayToggle() {
 
 export function GroupBody({ id }: { id: GroupId }) {
   switch (id) {
+    case "drag":
+      return (
+        <>
+          <Toggle name="dragNest" />
+          <Toggle name="dragChildren" />
+          <Toggle name="dragUnnest" />
+          <Toggle name="dragOrder" />
+          <Toggle name="dragSections" />
+          <Toggle name="dragSuper" />
+          <Toggle name="dragProjects" />
+        </>
+      );
     case "general":
       return (
         <>

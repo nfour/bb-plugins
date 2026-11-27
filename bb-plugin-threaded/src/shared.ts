@@ -141,6 +141,13 @@ export const SETTINGS = {
   needsYou: { type: "boolean", label: "Needs You section", short: "Show section", hint: "Off removes the section; those threads still show their status in their projects", default: true },
   groupDivider: { type: "boolean", label: "Divider below Needs You and Super Pins", short: "Divider above projects", hint: "A line between those groups and the first project", default: true },
   needsTitle: { type: "boolean", label: "Needs You title", short: "Show title", hint: "Off leaves only the icon on its header", default: false },
+  dragNest: { type: "boolean", label: "Drop on a thread nests it", short: "Nest under a thread", hint: "Dropping on the middle of a row makes the dragged thread its child", default: true },
+  dragChildren: { type: "boolean", label: "Drop beside a child", short: "Place among children", hint: "Dropping on a child's edge puts the thread under the same parent, at that spot", default: true },
+  dragUnnest: { type: "boolean", label: "Drag a child out of its parent", short: "Take out of a parent", hint: "Dropping a child on a section, a folder or between top-level rows makes it top-level", default: true },
+  dragOrder: { type: "boolean", label: "Reorder within a section", short: "Reorder in a section", hint: "Dropping between rows of Pinned, Active or a folder saves that order; Alt and an arrow key too", default: true },
+  dragSections: { type: "boolean", label: "Move between sections and folders", short: "Move between sections", hint: "Dropping in Pinned, Active, Settled or a folder pins, settles or files the thread", default: true },
+  dragSuper: { type: "boolean", label: "Drag in and out of Super Pins", short: "Super Pins by dragging", hint: "Dropping in Super Pins adds or reorders a Super Pin; dragging one back to its project removes it", default: true },
+  dragProjects: { type: "boolean", label: "Reorder projects", short: "Reorder projects", hint: "Dragging a project title moves the whole project", default: true },
   superPinsOn: { type: "boolean", label: "Super Pins", short: "Show section", hint: "Off removes the section and every Super Pin action; your pins come back when it is on again", default: true },
   superTitle: { type: "boolean", label: "Super Pins title", short: "Show title", hint: "Off leaves only the icon on its header", default: false },
   superStubs: { type: "boolean", label: "Keep a greyed row in the project", short: "Greyed row in project", hint: "A super-pinned thread keeps its place, greyed; a click goes to the Super Pins row", default: true },
@@ -148,6 +155,7 @@ export const SETTINGS = {
   noticesBox: { type: "boolean", label: "Notifications box", short: "Notifications", hint: "A bell beside the search box that opens every BB notification", default: true },
   noticesTwoRows: { type: "boolean", label: "Two-line notifications", short: "Two-line notifications", hint: "The thread's project and parents on top, its message below", default: true },
   noticesColor: { type: "string", label: "Notifications background", short: "Background", hint: "Behind the list and its open bell; matches the bell button until you pick one", default: "" },
+  noticesRows: { type: "number", label: "Notification rows shown", short: "Rows shown", hint: "How many notifications the open box shows before it scrolls, 1 to 12", unit: "rows", default: 3, min: 1, max: 12 },
   noticesTipWidth: { type: "number", label: "Notification tooltip width (px)", short: "Tooltip width", hint: "How wide a notification opens when you rest on it", unit: "px", default: 420, min: 280, max: 720 },
   searchPlace: { type: "select", label: "Search box position", short: "Position", hint: "Which end of the sidebar the search box and bell sit at", default: "bottom", options: ["bottom", "top"], experimental_optionLabels: { bottom: "Bottom", top: "Top" } },
   hoverCard: { type: "boolean", label: "Hover card", short: "Hover card", hint: "A thread's details and actions when you rest on its row", default: true },
@@ -159,7 +167,7 @@ export const SETTINGS = {
   hoverWidth: { type: "number", label: "Hover card width (px)", short: "Width", hint: "How wide the card opens", unit: "px", default: 420, min: 320, max: 640 },
   hoverActionLabels: { type: "boolean", label: "Text on hover card actions", short: "Action text", hint: "Each action's name beside its icon", default: false },
   hoverActionsInBar: { type: "boolean", label: "Actions in the drag bar", short: "On floating cards", hint: "A floating card keeps its actions in its drag bar, on the right", default: true },
-  hoverActionOrder: { type: "string", label: "Hover card action order", short: "Action order", hint: "The order of the actions on the card", default: "float,settle,pin,super,rename,split,more" },
+  hoverActionOrder: { type: "string", label: "Hover card action order", short: "Action order", hint: "The order of the actions on the card", default: "float,settle,folder,pin,super,rename,split,more" },
   hoverActionsOff: { type: "string", label: "Hover card actions left out", short: "Actions left out", hint: "Actions the card does not show", default: "" },
   hoverSectionOrder: { type: "string", label: "Hover card row order", short: "Row order", hint: "The order of the rows on the card", default: "actions,title,messages,composer,location,times,ports" },
   hoverActions: { type: "boolean", label: "Hover card actions", short: "Actions", hint: "Float, Pin, Super Pin, Settle, Rename, Split and the full menu", default: true },
@@ -258,6 +266,10 @@ export type Change =
   | { kind: "omitted"; ids: string[] }
   /** `color` is null when a project goes back to no colour. */
   | { kind: "color"; projectId: string; color: string | null }
+  /** A project's folders, all of them. */
+  | { kind: "folders"; projectId: string; folders: Folder[] }
+  /** A thread sent to a folder, or out of one (null). */
+  | { kind: "file"; id: string; folder: FolderId | null }
   /** What an auto-settle pass left. */
   | { kind: "policy"; settled: Record<string, number>; auto: string[] }
   /** The hover cards kept on screen. */
@@ -379,16 +391,58 @@ export type PortChange = { id: string; ports: RowPort[] };
 export const CLEAN_CHANNEL = "threaded-clean";
 export type CleanNotice = { id: string; note: string };
 
+/** What a drop does, one switch each; a drop that needs a switched-off kind is refused whole. */
+export const DRAG_KINDS = ["nest", "children", "unnest", "order", "sections", "super", "projects"] as const;
+export type DragKind = (typeof DRAG_KINDS)[number];
+export const DRAG_SETTINGS = { nest: "dragNest", children: "dragChildren", unnest: "dragUnnest", order: "dragOrder", sections: "dragSections", super: "dragSuper", projects: "dragProjects" } as const;
+
 export const SECTIONS = ["pinned", "active", "settled"] as const;
-export type Section = (typeof SECTIONS)[number];
+export type BuiltinSection = (typeof SECTIONS)[number];
+/** A folder the reader made in one project; its id is letters only, so it fits a section's fold key. */
+export type FolderId = `f${string}`;
+/** One of the three sections every project has, or one of the project's own folders. */
+export type Section = BuiltinSection | FolderId;
+const FOLDER_ID = /^f[a-z]{4,15}$/;
+export const isFolderId = (value: unknown): value is FolderId => typeof value === "string" && FOLDER_ID.test(value);
+export const isBuiltinSection = (value: unknown): value is BuiltinSection => (SECTIONS as readonly unknown[]).includes(value);
+export const isSection = (value: unknown): value is Section => isBuiltinSection(value) || isFolderId(value);
+export const newFolderId = (): FolderId => `f${Array.from({ length: 10 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join("")}`;
+
+/** A folder: its name, its icon (a key of `FOLDER_ICONS`), and whether it keeps its name with Section Names off. */
+/** How many threads can sit in folders across every project. */
+export const MAX_FILED = 5000;
+
+export type Folder = { id: FolderId; name: string; icon: string; titled: boolean };
+export const MAX_FOLDERS = 40;
+export const MAX_FOLDER_NAME = 40;
+export const FOLDER_ICON_KEYS = ["folder", "star", "flag", "bookmark", "tag", "bolt", "heart", "box", "clock", "code", "book", "bug"] as const;
+export const isFolder = (value: unknown): value is Folder => {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, name, icon, titled } = value as Record<string, unknown>;
+  return isFolderId(id) && typeof name === "string" && name.trim().length > 0 && name.length <= MAX_FOLDER_NAME && (FOLDER_ICON_KEYS as readonly unknown[]).includes(icon) && typeof titled === "boolean";
+};
 
 /** One project's sections: their order, which are off, and which start folded. */
 export type SectionConfig = { order: Section[]; off: Section[]; folded: Section[] };
-/** Adds or removes a section from a list. Only Settled can start folded, so anything else folded is dropped on the way. */
+/** Adds or removes a section from a list. Only Settled and folders can start folded, so anything else folded is dropped on the way. */
 export function withSection(config: SectionConfig, list: "off" | "folded", section: Section, on: boolean): SectionConfig {
   const without = config[list].filter((item) => item !== section);
   const next = { ...config, [list]: on ? [...without, section] : without };
-  return { ...next, folded: next.folded.filter((item) => item === "settled") };
+  return { ...next, folded: next.folded.filter((item) => item === "settled" || isFolderId(item)) };
+}
+
+/**
+ * A config with the project's folders in it: folders it does not name join after Active, and names of folders that are
+ * gone are dropped.
+ */
+export function withFolders(config: SectionConfig, folders: readonly Folder[] | undefined): SectionConfig {
+  const ids = new Set((folders ?? []).map((folder) => folder.id));
+  const keep = (section: Section) => isBuiltinSection(section) || ids.has(section as FolderId);
+  const order = config.order.filter(keep);
+  const missing = (folders ?? []).map((folder) => folder.id).filter((id) => !order.includes(id));
+  if (missing.length) order.splice(order.indexOf("active") + 1, 0, ...missing);
+  if (!missing.length && order.length === config.order.length && config.off.every(keep) && config.folded.every(keep)) return config;
+  return { order, off: config.off.filter(keep), folded: config.folded.filter(keep) };
 }
 
 export const DEFAULT_SECTIONS: SectionConfig = { order: [...SECTIONS], off: [], folded: ["settled"] };
@@ -419,8 +473,10 @@ export type SavedState = {
   auto: string[];
   /** Manual thread order per project. */
   order: Record<string, string[]>;
-  /** Project order, projects left out of the list, and each project's own sections. */
-  projects: { order: string[]; omitted: string[]; sections: Record<string, SectionConfig>; colors: Record<string, string> };
+  /** Project order, projects left out of the list, each project's own sections, colours and folders. */
+  projects: { order: string[]; omitted: string[]; sections: Record<string, SectionConfig>; colors: Record<string, string>; folders?: Record<string, Folder[]> };
+  /** Top-level thread id to the folder of its project it was sent to. */
+  filed?: Record<string, FolderId>;
 };
 
 export const EMPTY_STATE: SavedState = { pins: [], folds: [], superPins: [], settled: {}, auto: [], order: {}, projects: { order: [], omitted: [], sections: {}, colors: {} } };

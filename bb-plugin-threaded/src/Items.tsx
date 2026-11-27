@@ -23,6 +23,8 @@ import { guideBackground, guidePaint, onPath, QUIET, type Paint } from "./guides
 export const GuidePaintOf = createContext(guidePaint);
 import { syncPhase } from "./phase";
 import { SECTION_TITLES, ageLabel, statusWord, type Section } from "./layout";
+import { isBuiltinSection, type BuiltinSection, type Folder } from "./shared";
+import { folderIconPath } from "./folderIcons";
 import type { Store } from "./store";
 
 type ListStore = Store<PluginSidebarThread>;
@@ -39,16 +41,17 @@ const Chevron = memo(function Chevron({ folded }: { folded: boolean }) {
   );
 });
 
-const SECTION_PATHS: Record<Section, string> = {
+const SECTION_PATHS: Record<BuiltinSection, string> = {
   pinned: "M9.5 2.5l4 4-2.5 1-2 3-1 1-5-5 1-1 3-2zM5.5 10.5L2.5 13.5",
   active: "M1.5 8h3l2-5 3 10 2-5h3",
   settled: "M3 8.5l3.5 3.5L13 4.5",
 };
 
-function SectionIcon({ section }: { section: Section }) {
+function SectionIcon({ section, folder }: { section: Section; folder?: Folder }) {
+  const path = folder ? folderIconPath(folder.icon) : isBuiltinSection(section) ? SECTION_PATHS[section] : folderIconPath("folder");
   return (
     <svg className="threaded-section-icon" viewBox="0 0 16 16" {...UNSEEN}>
-      <path d={SECTION_PATHS[section]} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -175,6 +178,8 @@ export const Header = memo(function Header(props: {
   level: "top" | "section";
   group?: "super" | "needs";
   section?: Section;
+  /** A folder of the reader's own: its icon, and whether its name shows even with section names off. */
+  folder?: Folder;
   title: string;
   color?: string | null;
   projectId?: string;
@@ -187,25 +192,26 @@ export const Header = memo(function Header(props: {
   /** A section-style row that is not one of the three sections: the line and the count, without a section icon. */
   ruled?: boolean;
 }) {
-  const { level, group, section, title, projectId, count, foldKey, folded, foldedByDefault, toggle, packed, ruled } = props;
+  const { level, group, section, folder, title, projectId, count, foldKey, folded, foldedByDefault, toggle, packed, ruled } = props;
   const counts = useContext(CountsOn);
   const names = useContext(NamesOn);
   const smallCaps = useContext(SmallCapsOn);
   const superTitle = useContext(SuperTitleOn);
   const needsTitle = useContext(NeedsTitleOn);
   const groupTitled = group === "needs" ? needsTitle : superTitle;
-  const iconOnly = group ? !groupTitled : Boolean(section) && !names;
+  const iconOnly = group ? !groupTitled : Boolean(section) && !names && !folder?.titled;
   const element = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => (projectId && level === "top" && element.current ? fadePaint.register(projectFadeKey(projectId), element.current) : undefined), [projectId, level]);
   return (
-    <button ref={element} type="button" className="threaded-header" data-level={level} data-group={group} data-threaded-project={projectId} aria-label={iconOnly ? title : undefined} aria-expanded={!folded} onClick={() => toggle(foldKey, foldedByDefault, folded)}>
+    <button ref={element} type="button" className="threaded-header" data-level={level} data-group={group} data-folder={folder ? "" : undefined} data-threaded-project={projectId} aria-label={iconOnly ? title : undefined} aria-expanded={!folded} onClick={() => toggle(foldKey, foldedByDefault, folded)}>
       {projectId ? <ProjectIcon projectId={projectId} title={title} /> : null}
       {group ? <GroupIcon group={group} titled={groupTitled} /> : null}
-      {section ? <span className="threaded-section-mark" data-name={iconOnly ? title : undefined}><SectionIcon section={section} /></span> : null}
+      {section ? <span className="threaded-section-mark" data-name={iconOnly ? title : undefined}><SectionIcon section={section} folder={folder} /></span> : null}
       {iconOnly ? null : <span className="threaded-label">{smallCaps.includes(level === "top" ? "project" : "section") ? <SmallCaps text={title} /> : title}</span>}
       {/* A line from the title to the pill says the row folds, on project titles as on sections. */}
       {section || ruled || projectId ? <span className="threaded-rule" /> : null}
-      <FoldPill foldKey={foldKey} count={section || ruled || counts ? count : undefined} folded={folded} packed={packed} />
+      {/* A project with everything in Settled shows no 0, like its hover card. */}
+      <FoldPill foldKey={foldKey} count={(section || ruled || counts) && !(projectId && count === 0) ? count : undefined} folded={folded} packed={packed} />
     </button>
   );
 });
@@ -243,7 +249,7 @@ export const GuideLines = memo(function GuideLines({ itemKey, depth, rails, more
   );
 });
 
-export const sectionTitle = (section: Section) => SECTION_TITLES[section];
+export const sectionTitle = (section: Section, folder?: Folder) => (folder ? folder.name : isBuiltinSection(section) ? SECTION_TITLES[section] : "Folder");
 
 // A row renders when it becomes the open one; its title has not changed, so it stays out of that render.
 const Title = memo(ThreadTitle);

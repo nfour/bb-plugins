@@ -34,6 +34,7 @@ const BEHAVIOR_KEYS: ReadonlySet<SettingKey> = new Set<SettingKey>([
   "autoSettleDays", "autoCollapse", "autoCollapseHours", "searchBox", "noticesBox", "showPorts", "hoverComposer",
   "hoverListProject", "hoverListThread", "phaseLines", "foldMotion",
   "activityFade", "guideLines", "capSections", "capChildren",
+  "dragNest", "dragChildren", "dragUnnest", "dragOrder", "dragSections", "dragSuper", "dragProjects",
 ]);
 export const partOf = (key: SettingKey): Part => (BEHAVIOR_KEYS.has(key) ? "behavior" : "layout");
 
@@ -48,6 +49,7 @@ export const PANEL = [
     tab: "Sidebar",
     groups: [
       { id: "general", title: "General", keys: ["groupDivider", "showMenu"] },
+      { id: "drag", title: "Drag and Drop", keys: ["dragNest", "dragChildren", "dragUnnest", "dragOrder", "dragSections", "dragSuper", "dragProjects"], words: "drag drop move nest reorder", about: "What dragging a thread or a project can do. A drop that needs a switched-off move is refused, and no ghost shows for it. Alt and an arrow key follow the same switches." },
     ],
   },
   {
@@ -58,7 +60,7 @@ export const PANEL = [
     ],
   },
   { tab: "Search", groups: [{ id: "search", title: "Search", keys: ["searchBox", "searchPlace"], words: "Filter find", about: "Narrows the list as you type, by thread title, branch or project. Matching threads keep their parents, and folded groups open while you search. Escape clears it." }] },
-  { tab: "Notifications", groups: [{ id: "notifications", title: "Notifications", keys: ["noticesBox", "noticesTwoRows", "noticesColor", "noticesTipWidth"], words: "bell alerts history unseen background two line tooltip width", about: "Keeps a history of BB notifications behind a bell beside the search box. Recording starts when this is on, so earlier notifications are not listed." }] },
+  { tab: "Notifications", groups: [{ id: "notifications", title: "Notifications", keys: ["noticesBox", "noticesTwoRows", "noticesRows", "noticesColor", "noticesTipWidth"], words: "bell alerts history unseen background two line tooltip width", about: "Keeps a history of BB notifications behind a bell beside the search box. Recording starts when this is on, so earlier notifications are not listed." }] },
   { tab: "Needs You", groups: [{ id: "needs", title: "Needs You", keys: ["needsYou", "needsTitle"], about: "Collects every thread waiting on your answer, or failed and unread, at the top of the sidebar, so nothing sits blocked inside a folded project. Each thread also stays in its project, and a click opens it." }] },
   { tab: "Super Pins", groups: [{ id: "super", title: "Super Pins", keys: ["superPinsOn", "superTitle", "superStubs"], words: "star", about: "Keeps your most important threads at the top of the sidebar, across every project. Super-pin a thread from its menu or hover card, or drag it onto the Super Pins header. Its children come with it, and settling it ends the Super Pin." }] },
   {
@@ -157,6 +159,13 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   groupDivider: SHOWN,
   needsTitle: ["Title", "Icon Only"],
   superPinsOn: SHOWN,
+  dragNest: ON,
+  dragChildren: ON,
+  dragUnnest: ON,
+  dragOrder: ON,
+  dragSections: ON,
+  dragSuper: ON,
+  dragProjects: ON,
   superTitle: ["Title", "Icon Only"],
   superStubs: ["Greyed Row", "No Row"],
   searchBox: SHOWN,
@@ -193,6 +202,7 @@ const HOVER_CARD = ["hoverCard"] as const;
 export const NEEDS: Partial<Record<SettingKey, readonly SettingKey[]>> = {
   noticesTwoRows: ["noticesBox"],
   noticesColor: ["noticesBox"],
+  noticesRows: ["noticesBox"],
   noticesTipWidth: ["noticesBox"],
   hoverActions: HOVER_CARD,
   hoverActionLabels: HOVER_CARD,

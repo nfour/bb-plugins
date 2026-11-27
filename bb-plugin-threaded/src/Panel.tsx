@@ -25,6 +25,22 @@ export function setPanelOpen(next: boolean) {
   open = next;
   listeners.forEach((listener) => listener());
 }
+/** The project a jump asked for: its fold under Your Projects opens, once. */
+let focusProject: string | null = null;
+const jumps = new Set<() => void>();
+export const takeFocusProject = () => {
+  const id = focusProject;
+  focusProject = null;
+  return id;
+};
+/** Opens the panel at a project's own settings, from its hover card. */
+export function openProjectSettings(projectId: string) {
+  lastTab = "Projects";
+  lastInner.Projects = "projects";
+  focusProject = projectId;
+  jumps.forEach((jump) => jump());
+  setPanelOpen(true);
+}
 const subscribeOpen = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
@@ -97,6 +113,16 @@ function Content({ head }: { head: (find: ReactNode) => ReactNode }) {
     lastInner[tab] = id;
     setInner({ ...lastInner });
   };
+  // A jump while the panel is already open moves it.
+  useEffect(() => {
+    const jump = () => {
+      setTabState(lastTab);
+      setInner({ ...lastInner });
+      setQuery("");
+    };
+    jumps.add(jump);
+    return () => void jumps.delete(jump);
+  }, []);
   // The settings page can open with no list on the page, so the saved state may not be loaded.
   useEffect(() => {
     if (!store.listMounted()) rpc.call("state", {}).then(store.load, () => undefined);

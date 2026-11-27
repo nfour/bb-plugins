@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expandParent, mergeFold, readFolds, readProjects, readSettled, applyChange, mergeSettled, readSectionConfig, readPins } from "./saved.ts";
+import { readFiled, readFolderList, expandParent, mergeFold, readFolds, readProjects, readSettled, applyChange, mergeSettled, readSectionConfig, readPins } from "./saved.ts";
 import { EMPTY_STATE, MAX_FOLDS, MAX_SETTLED, NUMBER_KEYS, SETTINGS, isFoldKey, readNumber } from "./shared.ts";
 
 test("fold keys", () => {
@@ -13,8 +13,8 @@ test("saved values are read defensively", () => {
   assert.deepEqual(readFolds("nope"), []);
   assert.deepEqual(readSettled({ a: 1, b: "x", c: Number.NaN }), { a: 1 });
   assert.deepEqual(readSettled([1]), {});
-  assert.deepEqual(readProjects({ order: ["a", 2], omitted: null }), { order: ["a"], omitted: [], sections: {}, colors: {} });
-  assert.deepEqual(readProjects(null), { order: [], omitted: [], sections: {}, colors: {} });
+  assert.deepEqual(readProjects({ order: ["a", 2], omitted: null }), { order: ["a"], omitted: [], sections: {}, colors: {}, folders: {} });
+  assert.deepEqual(readProjects(null), { order: [], omitted: [], sections: {}, colors: {}, folders: {} });
 });
 
 test("mergeFold returns the same array when nothing changes, and past the cap drops the oldest", () => {
@@ -98,4 +98,19 @@ test("a new child opens its folded parent once", () => {
   const opened = expandParent(folds, "thr_a");
   assert.deepEqual(opened, ["p:x", "t:thr_a"]);
   assert.equal(expandParent(opened, "thr_a"), opened);
+});
+
+test("folders are read defensively, and deleting one sends its threads back to Active", () => {
+  const good = { id: "fabcd" as const, name: "Later", icon: "star", titled: false };
+  assert.deepEqual(readFolderList([good, good, { ...good, id: "Fbad" }, { ...good, id: "fxyzw", name: " " }, { ...good, id: "fqrst", icon: "nope" }]), [good]);
+  assert.deepEqual(readFiled({ t1: "fabcd", t2: "active", "bad id": "fabcd" }), { t1: "fabcd" });
+  const two = { id: "fefgh" as const, name: "Bugs", icon: "bug", titled: true };
+  let state = applyChange(EMPTY_STATE, { kind: "folders", projectId: "p", folders: [good, two] });
+  state = applyChange(state, { kind: "file", id: "t1", folder: "fabcd" });
+  state = applyChange(state, { kind: "file", id: "t2", folder: "fefgh" });
+  assert.deepEqual(state.filed, { t1: "fabcd", t2: "fefgh" });
+  state = applyChange(state, { kind: "folders", projectId: "p", folders: [two] });
+  assert.deepEqual(state.filed, { t2: "fefgh" });
+  assert.deepEqual(state.projects.folders, { p: [two] });
+  assert.deepEqual(applyChange(state, { kind: "file", id: "t2", folder: null }).filed, {});
 });
