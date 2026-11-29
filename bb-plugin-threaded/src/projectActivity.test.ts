@@ -121,3 +121,9 @@ test("projects and parent threads show one status, the most pressing", () => {
   assert.deepEqual(pillKinds(activity, showsTopStatus("s:proj:active")), ["working", "tasks", "unread"]);
   assert.equal(showsTopStatus("p:super"), false);
 });
+
+test("a folder shows its top status open or folded, like a parent; built-in sections only when folded", () => {
+  assert.equal(showsTopStatus(sectionFoldKey("proj_a", "fabcd")), true);
+  assert.equal(showsTopStatus(sectionFoldKey("proj_a", "settled")), false);
+  assert.equal(showsTopStatus(sectionFoldKey("proj_a", "active")), false);
+});

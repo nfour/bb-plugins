@@ -23,6 +23,8 @@ export type DropContext = {
   settled: Readonly<Record<string, number>>;
   /** Which folder each filed thread is in. */
   filed?: Readonly<Record<string, FolderId>>;
+  /** Saved manual orders, by parent: a folded parent lists only some of its children. */
+  order?: Readonly<Record<string, readonly string[]>>;
   superPins: readonly string[];
   projectOrder: readonly string[];
   /** Whether Active is in manual order; in any other sort a position inside it means nothing. */
@@ -83,8 +85,20 @@ function siblingDrop(items: readonly Item[], thread: DropThread, targetId: strin
     if ((item.kind === "row" || item.kind === "stub") && context.thread(item.id)?.parentThreadId === parent) ids.add(item.id);
   }
   const effects: Effect[] = thread.parentThreadId === parent ? [] : [{ do: "parent", id: thread.id, parent }];
-  effects.push({ do: "order", projectId: parent, ids: placed([...ids], thread.id, targetId, edge === "after") });
+  const next = placed([...ids], thread.id, targetId, edge === "after");
+  // Pinned children come first, so a place on the other side of that line cannot be kept.
+  const pinned = next.map((id) => context.thread(id)?.isPinned === true);
+  if (pinned.some((is, at) => is && at > 0 && !pinned[at - 1])) return { index: over, edge, effects: [], note: "Pinned children stay on top" };
+  effects.push({ do: "order", projectId: parent, ids: withUnlisted(context.order?.[parent] ?? [], next) });
   return { index: over, edge, effects };
+}
+
+/** The listed ids in their new order, with the saved ones a folded parent does not list left in their places. */
+function withUnlisted(saved: readonly string[], listed: readonly string[]) {
+  const known = new Set(listed);
+  const rest = [...listed];
+  const ids = saved.map((id) => (known.has(id) ? rest.shift()! : id));
+  return [...ids, ...rest];
 }
 
 /** The depth-one ids of the list around `index`. Two lists without headers can touch, so each row says which it is in. */
@@ -178,8 +192,8 @@ function anyDrop(items: readonly Item[], from: number, over: number, fraction: n
     if (place?.zone !== "section" || place.projectId !== thread.projectId) return null;
     const effects = intoSection(thread, target.section, context);
     if (!effects) return null;
-    // The Active header is also how a child leaves its parent.
-    if ((target.section === "active" || isFolderId(target.section)) && thread.parentThreadId !== null) effects.push({ do: "parent", id, parent: null });
+    // A section's header is also how a child leaves its parent; a settled child already stands alone.
+    if (target.section !== "settled" && thread.parentThreadId !== null) effects.push({ do: "parent", id, parent: null });
     return effects.length > 0 ? { index: over, edge: "on", effects } : null;
   }
 

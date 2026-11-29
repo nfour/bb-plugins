@@ -232,3 +232,25 @@ test("with the pointer's place across the row, its right half nests and its left
   assert.equal(resolveDrop(items, 9, 10, 0.5, base, 0.8)?.effects[0]?.do, "parent");
   assert.deepEqual(resolveDrop(items, 9, 10, 0.45, base, 0.2)?.edge, "before");
 });
+
+test("children keep pinned ones on top, and a folded parent's unlisted children keep their saved places", () => {
+  const list: Item[] = [header("project", "a"), section("active"), row("p"), row("k1", 2), row("k2", 2), row("c1", 2), row("c2", 2)];
+  const kid = (id: string, isPinned = false) => thread(id, { parentThreadId: "p", isPinned });
+  const ctx = context([thread("p"), kid("k1", true), kid("k2", true), kid("c1"), kid("c2")]);
+  assert.deepEqual(resolveDrop(list, 4, 3, 0.1, ctx)?.effects, [{ do: "order", projectId: "p", ids: ["k2", "k1", "c1", "c2"] }]);
+  assert.deepEqual(resolveDrop(list, 6, 4, 0.9, ctx)?.effects, [{ do: "order", projectId: "p", ids: ["k1", "k2", "c2", "c1"] }]);
+  const refused = resolveDrop(list, 6, 3, 0.1, ctx);
+  assert.deepEqual(refused?.effects, []);
+  assert.equal(refused?.note, "Pinned children stay on top");
+  assert.deepEqual(resolveDrop(list, 3, 5, 0.9, ctx)?.effects, []);
+  const some: Item[] = [header("project", "a"), section("active"), row("p"), row("k1", 2), row("k2", 2)];
+  const saved = { ...ctx, order: { p: ["k1", "c2", "k2", "c1"] } };
+  assert.deepEqual(resolveDrop(some, 4, 3, 0.1, saved)?.effects, [{ do: "order", projectId: "p", ids: ["k2", "c2", "k1", "c1"] }]);
+});
+
+test("a child dropped on the Pinned header is pinned and leaves its parent, as beside a row there", () => {
+  const list: Item[] = [header("project", "a"), section("pinned"), section("active"), row("p"), row("c", 2)];
+  const effects = resolveDrop(list, 4, 1, 0.5, context([thread("p"), thread("c", { parentThreadId: "p" })]))?.effects;
+  assert.ok(effects?.some((effect) => effect.do === "pin" && effect.on));
+  assert.ok(effects?.some((effect) => effect.do === "parent" && effect.parent === null));
+});

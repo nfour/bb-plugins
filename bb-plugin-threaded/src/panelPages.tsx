@@ -412,6 +412,7 @@ export function GroupBody({ id }: { id: GroupId }) {
         <>
           <Toggle name="guideLines" />
           <PeekControls />
+          <Toggle name="pinnedChildren" />
           <Toggle name="expandOnChild" />
           <Toggle name="countNested" />
           <CapControls {...CAP_KEYS.children} />

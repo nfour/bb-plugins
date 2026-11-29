@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyFinished, everOpened, markFinished, readerStarted, MAX_FINISHED, readFinished, seenSince, type Finished } from "./finished.ts";
+import { applyFinished, everOpened, markFinished, MAX_FINISHED, readFinished, seenSince, type Finished } from "./finished.ts";
 
 type T = { id: string; status: string; isUnread?: boolean; indicator?: string; finished?: boolean };
 const idle = (id: string, extra: Partial<T> = {}): T => ({ id, status: "idle", indicator: "none", ...extra });
@@ -47,21 +47,10 @@ test("past the cap the newest finished turns are kept", () => {
   assert.equal(next.thr_a0, undefined);
 });
 
-test("BB's read stamp at creation is not the reader opening the thread", () => {
-  assert.equal(everOpened(1000, 1046), false);
+test("BB's read stamp at the first turn request is not the reader opening the thread", () => {
+  assert.equal(everOpened(1000, 1015), false);
   assert.equal(everOpened(1000, null), false);
   assert.equal(everOpened(1000, 1000 + 60_000), true);
-});
-
-test("only a run the reader started counts: automations, other plugins and threads do not", () => {
-  const user = { data: { initiator: "user", source: "tell" } };
-  const automation = { data: { initiator: "user", source: "tell", originPluginId: "automations" } };
-  const fromThread = { data: { initiator: "agent", senderThreadId: "thr_abc" } };
-  const childDone = { data: { initiator: "system", systemMessageKind: "child-completed" } };
-  assert.equal(readerStarted([user]), true);
-  assert.equal(readerStarted([childDone, user]), true);
-  assert.equal(readerStarted([childDone, automation, user]), false);
-  assert.equal(readerStarted([fromThread]), false);
-  assert.equal(readerStarted([childDone]), false);
-  assert.equal(readerStarted([]), false);
+  // A scan created at 0 whose first turn was asked for 10 s later, stamped 3 ms after that (2026-11-27).
+  assert.equal(everOpened(10_036, 10_039), false);
 });

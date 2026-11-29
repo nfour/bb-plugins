@@ -11,7 +11,8 @@ type Rpc = { call(method: "move", input: { effects: Effect[] }): Promise<unknown
 /** The folders of a thread's project, in the order the reader gave them. */
 export const foldersOf = (store: Store<PluginSidebarThread>, projectId: string): readonly Folder[] => store.getSaved().projects.folders?.[projectId] ?? [];
 
-export const folderOf = (store: Store<PluginSidebarThread>, id: string): FolderId | null => store.getSaved().filed?.[id] ?? null;
+/** The folder a thread is in; a child follows its parent, so an older filing of its own does not count. */
+export const folderOf = (store: Store<PluginSidebarThread>, id: string): FolderId | null => (store.getThread(id)?.parentThreadId ? null : store.getSaved().filed?.[id] ?? null);
 
 /**
  * Into a folder: out of Pinned and Settled, which would show over it, and away from its parent, since only top-level

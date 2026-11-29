@@ -7,7 +7,7 @@ import type { rpcContract } from "../server";
 import { store } from "./threads";
 import { ALL_PROJECTS, DEFAULT_SECTIONS, type SectionConfig } from "./shared";
 import { Pair, SectionRows } from "./SectionRows";
-import { Label } from "./panelControls";
+import { Label, noteSaveFailure } from "./panelControls";
 import { ProjectSections } from "./FolderRows";
 import { takeFocusProject } from "./Panel";
 
@@ -26,7 +26,10 @@ export function SectionsTab() {
   const own = saved.projects.sections[ALL_PROJECTS];
   const write = (value: SectionConfig | null) => {
     store.apply({ kind: "sections", projectId: ALL_PROJECTS, value });
-    rpc.call("sections", { projectId: ALL_PROJECTS, value }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
+    rpc.call("sections", { projectId: ALL_PROJECTS, value }).catch(() => {
+      noteSaveFailure();
+      return rpc.call("state", {}).then(store.load, () => undefined);
+    });
   };
   return (
     <>
@@ -47,7 +50,10 @@ export function ColorPick({ projectId, name, color, seeded }: { projectId: strin
   const input = useRef<HTMLInputElement>(null);
   const save = (next: string | null) => {
     store.apply({ kind: "color", projectId, color: next });
-    rpc.call("project_color", { projectId, color: next }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
+    rpc.call("project_color", { projectId, color: next }).catch(() => {
+      noteSaveFailure();
+      return rpc.call("state", {}).then(store.load, () => undefined);
+    });
   };
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -156,7 +162,10 @@ function ProjectFold({ project, open, toggle, color, seeded }: { project: { id: 
   const own = sections[project.id];
   const setShown = (on: boolean) => {
     store.apply({ kind: "omitted", ids: on ? omitted.filter((id) => id !== project.id) : [...omitted, project.id] });
-    rpc.call("omit", { projectId: project.id, on: !on }).catch(() => rpc.call("state", {}).then(store.load, () => undefined));
+    rpc.call("omit", { projectId: project.id, on: !on }).catch(() => {
+      noteSaveFailure();
+      return rpc.call("state", {}).then(store.load, () => undefined);
+    });
   };
   return (
     <div className="threaded-acc" data-open={open || undefined} data-threaded-project-fold={project.id}>

@@ -1,7 +1,7 @@
 import { useTooltips } from "./tooltip";
 import { demoThreads, getDemoUntil, subscribeDemo } from "./demo";
 import { attachAges } from "./ages";
-import { applyFinished, everOpened, FINISHED_CHANNEL, markFinished, type Finished, type FinishedChange } from "./finished";
+import { applyFinished, FINISHED_CHANNEL, markFinished, type Finished, type FinishedChange } from "./finished";
 import { applyWorkedPush, markWorked, WORKED_CHANNEL, type Worked, type WorkedPush } from "./worked";
 import { PHASE_KEYS, applyPhaseValues } from "./phaseLook";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
@@ -383,7 +383,7 @@ const Windowed = memo(function Windowed({ rowButtons, fade, items, itemHeight, i
         const thread = store.getThread(id);
         return thread !== undefined && restsSettled(thread, saved.settled);
       };
-      return { thread: (id) => store.getThread(id), isSettled, settled: saved.settled, filed: saved.filed ?? {}, superPins: store.superOn() ? saved.superPins : [], projectOrder: saved.projects.order, off: dragOff(latest.current.values), manual: latest.current.sort === "manual", sortName: SETTINGS.activeSort.experimental_optionLabels[latest.current.sort] };
+      return { thread: (id) => store.getThread(id), isSettled, settled: saved.settled, filed: saved.filed ?? {}, order: saved.order ?? {}, superPins: store.superOn() ? saved.superPins : [], projectOrder: saved.projects.order, off: dragOff(latest.current.values), manual: latest.current.sort === "manual", sortName: SETTINGS.activeSort.experimental_optionLabels[latest.current.sort] };
     };
     const commit = (drop: Drop) => {
       if (drop.effects.length === 0) return;
@@ -603,6 +603,7 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   }, [superOn]);
   const divider = readBoolean(values, "groupDivider");
   const countNested = readBoolean(values, "countNested");
+  const pinnedKids = readBoolean(values, "pinnedChildren");
   const peek = usePeek(values, "peekChildren", "peekStatusesOff");
   const projectPeek = usePeek(values, "peekProjects", "peekProjectStatusesOff");
   // Folded projects follow their own statuses, and only while busy children show at all.
@@ -617,7 +618,7 @@ const Layout = memo(function Layout({ onNavigate }: BodyProps) {
   });
   const query = useSearch();
   const only = useMemo(() => searchIds(store.threads(), projects, query), [version, projects, query]);
-  const items = useMemo(() => (ready ? buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only, divider, countNested, superOn, peek, peekProjects, keep }) : NO_ITEMS), [ready, version, projects, saved, stubs, sort, needs, only, divider, countNested, superOn, peek, peekProjects, keep]);
+  const items = useMemo(() => (ready ? buildLayout(store.threads(), projects, saved, { stubs, sort, needs, only, divider, countNested, superOn, peek, peekProjects, keep, pinnedKids }) : NO_ITEMS), [ready, version, projects, saved, stubs, sort, needs, only, divider, countNested, superOn, peek, peekProjects, keep, pinnedKids]);
   const look = useLook(values);
   if (!ready) return null;
   if (only && items.length === 0) return <div className="threaded-search-empty">No threads match</div>;
@@ -658,11 +659,12 @@ export const CardList = memo(function CardList({ projectId, threadId, maxHeight,
   const sort = readChoice(values, "activeSort") as ActiveSort;
   const superOn = readBoolean(values, "superPinsOn");
   const countNested = readBoolean(values, "countNested");
+  const pinnedKids = readBoolean(values, "pinnedChildren");
   const peek = usePeek(values, "peekChildren", "peekStatusesOff");
   const items = useMemo(() => {
     const scope = threadId ? { thread: threadId } : projectId ? { project: projectId } : null;
-    return scope ? buildLayout(store.threads(), projects, { ...saved, folds }, { stubs, sort, countNested, superOn, scope, peek }) : NO_ITEMS;
-  }, [version, projects, saved, folds, stubs, sort, countNested, superOn, peek, projectId, threadId]);
+    return scope ? buildLayout(store.threads(), projects, { ...saved, folds }, { stubs, sort, countNested, superOn, scope, peek, pinnedKids }) : NO_ITEMS;
+  }, [version, projects, saved, folds, stubs, sort, countNested, superOn, peek, pinnedKids, projectId, threadId]);
   const look = useLook(values);
   const motion = readBoolean(values, "foldMotion");
   useLayoutEffect(() => {
@@ -769,24 +771,31 @@ function useFinished(activeThreadId: string | null | undefined): Finished | null
   const [away, setAway] = useState<Finished>({});
   useEffect(() => {
     if (!awayOn) return setAway({});
+    let live = true;
     const busy = new Map<string, boolean>();
     for (const thread of store.threads()) busy.set(thread.id, isWorking(thread));
     const stop = store.subscribeChanges((ids) => {
       for (const id of ids) {
         const thread = store.getThread(id);
         const now = thread ? isWorking(thread) : false;
-        // Like the backend's marks, only for a thread the reader has opened themselves: a bot's scan stays quiet.
-        if (busy.get(id) && !now && thread?.status === "idle" && !document.hasFocus() && everOpened(thread.createdAt, thread.lastReadAt)) setAway((current) => ({ ...current, [id]: Date.now() }));
+        if (busy.get(id) && !now && thread?.status === "idle" && !document.hasFocus()) {
+          const at = Date.now();
+          // Like the backend's marks, only for a thread the reader has opened themselves; the window may be back by the answer.
+          rpc.call("finished_opened", { id }).then((opened) => {
+            if (opened && live && !document.hasFocus()) setAway((current) => ({ ...current, [id]: at }));
+          }, () => undefined);
+        }
         busy.set(id, now);
       }
     });
     const back = () => setAway((current) => (Object.keys(current).length ? {} : current));
     window.addEventListener("focus", back);
     return () => {
+      live = false;
       stop();
       window.removeEventListener("focus", back);
     };
-  }, [awayOn]);
+  }, [awayOn, rpc]);
   useEffect(() => {
     if (!on) return setFinished({});
     let live = true;

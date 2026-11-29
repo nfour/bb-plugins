@@ -12,7 +12,7 @@ import { ageLabel, statusWord, threadFoldKey, titleColors } from "./layout";
 import { CardList } from "./List";
 import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice, readText } from "./shared";
 import { familyEnvironments } from "./hoverWork";
-import { IconsOn, ProjectIcon, SuperPinIcon } from "./Items";
+import { IconsOn, PathGlyph, ProjectIcon, SuperPinIcon } from "./Items";
 import { addPin, callOutPin, clearPinLayer, getPins, isPinnedKey, MiniComposer, PinBar, pinLayer, pinStyle, raisePin, removePin, setPinWriter, subscribePins, syncPins, type Pinned, FLOAT_ICON } from "./PinnedCard";
 import { MessageTipHost } from "./MessageTip";
 import { ProjectCard } from "./ProjectCard";
@@ -56,7 +56,7 @@ function placeCard(node: HTMLElement, rowTop: number) {
   let top = cardTop(rowTop, node.offsetHeight, innerHeight);
   const now = parseFloat(node.style.getPropertyValue("--threaded-hover-y"));
   // Under the pointer a card only moves up, and only as far as it must to fit. Moving down when its list opens would slide it out from under the pointer.
-  if (pointerOnCard() && Number.isFinite(now) && top > now) top = cardTop(now, node.offsetHeight, innerHeight);
+  if ((pointerOnCard() || typingInCard()) && Number.isFinite(now) && top > now) top = cardTop(now, node.offsetHeight, innerHeight);
   node.style.setProperty("--threaded-hover-y", `${toPixels(top)}px`);
 }
 
@@ -112,6 +112,7 @@ function closeChild() {
   if (held && !document.querySelector(HOVER_ONLY)?.matches(":hover")) leaveCard();
 }
 const closeChildSoon = () => {
+  if (typingIn(CHILD_CARD)) return;
   childClear();
   childTimer = window.setTimeout(closeChild, CLOSE_DELAY);
 };
@@ -128,7 +129,7 @@ function placeChild(node: HTMLElement, rowTop: number) {
 export function attachChildHover(list: HTMLElement, delay: () => number | null) {
   let over: Element | null = null;
   const onOver = (event: PointerEvent) => {
-    if (event.pointerType === "touch") return;
+    if (event.pointerType === "touch" || typingIn(CHILD_CARD)) return;
     // A child card's own list opens nothing more: one level is enough to follow a family.
     if (list.closest(CHILD_CARD)) return;
     const row = (event.target as Element).closest?.("[data-threaded-id]") ?? null;
@@ -186,8 +187,11 @@ const CHILD_HOOKS: CardHooks = {
   },
   leave: () => {
     onChild = false;
+    // Typing here holds both cards; losing focus calls this again.
+    if (typingIn(CHILD_CARD)) return;
     closeChildSoon();
-    leaveCard();
+    // Back on the card it came from, that card's own enter has already kept it.
+    if (!document.querySelector(HOVER_ONLY)?.matches(":hover")) leaveCard();
   },
   close: () => closeChild(),
   place: (node, rowTop) => placeChild(node, rowTop),
@@ -203,6 +207,14 @@ let enterCard = () => {};
 let leaveCard = () => {};
 /** Whether the pointer is on the card, by its own enter and leave: `:hover` can lag a card that just grew under a still pointer. */
 let pointerOnCard = () => false;
+/**
+ * Whether the reader is in one of the card's fields, which holds it open with the pointer elsewhere (a colour picker's
+ * popup, or just typing). Separate from where the pointer is, so losing focus can close the card. A kept card's or a
+ * child card's fields do not count: they hold nothing but themselves.
+ */
+const FIELDS = "input[type=color], textarea, .threaded-hover-title-edit input";
+const typingIn = (card: string) => document.activeElement?.matches?.(FIELDS) === true && document.activeElement.closest(card) !== null;
+const typingInCard = () => typingIn(HOVER_ONLY);
 let holdForMenu = (_x: number, _y: number) => {};
 let menuHeld = false;
 
@@ -263,7 +275,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
     timer = window.setTimeout(show, wait);
   };
   const onOver = (event: PointerEvent) => {
-    if (event.pointerType === "touch" || "dragging" in list.dataset || onCard || menuHeld) return;
+    if (event.pointerType === "touch" || "dragging" in list.dataset || onCard || menuHeld || typingInCard()) return;
     const from = last;
     const to = { x: event.clientX, y: event.clientY };
     const still = pointer?.x === to.x && pointer.y === to.y;
@@ -298,7 +310,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
     over = null;
     callOutPin(null);
     // React reports entering the card before the browser reports leaving the list.
-    if (onCard) return;
+    if (onCard || typingInCard()) return;
     if (open) closeSoon();
     else clear();
   };
@@ -308,7 +320,7 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
   // Rows move under a still pointer: the card glides to the row now there, without a render when it is the same one.
   const follow = () => {
     frame = 0;
-    if (!open || !pointer || onCard || menuHeld) return;
+    if (!open || !pointer || onCard || menuHeld || typingInCard()) return;
     const row = targetOf(document.elementFromPoint(pointer.x, pointer.y));
     const id = hoverKey(row);
     if (!row || !id || !list.contains(row) || isPinnedKey(id)) return;
@@ -330,11 +342,10 @@ export function attachHover(list: HTMLElement, delay: () => number | null, proje
   };
   pointerOnCard = () => onCard;
   leaveCard = () => {
-    // A colour picker's popup is outside the card; losing focus calls this again.
-    if (document.activeElement?.matches?.(".threaded-hover input[type=color], .threaded-hover textarea, .threaded-hover-title-edit input")) return;
     onCard = false;
     over = null;
-    closeSoon();
+    // Losing focus calls this again.
+    if (!typingInCard()) closeSoon();
   };
   // The card stays while its menu is open, watching the page only for that long; then the pointer decides.
   holdForMenu = (x, y) => {
@@ -419,14 +430,6 @@ type Thread = PluginSidebarThread;
 const COPIED_MS = 1200;
 
 /** A folder's icon at the size of bb's action icons. */
-function FolderGlyph({ path }: { path: string }) {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 /** Pin, Super Pin and Settle, shared by the row buttons and the card. Each shows now and saves after. */
 export function rowActions(store: Store<Thread>, rpc: Rpc) {
   const reload = () => rpc.call("state", {}).then(store.load, () => undefined);
@@ -648,12 +651,12 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
         }}
       />
     ),
-    pin: <Act icon="Pin" label={thread.isPinned ? "Unpin" : "Pin"} title={thread.isPinned ? "Unpin" : "Pin in its project"} on={thread.isPinned} onClick={() => actions.pin(id)} />,
+    pin: <Act icon="Pin" label={thread.isPinned ? "Unpin" : "Pin"} title={thread.isPinned ? "Unpin" : thread.parentThreadId ? "Pin to the top of its parent" : "Pin in its project"} on={thread.isPinned} onClick={() => actions.pin(id)} />,
     super: superOn ? <Act icon={<SuperPinIcon />} label="Super Pin" title={isSuper ? "Remove Super Pin" : "Super Pin"} on={isSuper} onClick={() => actions.superPin(id)} /> : null,
     settle: <Act icon="Check" label={isSettled ? "Unsettle" : "Settle"} title={isSettled ? "Unsettle" : "Settle"} on={isSettled} onClick={() => actions.settle(id)} />,
     folder: (
       <Act
-        icon={<FolderGlyph path={FOLDER_PATH} />}
+        icon={<PathGlyph path={FOLDER_PATH} />}
         label="Folder"
         title={folders.length ? (filedIn ? `In ${filedIn.name}: send to another folder` : "Send to Folder") : "No folders in this project yet: add them in its settings"}
         on={filing === id || filedIn !== undefined}
@@ -689,7 +692,7 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
         <div className="threaded-hover-folders" role="group" aria-label="Send to folder">
           {folders.map((folder) => (
             <button key={folder.id} type="button" aria-pressed={folder.id === filedIn?.id} onClick={() => void sendToFolder(store, rpc, id, folder.id).then(() => setFiling(null))}>
-              <FolderGlyph path={folderIconPath(folder.icon)} />
+              <PathGlyph path={folderIconPath(folder.icon)} />
               <span>{folder.name}</span>
             </button>
           ))}
@@ -904,7 +907,7 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
           : () => {
               // Left the composer with the pointer already elsewhere: the card goes now.
               requestAnimationFrame(() => {
-                if (node.current && !hooks.pointerOn()) hooks.leave();
+                if (node.current && !hooks.pointerOn() && !node.current.contains(document.activeElement)) hooks.leave();
               });
             }
       }

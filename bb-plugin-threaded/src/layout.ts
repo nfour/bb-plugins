@@ -208,7 +208,7 @@ export function buildLayout(
   all: Iterable<StoreThread>,
   projects: readonly { id: string; name: string }[],
   saved: Pick<SavedState, "folds" | "superPins" | "settled"> & { projects: Omit<SavedState["projects"], "colors"> & Partial<Pick<SavedState["projects"], "colors">> } & Partial<Pick<SavedState, "order" | "filed">>,
-  { stubs = true, sort = "manual", needs = false, only = null, divider = false, countNested = false, superOn = true, scope = null, peek = null, peekProjects = null, keep = null }: { peek?: ReadonlySet<AttentionKind> | null; peekProjects?: ReadonlySet<AttentionKind> | null; keep?: string | null; scope?: ListScope | null; superOn?: boolean; stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null; divider?: boolean; countNested?: boolean } = {},
+  { stubs = true, sort = "manual", needs = false, only = null, divider = false, countNested = false, superOn = true, scope = null, peek = null, peekProjects = null, keep = null, pinnedKids = false }: { pinnedKids?: boolean; peek?: ReadonlySet<AttentionKind> | null; peekProjects?: ReadonlySet<AttentionKind> | null; keep?: string | null; scope?: ListScope | null; superOn?: boolean; stubs?: boolean; sort?: ActiveSort; needs?: boolean; only?: ReadonlySet<string> | null; divider?: boolean; countNested?: boolean } = {},
 ): Item[] {
   const shown = new Map<string, StoreThread>();
   for (const thread of all) if (!thread.isArchived && !thread.isHidden && (!only || only.has(thread.id))) shown.set(thread.id, thread);
@@ -225,8 +225,12 @@ export function buildLayout(
     if (parent && !standsAlone(thread, parent, saved.settled)) add(children, parent.id, thread);
     else add(roots, thread.projectId, thread);
   }
-  // Children keep the order the project's Active section uses; Manual reads each parent's own saved order.
-  for (const [parentId, list] of children) list.sort(activeOrder(sort, saved.order?.[parentId]));
+  // Pinned children come first. Within each part, the order the project's Active section uses; Manual reads each
+  // parent's own saved order, so pinned children can be dragged among themselves.
+  for (const [parentId, list] of children) {
+    const order = activeOrder(sort, saved.order?.[parentId]);
+    list.sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || order(a, b));
+  }
 
   const folds = new Set(saved.folds);
   // A search shows what it found wherever it is folded away.
@@ -256,14 +260,14 @@ export function buildLayout(
     return { kids: seen.size - 1 };
   };
 
-  /** Whether a thread, or anything under it, has a status that keeps it showing under a folded parent. */
+  /** Whether a thread, or anything under it, is pinned or has a status that keeps it showing under a folded parent. */
   const busy = new Map<string, boolean>();
   const keepsShowing = (thread: StoreThread, path: Set<string>): boolean => {
     const known = busy.get(thread.id);
     if (known !== undefined) return known;
     busy.set(thread.id, false);
     const kind = attentionKind(thread, saved.settled);
-    const own = thread.id === keep || (kind !== null && peek!.has(kind));
+    const own = thread.id === keep || (pinnedKids && thread.isPinned) || (kind !== null && peek !== null && peek.has(kind));
     const result = own || (children.get(thread.id) ?? []).some((child) => !path.has(child.id) && keepsShowing(child, path));
     busy.set(thread.id, result);
     return result;
@@ -288,8 +292,8 @@ export function buildLayout(
       return;
     }
     const below = new Set(path).add(thread.id);
-    // Folded, it still lists the children that are busy (the chevron stays folded: unfolding shows the rest).
-    if (folded && (!peek || (peek.size === 0 && !keep))) return;
+    // Folded, it still lists the children that are busy or pinned (the chevron stays folded: unfolding shows the rest).
+    if (folded && !pinnedKids && (!peek || (peek.size === 0 && !keep))) return;
     for (const child of folded ? kids.filter((kid) => keepsShowing(kid, below)) : kids) {
       if (!superSet.has(child.id)) family(child, depth + 1, below);
       else if (stubs) items.push({ kind: "stub", key: `stub:${child.id}`, id: child.id, depth: depth + 1, ...edgeOf(child.projectId) });

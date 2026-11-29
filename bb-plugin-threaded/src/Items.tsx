@@ -41,11 +41,18 @@ const Chevron = memo(function Chevron({ folded }: { folded: boolean }) {
   );
 });
 
-const SECTION_PATHS: Record<BuiltinSection, string> = {
+export const SECTION_PATHS: Record<BuiltinSection, string> = {
   pinned: "M9.5 2.5l4 4-2.5 1-2 3-1 1-5-5 1-1 3-2zM5.5 10.5L2.5 13.5",
   active: "M1.5 8h3l2-5 3 10 2-5h3",
   settled: "M3 8.5l3.5 3.5L13 4.5",
 };
+
+/** A section's or folder's icon outside the list: settings rows and the card's folder chips. */
+export const PathGlyph = ({ path }: { path: string }) => (
+  <svg viewBox="0 0 16 16" width="14" height="14" {...UNSEEN}>
+    <path d={path} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
 function SectionIcon({ section, folder }: { section: Section; folder?: Folder }) {
   const path = folder ? folderIconPath(folder.icon) : isBuiltinSection(section) ? SECTION_PATHS[section] : folderIconPath("folder");
@@ -137,6 +144,13 @@ function FloatMark({ id }: { id: string }) {
   const floating = useSyncExternalStore(subscribePins, () => isPinnedKey(id));
   return floating ? <span className="threaded-float-mark" data-threaded-tip="Floating card">{FLOAT_ICON}</span> : null;
 }
+
+/** A pinned child is first under its parent, where no Pinned header says so. */
+const PinMark = () => (
+  <span className="threaded-pin-mark" role="img" aria-label="Pinned" data-threaded-tip="Pinned">
+    <svg viewBox="0 0 16 16" {...UNSEEN}><path d={SECTION_PATHS.pinned} fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  </span>
+);
 
 /** The star with a pin on it: the Super Pins header, and the greyed row that points there. */
 export const NeedsIcon = () => (
@@ -343,6 +357,7 @@ export const Row = memo(function Row(props: {
           </span>
           {ports ? <span className="threaded-limit" style={PORT_STYLE} data-threaded-tip={ports.map((item) => `:${item.port} ${item.name}`).join("\n")}>:{ports[0]!.port}{ports.length > 1 ? ` +${ports.length - 1}` : ""}</span> : null}
           {limit ? <span className="threaded-limit" data-threaded-tip={limitNote(limit)}>{limitLabel(limit)}</span> : null}
+          {thread.isPinned && thread.parentThreadId ? <PinMark /> : null}
           <FloatMark id={id} />
           {jump ? <MemoJumpKey id={id} /> : null}
           {status.word && !QUIET_WORDS.has(status.tone) ? <StatusLabel status={status} thread={thread} now={Date.now()} /> : null}

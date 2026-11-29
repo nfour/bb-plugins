@@ -135,6 +135,7 @@ export const SETTINGS = {
   peekProjects: { type: "boolean", label: "Show busy threads of folded projects", short: "Also in folded projects", hint: "A folded project still lists its top-level threads with a status you pick, or the one you have open; its chevron stays folded", default: true },
   peekProjectStatusesOff: { type: "string", label: "Statuses that keep a folded project's thread out", short: "Which statuses, for projects", hint: "The statuses that do not keep a top-level thread showing under its folded project", default: "unread" },
   peekStatusesOff: { type: "string", label: "Statuses that keep a child out", short: "Which statuses", hint: "The statuses that do not keep a child showing", default: "unread" },
+  pinnedChildren: { type: "boolean", label: "Always show pinned children when collapsed", short: "Pinned children when folded", hint: "A folded thread still shows its pinned children; its chevron stays folded", default: true },
   expandOnChild: { type: "boolean", label: "Open parent on new child", short: "Open on new child", hint: "A thread unfolds when a child is created in it", default: true },
   countNested: { type: "boolean", label: "Count all nested threads", short: "Count nested threads", hint: "Off counts only a thread's direct children", default: false },
   showCounts: { type: "boolean", label: "Thread counts on projects", short: "Project counts", hint: "How many threads each project holds; sections always show theirs", default: false },
@@ -408,10 +409,10 @@ export const isBuiltinSection = (value: unknown): value is BuiltinSection => (SE
 export const isSection = (value: unknown): value is Section => isBuiltinSection(value) || isFolderId(value);
 export const newFolderId = (): FolderId => `f${Array.from({ length: 10 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join("")}`;
 
-/** A folder: its name, its icon (a key of `FOLDER_ICONS`), and whether it keeps its name with Section Names off. */
 /** How many threads can sit in folders across every project. */
 export const MAX_FILED = 5000;
 
+/** A folder: its name, its icon (a key of `FOLDER_ICONS`), and whether it keeps its name with Section Names off. */
 export type Folder = { id: FolderId; name: string; icon: string; titled: boolean };
 export const MAX_FOLDERS = 40;
 export const MAX_FOLDER_NAME = 40;

@@ -29,7 +29,7 @@ export const PART_TITLES: Record<Part, string> = { behavior: "Behavior", layout:
  */
 const BEHAVIOR_KEYS: ReadonlySet<SettingKey> = new Set<SettingKey>([
   "showMenu", "needsYou", "superPinsOn", "activeSort", "rowButtons", "finishedUnread", "finishedAway", "stickWorking",
-  "peekChildren", "peekProjects", "peekStatusesOff", "peekProjectStatusesOff", "expandOnChild", "hoverCard", "hoverProjects", "hoverChildCards",
+  "peekChildren", "peekProjects", "peekStatusesOff", "peekProjectStatusesOff", "pinnedChildren", "expandOnChild", "hoverCard", "hoverProjects", "hoverChildCards",
   "hoverAbovePins", "hoverDelay", "hoverMessageTip", "cleanOnSettle", "autoSettleMerged", "autoSettleQuiet",
   "autoSettleDays", "autoCollapse", "autoCollapseHours", "searchBox", "noticesBox", "showPorts", "hoverComposer",
   "hoverListProject", "hoverListThread", "phaseLines", "foldMotion",
@@ -77,7 +77,7 @@ export const PANEL = [
     groups: [
       { id: "rows", title: "Rows", keys: ["density", "rowHeight", "indent", "rowButtons", "finishedUnread", "finishedAway", "showPorts", "stickWorking"] },
       { id: "highlights", title: "Highlights", keys: ["rowActiveColor", "rowActiveAlpha", "rowHoverColor", "rowHoverAlpha"], words: "selected current alpha opacity background" },
-      { id: "children", title: "Children", keys: ["guideLines", "peekChildren", "peekStatusesOff", "peekProjects", "peekProjectStatusesOff", "expandOnChild", "countNested", "capChildren", "capChildUnit", "capChildView", "capChildPixels"], words: "long lines" },
+      { id: "children", title: "Children", keys: ["guideLines", "peekChildren", "peekStatusesOff", "peekProjects", "peekProjectStatusesOff", "pinnedChildren", "expandOnChild", "countNested", "capChildren", "capChildUnit", "capChildView", "capChildPixels"], words: "long lines" },
       { id: "text", title: "Text", keys: textOf("thread"), words: "thread title font colour color weight case" },
       { id: "fade", title: "Activity Fade", keys: ["activityFade", "fadeColor", "fadeHours"], words: "quiet age dim" },
     ],
@@ -149,6 +149,7 @@ export const STATE_WORDS: Record<BooleanKey, readonly [string, string]> = {
   phaseLines: ON,
   phaseGlow: ON,
   sectionNames: ["Names", "Icons Only"],
+  pinnedChildren: ON,
   expandOnChild: ON,
   peekChildren: ON,
   peekProjects: ON,

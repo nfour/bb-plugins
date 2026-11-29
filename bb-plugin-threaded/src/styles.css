@@ -3590,7 +3590,8 @@ button.threaded-fold {
 }
 
 /* A thread whose hover card is floating. */
-.threaded-float-mark {
+.threaded-float-mark,
+.threaded-pin-mark {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -3598,7 +3599,8 @@ button.threaded-fold {
   opacity: 0.45;
 }
 
-.threaded-float-mark svg {
+.threaded-float-mark svg,
+.threaded-pin-mark svg {
   width: 12px;
   height: 12px;
 }

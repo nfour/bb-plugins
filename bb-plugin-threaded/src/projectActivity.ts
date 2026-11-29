@@ -66,7 +66,9 @@ export function activityKinds(activity: ProjectActivity) {
 }
 
 /** Projects and parent threads always show their state, as one icon; sections and the two top groups list what a fold hides. */
-export const showsTopStatus = (foldKey: string) => (foldKey.startsWith("p:") || foldKey.startsWith("t:")) && foldKey !== SUPER_FOLD_KEY && foldKey !== NEEDS_FOLD_KEY;
+/** Projects, parents and folders show their top status, open or folded, like a parent thread; built-in sections only folded. */
+export const showsTopStatus = (foldKey: string) =>
+  ((foldKey.startsWith("p:") || foldKey.startsWith("t:")) && foldKey !== SUPER_FOLD_KEY && foldKey !== NEEDS_FOLD_KEY) || /^s:[\w-]+:f[a-z]{4,15}$/.test(foldKey);
 
 export const pillKinds = (activity: ProjectActivity, top: boolean) => (top ? activityKinds(activity).slice(0, 1) : activityKinds(activity));
 

@@ -5,6 +5,10 @@ Releases are the tags `threaded/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 ## Unreleased
 
 - First version: a thread list by project, with Pinned, Active and Settled sections per project, Super Pins above every project, a Needs You section, and child threads nested under their parents.
+- Folders: your own sections in a project, with a name and an icon, filled by dragging or with Send to Folder.
+- A pinned child comes first under its parent and can stay listed while the parent is folded.
+- A finished turn you have not seen marks the thread unread, child threads included.
+- Drag and drop to reorder, pin, settle, file, super-pin and nest, with a switch for each.
 - Hover cards for threads and projects, with messages, details, actions and a small composer; a card can float on top.
 - Search, a notifications box, open ports, and Continue after a provider rate limit.
 - Optional rules to settle merged or quiet threads and fold settled projects, and Clean On Settle; all off to start with.

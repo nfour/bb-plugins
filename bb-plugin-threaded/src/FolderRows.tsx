@@ -8,24 +8,12 @@ import { ALL_PROJECTS, DEFAULT_SECTIONS, FOLDER_ICON_KEYS, MAX_FOLDERS, MAX_FOLD
 import { FOLDER_ICON_NAMES, folderIconPath, type FolderIcon } from "./folderIcons";
 import { moveSection } from "./projectStats";
 import { Pair } from "./SectionRows";
+import { SECTION_PATHS, PathGlyph } from "./Items";
+import { noteSaveFailure } from "./panelControls";
 
 const NO_FOLDERS: readonly Folder[] = [];
 const TITLES: Record<BuiltinSection, string> = { pinned: "Pinned", active: "Active", settled: "Settled" };
-const PATHS: Record<BuiltinSection, string> = {
-  pinned: "M9.5 2.5l4 4-2.5 1-2 3-1 1-5-5 1-1 3-2zM5.5 10.5L2.5 13.5",
-  active: "M1.5 8h3l2-5 3 10 2-5h3",
-  settled: "M3 8.5l3.5 3.5L13 4.5",
-};
-
-function Glyph({ path }: { path: string }) {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export const FolderGlyph = ({ icon }: { icon: string }) => <Glyph path={folderIconPath(icon)} />;
+const FolderGlyph = ({ icon }: { icon: string }) => <PathGlyph path={folderIconPath(icon)} />;
 
 export function ProjectSections({ projectId }: { projectId: string }) {
   const rpc = useRpc<typeof rpcContract>();
@@ -36,7 +24,10 @@ export function ProjectSections({ projectId }: { projectId: string }) {
   const [adding, setAdding] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  const reload = () => rpc.call("state", {}).then(store.load, () => undefined);
+  const reload = () => {
+    noteSaveFailure();
+    return rpc.call("state", {}).then(store.load, () => undefined);
+  };
   const writeConfig = (value: SectionConfig | null) => {
     store.apply({ kind: "sections", projectId, value });
     rpc.call("sections", { projectId, value }).catch(reload);
@@ -72,7 +63,7 @@ export function ProjectSections({ projectId }: { projectId: string }) {
                 </button>
               ) : (
                 <span className="threaded-sections-icon">
-                  <Glyph path={PATHS[section as BuiltinSection]} />
+                  <PathGlyph path={SECTION_PATHS[section as BuiltinSection]} />
                 </span>
               )}
               {folder ? <FolderName folder={folder} rename={(name) => change(folder.id, { name })} /> : <b className="threaded-sections-name">{title}</b>}

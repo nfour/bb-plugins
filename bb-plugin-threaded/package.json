@@ -27,7 +27,10 @@
     },
     "server": "./server.ts",
     "app": "./app.tsx",
-    "host": "./src/portsHost.ts"
+    "host": "./src/portsHost.ts",
+    "skills": [
+      "skills"
+    ]
   },
   "devDependencies": {
     "@get-bb/plugin-sdk": "0.6.157",

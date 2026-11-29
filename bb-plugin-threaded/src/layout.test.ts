@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { ageLabel, autoColor, markGuides, statusWord, titleColors } from "./layout.ts";
 import { test } from "node:test";
-import { buildLayout, keepsOpen, placedIn, sectionOf, type Item, type Section } from "./layout.ts";
+import { buildLayout, keepsOpen, placedIn, projectFoldKey, sectionOf, threadFoldKey, type Item, type Section } from "./layout.ts";
 import { EMPTY_STATE, type SavedState } from "./shared.ts";
 import type { StoreThread } from "./store.ts";
 
@@ -382,4 +382,22 @@ test("a project's count is its own top-level threads outside Settled", () => {
   ];
   const project = build(threads, { settled: { apart: 1, old: 1 } }).find((item) => item.kind === "project" && item.projectId === "a");
   assert.equal(project?.kind === "project" ? project.count : -1, 2);
+});
+
+test("pinned children come first and stay listed under a folded parent", () => {
+  const threads = [
+    thread("top"), thread("old", { parentThreadId: "top", createdAt: 1 }), thread("new", { parentThreadId: "top", createdAt: 9 }),
+    thread("pin", { parentThreadId: "top", isPinned: true, createdAt: 2 }), thread("deep", { parentThreadId: "old", isPinned: true }),
+  ];
+  const rows = (folds: string[], options: Parameters<typeof buildLayout>[3]) =>
+    buildLayout(threads, PROJECTS, { ...EMPTY_STATE, folds }, options).flatMap((item) => (item.kind === "row" ? [item.id] : []));
+  assert.deepEqual(rows([threadFoldKey("top")], {}), ["top", "pin", "new", "old"]);
+  assert.deepEqual(rows([], {}), ["top"]);
+  // The pinned grandchild brings the thread above it.
+  assert.deepEqual(rows([], { pinnedKids: true }), ["top", "pin", "old", "deep"]);
+  // A busy child shows as well, and only with its own switch.
+  const folded = buildLayout(threads, PROJECTS, EMPTY_STATE, { pinnedKids: true }).find((item) => item.kind === "row");
+  assert.ok(folded?.kind === "row" && folded.folded && folded.kids === 3);
+  // A folded project still hides them.
+  assert.deepEqual(rows([projectFoldKey("a")], { pinnedKids: true }), []);
 });

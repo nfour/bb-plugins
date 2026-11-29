@@ -35,13 +35,13 @@ export function readProjects(value: unknown): SavedState["projects"] {
   return { order: strings(order), omitted: strings(omitted), sections: configs, colors: colorMap, folders: folderMap };
 }
 
-/** Saved folder choices: top-level thread id to folder id. */
 /** A project's folders: valid ones only, each id once, at most MAX_FOLDERS. */
 export function readFolderList(list: readonly unknown[]): Folder[] {
   const seen = new Set<string>();
   return list.filter((folder): folder is Folder => isFolder(folder) && !seen.has(folder.id) && Boolean(seen.add(folder.id))).slice(0, MAX_FOLDERS);
 }
 
+/** Saved folder choices: top-level thread id to folder id. */
 export function readFiled(value: unknown): Record<string, FolderId> {
   const out: Record<string, FolderId> = {};
   if (typeof value !== "object" || value === null || Array.isArray(value)) return out;

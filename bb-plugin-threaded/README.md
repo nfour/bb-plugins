@@ -6,9 +6,12 @@ A thread list for BB that stays fast with hundreds of threads. Threaded replaces
 
 - **Projects and sections.** Each project lists its threads in sections: **Pinned** (BB's own pin), **Active**, and **Settled**. You can turn sections off, reorder them, and give any project its own set (Settings › Projects).
 - **Settled.** Threaded's place for threads you are done with for now. Settle a thread from its row, its hover card or its menu; it moves to the project's Settled section and comes back to Active by itself when it asks for you or starts working again. Nothing is archived or deleted.
+- **Folders.** Your own sections, per project, each with a name and an icon. Make them in Settings › Projects; send a thread to one by dragging it or with **Send to Folder** in its menu or hover card. Children follow their parent.
 - **Super Pins.** A star that lifts a thread into a **Super Pins** section above every project. It keeps a greyed row in its project, and clicking that row goes to the super-pinned one.
 - **Needs You.** Threads waiting on your answer, or failed and unread, listed above everything else.
-- **Children.** A thread's child threads nest under it with guide lines. Fold a parent and its busy children (working, asking, failed) still show under it.
+- **Children.** A thread's child threads nest under it with guide lines. Fold a parent and its busy children (working, asking, failed) still show under it. A pinned child comes first and stays listed while the parent is folded.
+- **Finished.** A thread whose turn ended after you last looked is marked unread, child threads included, until you open it. Threads you have never opened are not marked.
+- **Drag and drop.** Reorder, pin, settle, file, super-pin or nest by dragging. A green dashed frame takes the drop and a red one refuses it, and each kind of drop has its own switch.
 
 ## Also in the box
 

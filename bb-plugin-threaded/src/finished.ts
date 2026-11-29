@@ -22,26 +22,14 @@ export function readFinished(value: unknown): Finished {
   return out;
 }
 
-/** BB stamps a new thread read as it creates it; an open later than this after creation is the reader's own. */
-export const CREATED_READ_SLACK = 5000;
-
-/** Whether the reader has ever opened the thread themselves, as opposed to BB's stamp when it was created. */
-export const everOpened = (createdAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt - createdAt > CREATED_READ_SLACK;
+/** BB stamps a new thread read as its first turn is requested (0 to 15 ms after, measured on 28 threads). */
+export const FIRST_READ_SLACK = 2000;
 
 /**
- * Whether the run of turns that just ended was started by the reader, from the thread's turn requests, newest first.
- * bb's own follow-ups (a child finished, say) continue whatever run they are in, so they are passed over. A request
- * from an automation or another plugin (bb sends those as the user too), or from another thread, is not the reader's.
- * False when no request is found.
+ * Whether the reader has ever opened the thread themselves, as opposed to BB's own stamp. Judged against the first turn's
+ * request, not the thread's creation: the request can come many seconds later, while a worktree is made.
  */
-export function readerStarted(requests: readonly unknown[]): boolean {
-  for (const raw of requests) {
-    const data = (raw as { data?: Record<string, unknown> } | null)?.data;
-    if (!data || data.initiator === "system") continue;
-    return data.initiator === "user" && !data.originPluginId && !data.senderThreadId;
-  }
-  return false;
-}
+export const everOpened = (firstAskedAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt - firstAskedAt > FIRST_READ_SLACK;
 
 /** Whether the reader opened the thread after its turn ended. */
 export const seenSince = (finishedAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt >= finishedAt - READ_SLACK;

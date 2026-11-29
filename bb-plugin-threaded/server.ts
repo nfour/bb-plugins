@@ -246,6 +246,7 @@ export const rpcContract = defineRpcContract({
   finished_list: { input: empty, output: trusted<Finished>() },
   worked_list: { input: idsInput, output: trusted<Worked>() },
   finished_seen: { input: idInput, output: nothing },
+  finished_opened: { input: idInput, output: trusted<boolean>() },
   notice_seq: {
     input: schema<{ threadId: string; at: number }>((value) => {
       const { threadId, at } = record(value);
@@ -450,6 +451,15 @@ export default async function plugin(bb: BbPluginApi) {
   const rulesNow = async (): Promise<PolicyRules> => {
     const values = (await settings.get()) as Record<string, unknown>;
     return { onMerge: settingOn(values, "autoSettleMerged"), afterDays: settingOn(values, "autoSettleQuiet") ? settingNumber(values, "autoSettleDays") : null };
+  };
+
+  /** Saved folds whose section or folder is gone. Runs inside `serial`. */
+  const forgetFolds = async (keys: readonly string[]) => {
+    const folds = readFolds(await kv.get("folds"));
+    const left = keys.filter((key) => folds.includes(key));
+    if (left.length === 0) return;
+    await kv.set("folds", folds.filter((key) => !left.includes(key)));
+    for (const key of left) publish({ kind: "fold", key, on: false });
   };
 
   const liveThreads = async (): Promise<(PolicyThread & { projectId: string; listed: boolean })[]> => {
@@ -843,6 +853,7 @@ export default async function plugin(bb: BbPluginApi) {
           const next = Object.fromEntries(Object.entries(filed).filter(([, folder]) => !gone.includes(folder)));
           if (Object.keys(next).length !== Object.keys(filed).length) await kv.set("filed", next);
           for (const id of gone) await kv.delete(ORDER_PREFIX + id);
+          await forgetFolds(gone.map((id) => `s:${projectId}:${id}`));
         }
         return null;
       }),
@@ -918,6 +929,8 @@ export default async function plugin(bb: BbPluginApi) {
           for (const id of gone) await kv.delete(ORDER_PREFIX + id);
           publish({ kind: "folders", projectId, folders: [] });
         }
+        const folds = readFolds(await kv.get("folds"));
+        await forgetFolds(folds.filter((key) => key === `p:${projectId}` || key.startsWith(`s:${projectId}:`)));
         await kv.set("projects", { ...projects, colors, sections, folders, order: projects.order.filter((id) => id !== projectId), omitted: projects.omitted.filter((id) => id !== projectId) });
         await kv.delete(ORDER_PREFIX + projectId);
         // Every key it cleaned, so other windows drop it now rather than on reload.
@@ -1052,6 +1065,7 @@ export default async function plugin(bb: BbPluginApi) {
       }),
     finished_list: () => finished.list(),
     worked_list: ({ ids }) => worked.list(ids),
+    finished_opened: ({ id }) => finished.opened(id),
     finished_seen: async ({ id }) => {
       await finished.seen(id);
       return null;
