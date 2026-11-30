@@ -2,6 +2,11 @@
 
 Releases are the tags `minimap/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.1.9 (2026-12-01)
+
+- Switching to a thread no longer makes its text jump wider a moment after it opens, where the strip replaces the scrollbar.
+- Restores the plugin's category and search tags in the marketplace.
+
 ## 0.1.8 (2026-11-20)
 
 - Works with how bb 0.50 sends thread updates; before, a row's size or colour could lag behind.

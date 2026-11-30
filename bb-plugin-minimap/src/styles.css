@@ -1,3 +1,12 @@
+/* While the saved settings say the scrollbar is replaced, every thread's scroller is made without one from its first paint
+   (the page keeps `data-minimap-bar` on the root, from the last settings it read). Taking the scrollbar away only when the strip
+   mounts, a moment after a thread opens, made the text jump wider by the scrollbar's width. The strip puts `auto` on a scroller
+   it leaves its scrollbar to (a window too narrow for it). BB's other pages (Settings) use the same attribute without the
+   `thread-scrollbar` class and keep their scrollbar. */
+[data-minimap-bar] .thread-scrollbar[data-page-scroll-viewport] {
+  scrollbar-width: none;
+}
+
 /* The strip sits over the right gutter of the thread's timeline and is placed by script
    (top, height, right). It takes the pointer so a drag is not a text selection. */
 .minimap {

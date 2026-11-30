@@ -12,6 +12,25 @@ import { threadMenu } from "./src/ThreadMenu";
 import { inBackground } from "./src/tab";
 import "./src/styles.css";
 
+/** Where the last read of the settings is kept, so the next page load can take the scrollbar away before the settings arrive. */
+const BAR_KEY = "minimap:bar";
+const BAR_ATTR = "data-minimap-bar";
+try {
+  if (localStorage.getItem(BAR_KEY) === "1") document.documentElement.setAttribute(BAR_ATTR, "");
+} catch {
+  // No storage: the attribute is set when the settings are read.
+}
+
+/** Marks the page (CSS takes every thread's scrollbar away from its first paint) and remembers it for the next load. */
+function markScrollbar(replaced: boolean): void {
+  document.documentElement.toggleAttribute(BAR_ATTR, replaced);
+  try {
+    localStorage.setItem(BAR_KEY, replaced ? "1" : "0");
+  } catch {
+    // Nothing to keep it in; the next load reads the settings.
+  }
+}
+
 /** The longest a thread waits for an idle moment before its strip is mounted anyway. */
 const IDLE_WAIT_MS = 1500;
 /** Where there is no idle callback (Safari), how long after the thread's paint the strip waits instead. */
@@ -110,6 +129,11 @@ function Overlay() {
   const strip = useMemo(() => next, [key]);
   // Not before the saved settings are known: a strip switched off would otherwise flash on every thread.
   const live = ready && enabled;
+  const replaced = live && options.hideScrollbar;
+  useEffect(() => {
+    // Not before the settings are known: a page that has not read them keeps what the last read said.
+    if (ready) markScrollbar(replaced);
+  }, [ready, replaced]);
   return (
     <>
       {live ? threads.map((id) => <Minimap key={id} threadId={id} options={strip} loadHistory={loadHistory} />) : null}

@@ -161,7 +161,8 @@ export function createStrip(threadId: string, initial: Options): Strip {
   let needed = false;
   let needCallback: ((need: boolean) => void) | null = null;
   let shown = false;
-  let barHidden = false;
+  /** What the strip has written to the scroller's `scrollbar-width`: "" nothing, or "none" / "auto". */
+  let barHidden = "";
   let barKept = false;
   // Returning to a thread starts from the sizes its strip learned last time; the first pass drops them if the column's width has changed.
   const recalled = recall(threadId);
@@ -189,9 +190,10 @@ export function createStrip(threadId: string, initial: Options): Strip {
     timeline?.scroller.removeEventListener("scroll", onScroll);
     host?.remove();
     freeToc();
-    if (timeline && barHidden) timeline.scroller.style.removeProperty("scrollbar-width");
+    if (timeline && barHidden !== "") timeline.scroller.style.removeProperty("scrollbar-width");
     if (timeline && barKept) timeline.scroller.style.removeProperty("scrollbar-color");
-    barHidden = barKept = false;
+    barHidden = "";
+    barKept = false;
     timeline = host = canvas = view = observer = null;
     probes = {};
     colors = null;
@@ -358,10 +360,12 @@ export function createStrip(threadId: string, initial: Options): Strip {
       if (fits) delete host.dataset.off;
       else host.dataset.off = "";
     }
-    const hide = fits && options.hideScrollbar;
-    if (hide !== barHidden) {
-      barHidden = hide;
-      if (hide) scroller.style.setProperty("scrollbar-width", "none");
+    // The stylesheet already takes the scrollbar away while the setting is on (see `data-minimap-bar`); where the strip is not
+    // shown the scroller gets its scrollbar back, and the property is written only when it changes.
+    const bar = fits && options.hideScrollbar ? "none" : options.hideScrollbar ? "auto" : "";
+    if (bar !== barHidden) {
+      barHidden = bar;
+      if (bar) scroller.style.setProperty("scrollbar-width", bar);
       else scroller.style.removeProperty("scrollbar-width");
     }
     // BB shows the scrollbar only while scrolling (it sets its colour to transparent between); a colour set on the element wins over that.
