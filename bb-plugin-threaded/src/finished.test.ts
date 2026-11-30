@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyFinished, everOpened, markFinished, MAX_FINISHED, readFinished, seenSince, type Finished } from "./finished.ts";
+import { applyFinished, everOpened, markFinished, MAX_FINISHED, readerAskedLast, readFinished, seenSince, type Finished } from "./finished.ts";
 
 type T = { id: string; status: string; isUnread?: boolean; indicator?: string; finished?: boolean };
 const idle = (id: string, extra: Partial<T> = {}): T => ({ id, status: "idle", indicator: "none", ...extra });
@@ -24,7 +24,7 @@ test("nothing changes for a working, already unread or unrecorded thread", () =>
 test("seen means opened after the turn ended, with a little slack", () => {
   assert.equal(seenSince(10_000, null), false);
   assert.equal(seenSince(10_000, 5_000), false);
-  assert.equal(seenSince(10_000, 8_000), true);
+  assert.equal(seenSince(10_000, 9_999), false);
   assert.equal(seenSince(10_000, 12_000), true);
 });
 
@@ -53,4 +53,18 @@ test("BB's read stamp at the first turn request is not the reader opening the th
   assert.equal(everOpened(1000, 1000 + 60_000), true);
   // A scan created at 0 whose first turn was asked for 10 s later, stamped 3 ms after that (2026-11-27).
   assert.equal(everOpened(10_036, 10_039), false);
+});
+
+test("a child's turn is the reader's only when they prompted it last", () => {
+  const asked = (initiator: string, source = "tell") => ({ type: "client/turn/requested", data: { initiator, source } });
+  const question = (status: string) => ({ type: "system/interaction/lifecycle", data: { interaction: { status } } });
+  assert.equal(readerAskedLast([asked("user"), asked("agent")]), true);
+  assert.equal(readerAskedLast([asked("agent"), asked("user")]), false);
+  // bb telling it a child completed continues whoever asked before.
+  assert.equal(readerAskedLast([asked("system"), asked("user"), asked("agent")]), true);
+  assert.equal(readerAskedLast([asked("system"), asked("agent"), asked("user")]), false);
+  assert.equal(readerAskedLast([asked("user", "spawn")]), false);
+  assert.equal(readerAskedLast([question("resolved"), asked("agent")]), true);
+  assert.equal(readerAskedLast([question("pending"), asked("agent")]), false);
+  assert.equal(readerAskedLast([]), false);
 });

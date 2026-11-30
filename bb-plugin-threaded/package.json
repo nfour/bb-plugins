@@ -1,12 +1,20 @@
 {
   "name": "bb-plugin-threaded",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/nfour/bb-plugins.git",
     "directory": "bb-plugin-threaded"
   },
+  "keywords": [
+    "bb-plugin",
+    "sidebar",
+    "threads",
+    "hover-cards",
+    "folders",
+    "performance"
+  ],
   "type": "module",
   "private": true,
   "engines": {
@@ -21,7 +29,7 @@
   },
   "bb": {
     "name": "Threaded",
-    "description": "A fast thread list laid out by project, with separate sections per project and Super Pins across them.",
+    "description": "The sidebar built to be the most feature rich, most performant and most configurable: hover cards, rich previews, folders, Super Pins and 125 settings.",
     "branding": {
       "icon": "ListView"
     },
@@ -30,6 +38,18 @@
     "host": "./src/portsHost.ts",
     "skills": [
       "skills"
+    ]
+  },
+  "bbMarketplace": {
+    "category": "thread-management",
+    "secondaryCategories": [
+      "themes-and-appearance",
+      "notifications"
+    ],
+    "screenshots": [
+      "./screenshots/card-dark.png",
+      "./screenshots/card-light.png",
+      "./screenshots/settings.png"
     ]
   },
   "devDependencies": {

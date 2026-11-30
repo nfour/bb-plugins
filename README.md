@@ -11,7 +11,7 @@ Plugins for [BB](https://getbb.app), one folder each.
 | [Guest View](bb-plugin-guest-view) | Shares one thread with someone who has no BB account through a public link: they follow it live and suggest prompts you approve. | Released |
 | [Performance](bb-plugin-performance) | A nav tab measuring how far BB is from feeling native in your real sessions (frames, typing, thread switches, start, idle, memory) and which plugin is behind a slowdown. | Local only |
 | [Minimap](bb-plugin-minimap) | A scrollbar replacement: a strip along the edge of each thread, one rectangle per row sized and coloured by kind, with a slider you drag to scrub. | Released |
-| [Threaded](bb-plugin-threaded) | A fast thread list by project: separate sections per project, Super Pins across them, a Needs You section, hover cards, open ports and rate-limit Continue. | Not released yet |
+| [Threaded](bb-plugin-threaded) | Built to be the most feature rich, most performant and most configurable sidebar: sections and folders per project, Super Pins, Needs You, hover cards you can float and reply from, rich previews and 125 settings. | Released |
 | [Open Thinking](bb-plugin-open-thinking) | Opens the agent's thinking blocks by itself, with options to close the earlier one when a new one arrives or when the turn finishes. | Local only |
 | [Reply Style](bb-plugin-reply-style) | Styles quotes, spoilers, tables and nested lists in thread replies: grey quote bars, a chevron and a smooth open for spoilers, and guide lines down each nesting level. | Local only |
 
@@ -64,6 +64,14 @@ Plugins for [BB](https://getbb.app), one folder each.
 ![The card with its History opened](docs/screenshots/guest-view-owner-card-history.jpg)
 
 ![The settings panel: who is connected with a Kick button, the link's expiry and what guests see](docs/screenshots/guest-view-settings.jpg)
+
+**Threaded**
+
+![The list in the dark theme, with a thread's hover card beside it](bb-plugin-threaded/screenshots/card-dark.png)
+
+![The same in the light theme](bb-plugin-threaded/screenshots/card-light.png)
+
+![The settings panel](bb-plugin-threaded/screenshots/settings.png)
 
 **Performance**
 

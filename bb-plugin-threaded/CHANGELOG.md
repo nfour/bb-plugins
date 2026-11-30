@@ -2,12 +2,12 @@
 
 Releases are the tags `threaded/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
-## Unreleased
+## 0.1.0 (2026-11-30)
 
-- First version: a thread list by project, with Pinned, Active and Settled sections per project, Super Pins above every project, a Needs You section, and child threads nested under their parents.
+- First version of Threaded, built to be the most feature rich, most performant and most configurable sidebar for BB: a thread list by project, with Pinned, Active and Settled sections per project, Super Pins above every project, a Needs You section, and child threads nested under their parents.
 - Folders: your own sections in a project, with a name and an icon, filled by dragging or with Send to Folder.
 - A pinned child comes first under its parent and can stay listed while the parent is folded.
-- A finished turn you have not seen marks the thread unread, child threads included.
+- A finished turn you have not seen marks the thread unread. A child thread is marked only when you were the last to prompt it.
 - Drag and drop to reorder, pin, settle, file, super-pin and nest, with a switch for each.
 - Hover cards for threads and projects, with messages, details, actions and a small composer; a card can float on top.
 - Search, a notifications box, open ports, and Continue after a provider rate limit.

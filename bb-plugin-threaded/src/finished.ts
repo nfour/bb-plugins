@@ -1,12 +1,10 @@
-// Finished: a thread whose turn ended after the reader last opened it. BB only marks a finished turn unread when the
+// Finished: a thread whose turn ended, until the reader opens it. BB only marks a finished turn unread when the
 // thread's notification level is "all", and child threads default to "input-only", so most of them never show it.
 // The backend keeps when each turn ended; the page marks those threads as unread with the word Finished.
 // Import-free: the backend and the page both use it.
 
 export const FINISHED_CHANNEL = "threaded-finished";
 export const MAX_FINISHED = 2000;
-/** BB marks a thread read as the open view gets its last update, which can land just before the turn's end reaches us. */
-export const READ_SLACK = 3000;
 
 /** Thread id to when its turn ended. */
 export type Finished = Record<string, number>;
@@ -31,8 +29,28 @@ export const FIRST_READ_SLACK = 2000;
  */
 export const everOpened = (firstAskedAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt - firstAskedAt > FIRST_READ_SLACK;
 
-/** Whether the reader opened the thread after its turn ended. */
-export const seenSince = (finishedAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt >= finishedAt - READ_SLACK;
+/** The events that say who last prompted a thread. */
+export const PROMPT_EVENTS = ["client/turn/requested", "system/interaction/lifecycle"];
+
+/**
+ * Whether a child thread was last prompted by the reader (a message or an answered question) and not by an agent, from
+ * its newest events first. bb's own messages (a child completed, say) do not count either way, and neither does the prompt a child is spawned with: bb calls that "user" whoever spawned it.
+ */
+export function readerAskedLast(events: readonly { type?: unknown; data?: unknown }[]): boolean {
+  for (const event of events) {
+    const data = (event.data ?? {}) as { initiator?: unknown; source?: unknown; interaction?: { status?: unknown } };
+    if (event.type === "system/interaction/lifecycle") {
+      if (data.interaction?.status === "resolved") return true;
+      continue;
+    }
+    if (event.type !== "client/turn/requested" || data.initiator === "system") continue;
+    return data.initiator === "user" && data.source !== "spawn";
+  }
+  return false;
+}
+
+/** Whether the reader opened the thread after its turn ended. Only clears a mark: one is set whatever was opened before it. */
+export const seenSince = (finishedAt: number, lastReadAt: number | null | undefined) => typeof lastReadAt === "number" && lastReadAt > finishedAt;
 
 export function applyFinished(finished: Finished, change: FinishedChange): Finished {
   if (change.kind === "set") {

@@ -20,7 +20,7 @@ Checked in this order, per project:
 
 ## Unread
 
-BB marks a thread unread by its notification level, and child threads are usually not marked. Threaded adds its own mark when a turn ends and the thread has not been looked at since, if the reader has ever opened it. Opening it clears the mark. Switches: Threads › Rows.
+BB marks a thread unread by its notification level, and child threads are usually not marked. Threaded adds its own mark when a turn ends and the thread has not been looked at since, if the reader has ever opened it. Opening it clears the mark. Switches: Threads › Rows. A child thread is marked only when the reader was the last to prompt it (a message or an answered question).
 
 ## Settings
 

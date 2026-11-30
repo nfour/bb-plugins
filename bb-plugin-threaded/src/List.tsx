@@ -780,7 +780,7 @@ function useFinished(activeThreadId: string | null | undefined): Finished | null
         const now = thread ? isWorking(thread) : false;
         if (busy.get(id) && !now && thread?.status === "idle" && !document.hasFocus()) {
           const at = Date.now();
-          // Like the backend's marks, only for a thread the reader has opened themselves; the window may be back by the answer.
+          // The backend's own rule for a mark; the window may be back by the answer.
           rpc.call("finished_opened", { id }).then((opened) => {
             if (opened && live && !document.hasFocus()) setAway((current) => ({ ...current, [id]: at }));
           }, () => undefined);
@@ -807,7 +807,8 @@ function useFinished(activeThreadId: string | null | undefined): Finished | null
   useRealtime(FINISHED_CHANNEL, (payload) => {
     if (on) setFinished((current) => applyFinished(current, payload as FinishedChange));
   });
-  useEffect(() => {
+  // Before paint, so a turn ending in the open thread never flashes its mark.
+  useLayoutEffect(() => {
     if (!on || !activeThreadId || !(activeThreadId in finished)) return;
     setFinished((current) => applyFinished(current, { kind: "clear", id: activeThreadId }));
     void rpc.call("finished_seen", { id: activeThreadId }).catch(() => undefined);

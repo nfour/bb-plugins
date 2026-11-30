@@ -1,21 +1,17 @@
-// Notes when a thread's turn ends while no one has it open, and forgets it once the reader opens it on any device.
-// Woken only by thread events and the page's calls: one short wait after a turn ends, no clock.
+// Notes when a thread's turn ends, and forgets it once the reader opens it on any device.
+// Woken only by thread events and the page's calls: no timers.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { applyFinished, everOpened, FINISHED_CHANNEL, MAX_FINISHED, readFinished, seenSince, type Finished, type FinishedChange } from "./finished";
+import { applyFinished, everOpened, FINISHED_CHANNEL, MAX_FINISHED, PROMPT_EVENTS, readerAskedLast, readFinished, seenSince, type Finished, type FinishedChange } from "./finished";
 
 const KEY = "finished";
-/** Long enough for an open view to mark the thread read before it is counted as unseen. */
-const SETTLE_WAIT = 3000;
 
 export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>) {
   const kv = bb.storage.kv;
   let finished: Finished | null = null;
   let disposed = false;
   let writing: Promise<unknown> = Promise.resolve();
-  const timers = new Set<ReturnType<typeof setTimeout>>();
   bb.onDispose(() => {
     disposed = true;
-    timers.forEach(clearTimeout);
   });
 
   const load = async () => (finished ??= readFinished(await kv.get(KEY)));
@@ -47,28 +43,32 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
     return at;
   };
 
-  /** When the reader last opened the thread; null when they never have, undefined when bb could not say. */
+  const askedLast = async (id: string) =>
+    readerAskedLast((await bb.sdk.threads.events.list({ threadId: id, order: "desc", limit: "100", types: PROMPT_EVENTS } as never)) as unknown as { type?: unknown; data?: unknown }[]);
+
+  /**
+   * When the reader last opened the thread; undefined when bb could not say. Null when its turns are not theirs to see:
+   * they have never opened it, or it is a child last prompted by an agent.
+   */
   const lastRead = async (id: string) => {
     try {
       const thread = await bb.sdk.threads.get({ threadId: id });
-      return everOpened(await firstAskedAt(id, thread.createdAt), thread.lastReadAt) ? thread.lastReadAt : null;
+      if (!everOpened(await firstAskedAt(id, thread.createdAt), thread.lastReadAt)) return null;
+      return thread.parentThreadId !== null && !(await askedLast(id)) ? null : thread.lastReadAt;
     } catch {
       return undefined;
     }
   };
 
-  const ended = (id: string) => {
+  /** The turn end being looked up for each thread; a new turn drops it. */
+  const ending = new Map<string, number>();
+  const ended = async (id: string) => {
     const at = Date.now();
-    const timer = setTimeout(async () => {
-      timers.delete(timer);
-      if (disposed || !(await enabled())) return;
-      const read = await lastRead(id);
-      if (read === undefined) return;
-      // A thread you have never opened (a bot's scan, say) is not one you are waiting on: no Finished mark.
-      if (read === null) return;
-      await change(seenSince(at, read) ? { kind: "clear", id } : { kind: "set", id, at });
-    }, SETTLE_WAIT);
-    timers.add(timer);
+    ending.set(id, at);
+    const wanted = (await enabled().catch(() => false)) && typeof (await lastRead(id)) === "number";
+    if (disposed || ending.get(id) !== at) return;
+    ending.delete(id);
+    if (wanted) await change({ kind: "set", id, at });
   };
 
   /** Drops the threads the reader has opened since, wherever they opened them. */
@@ -92,11 +92,15 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
       }
     })());
 
-  bb.events.on("thread.idle", ({ thread }) => ended(thread.id));
+  bb.events.on("thread.idle", ({ thread }) => void ended(thread.id));
   bb.events.on("thread.active", ({ thread }) => {
+    ending.delete(thread.id);
     if (finished && thread.id in finished) void change({ kind: "clear", id: thread.id });
   });
-  for (const event of ["thread.deleted", "thread.archived"] as const) bb.events.on(event, ({ thread }) => void change({ kind: "clear", id: thread.id }));
+  for (const event of ["thread.deleted", "thread.archived"] as const) bb.events.on(event, ({ thread }) => {
+    ending.delete(thread.id);
+    void change({ kind: "clear", id: thread.id });
+  });
 
   return {
     async list(): Promise<Finished> {
@@ -105,7 +109,7 @@ export function createFinished(bb: BbPluginApi, enabled: () => Promise<boolean>)
       return load();
     },
     seen: (id: string) => change({ kind: "clear", id }),
-    /** Whether the reader has ever opened the thread, for the page's Finished While Away. */
+    /** Whether a finished turn of this thread is the reader's to see, for the page's Finished While Away. */
     opened: async (id: string) => typeof (await lastRead(id)) === "number",
   };
 }
