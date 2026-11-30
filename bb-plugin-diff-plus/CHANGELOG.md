@@ -2,6 +2,10 @@
 
 Releases are the tags `diff-plus/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 1.2.3 (2026-12-01)
+
+- Restores the plugin's category and search tags in the marketplace. Nothing else changed.
+
 ## 1.2.2 (2026-11-20)
 
 - After you look at a recent commit, the checkout's merge base goes back within about two and a half minutes when you close the tab or the page, or switch to another thread, even if nothing else puts it back.

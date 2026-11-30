@@ -1,12 +1,22 @@
 {
   "name": "bb-plugin-diff-plus",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "license": "MIT AND CC-BY-SA-4.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/nfour/bb-plugins.git",
     "directory": "bb-plugin-diff-plus"
   },
+  "keywords": [
+    "diff",
+    "file-tree",
+    "folder-tree",
+    "code-review",
+    "changes-panel",
+    "git",
+    "file-icons",
+    "vscode-icons"
+  ],
   "type": "module",
   "private": true,
   "engines": {
@@ -31,6 +41,9 @@
     "skills": [
       "skills"
     ]
+  },
+  "bbMarketplace": {
+    "category": "code-and-reviews"
   },
   "dependencies": {
     "picomatch": "^4.0.7",
