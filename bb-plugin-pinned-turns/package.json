@@ -1,12 +1,22 @@
 {
   "name": "bb-plugin-pinned-turns",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/nfour/bb-plugins.git",
     "directory": "bb-plugin-pinned-turns"
   },
+  "keywords": [
+    "long-threads",
+    "scrolling",
+    "navigation",
+    "timeline",
+    "jump-to-message",
+    "turn-counter",
+    "sticky-header",
+    "reading"
+  ],
   "type": "module",
   "private": true,
   "engines": {
@@ -30,6 +40,9 @@
     "skills": [
       "skills"
     ]
+  },
+  "bbMarketplace": {
+    "category": "thread-content"
   },
   "dependencies": {
     "zod": "^4.6.7"

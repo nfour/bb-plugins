@@ -2,6 +2,10 @@
 
 Releases are the tags `pinned-turns/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.1.8 (2026-12-01)
+
+- Restores the plugin's category and search tags in the marketplace. Nothing else changed.
+
 ## 0.1.7 (2026-11-20)
 
 - Needs bb 0.50 or later. The bar now sits in bb's own slot at the top of the thread.
