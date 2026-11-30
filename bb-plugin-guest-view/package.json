@@ -1,12 +1,22 @@
 {
   "name": "bb-plugin-guest-view",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/nfour/bb-plugins.git",
     "directory": "bb-plugin-guest-view"
   },
+  "keywords": [
+    "sharing",
+    "guest-link",
+    "live-view",
+    "collaboration",
+    "prompt-approval",
+    "cloudflare-tunnel",
+    "remote-access",
+    "read-only"
+  ],
   "type": "module",
   "private": true,
   "engines": {
@@ -29,6 +39,12 @@
     "app": "./app.tsx",
     "skills": [
       "skills"
+    ]
+  },
+  "bbMarketplace": {
+    "category": "thread-content",
+    "secondaryCategories": [
+      "cloud-and-remote"
     ]
   },
   "dependencies": {

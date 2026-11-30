@@ -2,6 +2,10 @@
 
 Releases are the tags `guest-view/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.3.2 (2026-12-01)
+
+- Restores the plugin's category and search tags in the marketplace. Nothing else changed.
+
 ## 0.3.1 (2026-11-20)
 
 - Removes a stray page-wide style rule that 0.3.0 added by accident. It matched elements of BB's own pages and made every style recalculation a little slower. Nothing else changed.
