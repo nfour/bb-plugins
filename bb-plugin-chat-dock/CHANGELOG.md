@@ -2,6 +2,10 @@
 
 Releases are the tags `chat-dock/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.1.8 (2026-12-01)
+
+- Restores the plugin's category and search tags in the marketplace. Nothing else changed.
+
 ## 0.1.7 (2026-11-15)
 
 - Where the composer goes (the column, the panel's strip, the Chat tab or the phone drawer) is now decided by one rule for every pane, so moving between them is steadier. Nothing should look different.

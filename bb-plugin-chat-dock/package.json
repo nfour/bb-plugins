@@ -1,12 +1,22 @@
 {
   "name": "bb-plugin-chat-dock",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/nfour/bb-plugins.git",
     "directory": "bb-plugin-chat-dock"
   },
+  "keywords": [
+    "composer",
+    "right-panel",
+    "side-panel",
+    "layout",
+    "chat-input",
+    "docking",
+    "split-panes",
+    "workspace-layout"
+  ],
   "type": "module",
   "private": true,
   "engines": {
@@ -30,6 +40,9 @@
     "skills": [
       "skills"
     ]
+  },
+  "bbMarketplace": {
+    "category": "thread-content"
   },
   "dependencies": {
     "zod": "^4.6.7"
