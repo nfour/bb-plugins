@@ -2,6 +2,11 @@
 
 Releases are the tags `chat-dock/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.1.9 (2026-12-03)
+
+- Needs BB 0.51 or later.
+- Plugin settings in the thread menu opens BB's settings page for the plugin directly.
+
 ## 0.1.8 (2026-12-01)
 
 - Restores the plugin's category and search tags in the marketplace. Nothing else changed.

@@ -16,6 +16,6 @@ Nothing is rebuilt. BB's own composer is moved as it is, so a half-written draft
 
 ## Requirements
 
-- BB 0.48 or later.
+- BB 0.51 or later.
 - It moves BB's own page elements, which are not a documented interface, so a future BB release may need a plugin update.
 - No external service or account is used.
