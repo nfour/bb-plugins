@@ -495,11 +495,11 @@
   inherits: true;
   initial-value: 0px;
 }
-/* Click To Answer: an open option of the latest turn's question is a target (src/Answers.tsx holds
+/* Click To Answer: an open option of any reply's question is a target (src/Answers.tsx holds
    the same test). Only its own line reacts, so its spoiler and quote still read and click as usual.
    A disabled checkbox swallows the click, so it lets the click through to the line. */
 :where(:root:not([data-reply-style-answers="off"])) :where([data-timeline-row-id]) :where([data-markdown-preview]) {
-  :where([data-timeline-row-id*=":assistant:"]:not(:has(~ [data-timeline-row-id*=":user"]))) & > ol > li:has(> input[type="checkbox"]:not(:checked), > p:first-child > input[type="checkbox"]:not(:checked)) > ol > li:has(> input[type="checkbox"]:not(:checked), > p:first-child > input[type="checkbox"]:not(:checked)) {
+  :where([data-timeline-row-id*=":assistant:"]) & > ol > li:has(> input[type="checkbox"]:not(:checked), > p:first-child > input[type="checkbox"]:not(:checked)) > ol > li:has(> input[type="checkbox"]:not(:checked), > p:first-child > input[type="checkbox"]:not(:checked)) {
     & > input[type="checkbox"],
     & > p:first-child > input[type="checkbox"] {
       pointer-events: none;
@@ -527,6 +527,33 @@
       background-size: 100% 1lh;
       background-repeat: no-repeat;
     }
+  }
+}
+/* Click To Answer on open bullets: suggestions and anything not done. src/Answers.tsx marks the line
+   under the pointer. The box lets clicks through on every bullet list, where it is disabled anyway, because a click on a disabled control never reaches the page. */
+:where(:root:not([data-reply-style-answers="off"])) :where([data-timeline-row-id]) :where([data-markdown-preview]) {
+  ul > li > input[type="checkbox"],
+  ul > li > p:first-child > input[type="checkbox"] {
+    pointer-events: none;
+  }
+  ul > li[data-reply-style-open-line] {
+    cursor: pointer;
+  }
+  ul > li[data-reply-style-open-line] > :is(details, blockquote, pre) {
+    cursor: auto;
+  }
+  ul > li[data-reply-style-open-line] > p:first-child,
+  ul > li[data-reply-style-open-line]:not(:has(> p:first-child, > ul, > ol, > details, > blockquote, > pre, > div)) {
+    border-radius: 0.3rem;
+    background: color-mix(in oklch, var(--ink) var(--reply-style-hover, 9%), var(--canvas));
+  }
+  ul > li[data-reply-style-open-line]:not(:has(> p:first-child)):has(> ul, > ol, > details, > blockquote, > pre, > div) {
+    background-image: linear-gradient(
+      color-mix(in oklch, var(--ink) var(--reply-style-hover, 9%), var(--canvas)),
+      color-mix(in oklch, var(--ink) var(--reply-style-hover, 9%), var(--canvas))
+    );
+    background-size: 100% 1lh;
+    background-repeat: no-repeat;
   }
 }
 :where(:root[data-reply-style-path="on"]) :where([data-timeline-row-id]) :where([data-markdown-preview]) {

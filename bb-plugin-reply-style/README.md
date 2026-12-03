@@ -12,7 +12,7 @@ A BB plugin that styles the reply surface of a thread: quotes, spoilers (`<detai
 - **Elbows:** the line runs from bullet to bullet, each nested item, spoiler and quote joins it with a short stub, and under the last item it stops at the last stub, like a file tree.
 - Checkboxes in replies sit on the middle of their text line instead of a little high.
 - **Dim Markers:** bullets and numbers are dimmed (marker strength, 45%), so the text leads.
-- **Click To Answer** (on): click an option of the latest reply's question and its path, like `1.2`, goes in the composer. Another option replaces it, the same one takes it back, and nothing is sent.
+- **Click To Answer** (on): click an option of any reply's question and it goes in the composer with its question, like `1.2 Commit: Yes`. Another option replaces it, the same one takes it back. Click a suggestion or anything not done and it goes in as `Suggestion: …` or `Not done: …`, with a line under it for your comment. Nothing is sent.
 - **Path Numbers** (off): options under a numbered question show their path, `1.1`, `1.2`, `2.1`, the key an answer uses.
 - **Spoiler As Quote:** an opened spoiler gets a quote bar down its side and quote-coloured text, so its body is written as plain markdown.
 

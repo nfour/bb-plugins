@@ -67,7 +67,7 @@ export const SWITCHES: readonly Switch[] = [
   {
     key: "answers",
     label: "Click To Answer",
-    description: "Clicking an option of the latest reply's question puts its path, like 1.2, in the composer. Another option replaces it, the same one takes it back, and nothing is sent.",
+    description: "Clicking an option of a reply's question puts it in the composer with its question, like 1.2 Commit: Yes. Another option replaces it, the same one takes it back. A suggestion or anything not done goes in the same way, to comment on. Nothing is sent.",
     tab: "Lists",
     default: true,
     attribute: "data-reply-style-answers",

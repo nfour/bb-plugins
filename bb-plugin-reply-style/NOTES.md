@@ -7,6 +7,14 @@ What an agent working on this plugin must know. The user-facing description is `
 - The user runs the dark theme by default: check dark first; it is the main target. No separate dark-theme pass is owed.
 - No release, no README screenshots: the plugin is for the user's own BB, not the marketplace.
 
+## Telling open chats about a new format
+
+`bb reply-style announce` publishes a version (user request, 2026-11-21). Run it once after a format change is applied with `bb instructions set`; do not run it for a change that is only CSS. Every chat then rebuilds its session on its next turn and gets one line in its instructions, `NOTICE` in `src/update.ts`.
+
+- The rebuild is Agent Reload's method: a contributed environment value that changes. Version 0 contributes nothing, so installing this restarted no chat. Codex ignores contributed environment.
+- BB has no way for a plugin to add text to a user's prompt: the `message.dispatch` hook can only proceed, wait or reject. The notice is a session instruction, so it stays in that session until its next rebuild instead of sitting beside one message.
+- A chat created after the announcement is marked as told by `thread.created`.
+
 ## The format this styles
 
 Since 2026-11-18 this plugin's thread (`thr_ig7mwdgfv8`) owns the `reply-style` format as well as its CSS, because the two change together. The format lives in `/home/dev/.agents/skills/reply-style/` (git repo `~/.agents`, one commit per change, with the reason): `core.md` (the always-on rules, applied with `bb instructions set`), `SKILL.md`, `example.md`, and `styling.css`, now only a pointer to `src/styles.css`. Read `HANDOVER.md` there before changing any of it: it holds the settled decisions, the 4,096 cap (counted as a JavaScript string length) and BB's renderer facts. The rules used to be pasted into the user's theme `~/.bb/theme/null-syntax/theme.css`; that copy is gone and must not come back.
@@ -60,7 +68,15 @@ An opened spoiler's summary stays pinned (`position` set to stick) at the top of
 
 ## Click To Answer
 
-One null composer banner per thread composer (`src/Answers.tsx`), so a split writes to the right draft; one document click listener while the option is on. `src/answer-edit.ts` is the pure edit. An option is `[data-markdown-preview] > ol > li > ol > li` where both levels have an open checkbox, in an assistant row after the thread's last user row. Only the option's own line counts: links, spoilers, quotes, a text selection and modifier clicks do nothing. The checkbox has `pointer-events: none` because a disabled control swallows the click. The draft is never sent. Answers share one line; an edit that would cross a mention pill is refused.
+One null composer banner per thread composer (`src/Answers.tsx`), so a split writes to the right draft; one document click listener while the option is on. `src/answer-edit.ts` is the pure edit. An option is `[data-markdown-preview] > ol > li > ol > li` where both levels have an open checkbox, in any assistant row of the thread (the user, 2026-11-23: older replies too). Only the option's own line counts: links, spoilers, quotes, a text selection and modifier clicks do nothing. The checkbox has `pointer-events: none` because a disabled control swallows the click. The draft is never sent. Each answer is its own line with its context, `1.2 Commit: Yes` (question's bold title, option up to its dash), because a number from an older reply says nothing alone; a question is matched by number and title. An edit that would cross a mention pill is refused.
+
+Open bullets (the user, 2026-11-23: suggestions and anything not done): any unticked `ul > li` of an assistant reply, the progress spoiler's included. Under the `🟠` label it is `Suggestion: <line>`, elsewhere `Not done: <line>`, with an empty line for the caret. One `mousemove` listener, on only while the option is on, marks the hovered line with `data-reply-style-open-line`, because CSS cannot tell the line from what is nested under it.
+
+## bb 0.51 (checked 2026-12-03)
+
+Rechecked headless on 0.51.0 (SDK 0.6.216): the timeline and markdown markup, quote and summary colours, chevron, guide lines (97 lists lit, 14 last lines ending exactly on their elbow) and Click To Answer all work unchanged. A headless `goto` with `waitUntil: "networkidle2"` now times out (the page keeps a connection busy); use `domcontentloaded` and a wait.
+
+New APIs looked at and not used: `experimental_useActiveComposer` (the composer banner's `useComposer()` already names each pane's own composer, which an app-wide active composer would not in a split); `experimental_appendQuoteToDraft` (it adds a `> ` quote and cannot take a line back); `experimental_replacePrompt` (for new-thread compose only); message actions (they act on a whole message, not on one option inside it); `experimental_toSettings` (the settings panel opens in place and there is no settings link to replace).
 
 ## Path Numbers and Dim Markers
 

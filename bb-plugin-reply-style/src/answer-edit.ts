@@ -1,41 +1,60 @@
 // Click To Answer: what a click on a Needs you option does to the draft. Pure; src/Answers.tsx is the page side.
 //
-// Answers live on one line of paths, `1.2 2.1`, the shape the user types. A question holds one
-// answer, so another option replaces it and the same option again takes it back.
+// Each answer is its own line with its context, `1.2 Commit: Only the guide-line fix`, because a click
+// can come from an older reply and the number alone would not say which question it meant. A question
+// holds one answer, so another option replaces it and the same option again takes it back.
 
-const ANSWER_LINE = /^\s*\d+\.\d+(?:[\s,]+\d+\.\d+)*\s*$/;
+export type Picked = { question: number; option: number; title: string; label: string };
 
-function parse(line: string): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const [, q, o] of line.matchAll(/(\d+)\.(\d+)/g)) out.set(Number(q), Number(o));
-  return out;
+const ANSWER_LINE = /^\d+\.\d+ .+: .+$/;
+const LONGEST = 80;
+
+/** One line of a question or option as an answer shows it: no star, no cost after the dash, no end mark. */
+export function cleanLabel(raw: string): string {
+  const text = raw.replace(/⭐/g, " ").replace(/\s+/g, " ").trim().split(" — ")[0].replace(/[?:]+$/, "").trim();
+  return text.length > LONGEST ? `${text.slice(0, LONGEST - 1).trimEnd()}…` : text;
 }
 
-function render(answers: Map<number, number>): string {
-  return [...answers].sort(([a], [b]) => a - b).map(([q, o]) => `${q}.${o}`).join(" ");
+export function answerLine(p: Picked): string {
+  return `${p.question}.${p.option} ${p.title}: ${p.label}`;
 }
 
-/** The draft after a click on option `option` of question `question`. */
-export function toggleAnswer(text: string, question: number, option: number): string {
+function sameQuestion(line: string, p: Picked): boolean {
+  const m = /^(\d+)\.\d+ (.*)$/.exec(line);
+  return m !== null && Number(m[1]) === p.question && m[2].startsWith(`${p.title}: `);
+}
+
+/** The draft after a click on this option. */
+export function toggleAnswer(text: string, p: Picked): string {
+  const line = answerLine(p);
   const lines = text.split("\n");
-  let end = lines.length - 1;
-  while (end >= 0 && !ANSWER_LINE.test(lines[end])) end--;
-  if (end < 0) {
-    const line = `${question}.${option}`;
-    const before = text.trimEnd();
-    return before ? `${before}\n\n${line}` : line;
+  const at = lines.findIndex((l) => sameQuestion(l, p));
+  if (at >= 0) {
+    if (lines[at] === line) lines.splice(at, 1);
+    else lines[at] = line;
+    return lines.join("\n").replace(/^\n+/, "").trimEnd();
   }
-  let start = end;
-  while (start > 0 && ANSWER_LINE.test(lines[start - 1])) start--;
-  const answers = parse(lines.slice(start, end + 1).join(" "));
-  if (answers.get(question) === option) answers.delete(question);
-  else answers.set(question, option);
-  if (answers.size > 0) {
-    lines.splice(start, end - start + 1, render(answers));
-    return lines.join("\n");
+  const before = text.trimEnd();
+  if (!before) return line;
+  return ANSWER_LINE.test(before.split("\n").pop() ?? "") ? `${before}\n${line}` : `${before}\n\n${line}`;
+}
+
+/** An open line in full: only the star and extra spaces go. */
+export function plainLine(raw: string): string {
+  return raw.replace(/⭐/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** The draft after a click on an open line: on its own line with room to write under it, or taken back. */
+export function toggleLine(text: string, line: string): string {
+  const lines = text.split("\n");
+  const at = lines.indexOf(line);
+  if (at >= 0) {
+    const blankAfter = lines[at + 1] === "";
+    lines.splice(at, blankAfter ? 2 : 1);
+    return lines.join("\n").replace(/^\n+/, "").trimEnd();
   }
-  lines.splice(start, end - start + 1);
-  return lines.join("\n").trimEnd();
+  const before = text.trimEnd();
+  return before ? `${before}\n\n${line}\n` : `${line}\n`;
 }
 
 /** Moves mention ranges across an edit, or null when the edit touches one, so a pill is never damaged. */
