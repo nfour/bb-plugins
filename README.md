@@ -12,8 +12,9 @@ Plugins for [BB](https://getbb.app), one folder each.
 | [Performance](bb-plugin-performance) | A nav tab measuring how far BB is from feeling native in your real sessions (frames, typing, thread switches, start, idle, memory) and which plugin is behind a slowdown. | Local only |
 | [Minimap](bb-plugin-minimap) | A scrollbar replacement: a strip along the edge of each thread, one rectangle per row sized and coloured by kind, with a slider you drag to scrub. | Released |
 | [Threaded](bb-plugin-threaded) | Built to be the most feature rich, most performant and most configurable sidebar: sections and folders per project, Super Pins, Needs You, hover cards you can float and reply from, rich previews and 125 settings. | Released |
-| [Open Thinking](bb-plugin-open-thinking) | Opens the agent's thinking blocks by itself, with options to close the earlier one when a new one arrives or when the turn finishes. | Local only |
+| [Open Thinking](bb-plugin-open-thinking) | Shows the agent's latest thought in a box at the bottom of the thread while it works, with how long it took and how long ago it began. | Local only |
 | [Reply Style](bb-plugin-reply-style) | Styles quotes, spoilers, tables and nested lists in thread replies: grey quote bars, a chevron and a smooth open for spoilers, and guide lines down each nesting level. | Local only |
+| [Usage Bars](bb-plugin-usage-bars) | Draws your usage limits as small bars on BB's own Provider usage button in the sidebar footer, one per window, coloured white to red as they fill; a click still opens BB's card. | Local only |
 
 ## Screenshots
 
