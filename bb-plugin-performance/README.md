@@ -42,8 +42,8 @@ Top to bottom, for the last 15 minutes or the last hour:
 | Longest blocked frame | 50 ms | Long Animation Frames: the longest in the period |
 | Typing to screen | 50 ms | Event Timing, key events of 16 ms or more, 95th percentile |
 | Click to screen | 50 ms | Event Timing, pointer and click events, 95th percentile |
-| Thread switch | 100 ms | median from the route change to the timeline going quiet for 100 ms |
-| Panel open | 100 ms | median from the right panel's size change to it going quiet |
+| Thread switch | 100 ms | median from the route change until the new thread's rows are on the page and it has been quiet for 100 ms |
+| Panel open | 100 ms | median from the click or key that opened the right panel to it going quiet |
 | Cold start | 1 s | first paint, then the first 500 ms without a long frame, read once 10 s after a page load ("at least" when the page was still busy then) |
 | Idle busy | 1 % | share of idle time spent in long frames (frames while loading do not count) |
 | Memory growth | 5 MB/h | slope of the JS heap over the last hour |
@@ -56,7 +56,7 @@ The **Plugins** list ranks each installed plugin by what it costs:
 
 - **Slow-frame script**: how long the plugin's own scripts ran inside frames over 50 ms, from the Long Animation Frames API, which names each script's source. Each plugin's bundle has its own URL, so this is exact. A plugin's React components render inside BB's code, so their cost lands under *BB core*: a slow-typing result with no plugin to blame is a suspect, not a verdict.
 - **Start**: script time while BB loaded.
-- **Page-wide CSS**: how many of the plugin's style rules BB checks against every element (`:where([data-bb-plugin=…]) .word`, which `bb plugin build` makes from every utility word it finds in a plugin's folder). Past 300 rules it is flagged. This was the biggest cost found when profiling a thread switch.
+- **Page-wide CSS**: how many of the plugin's style rules BB checks against every element (`:where([data-bb-plugin-scope-…]) .word`, which `bb plugin build` and BB make from every utility word found in a plugin's folder). Past 300 rules it is flagged. This was the biggest cost found when profiling a thread switch.
 - **Back-end calls**: how many times the plugin's server code ran in the period and how many failed.
 - **Host process**: memory and CPU of the plugin's own worker process, for the few plugins that have one. Other plugins' back-ends run inside BB's server process, so they have no figure of their own; the **Server** section shows the event loop delay, CPU and memory of that process as a whole.
 
@@ -81,7 +81,7 @@ Each day goes to `~/.bb/plugins/performance/metrics/YYYY-MM-DD.jsonl`, appended 
 - `slow`: one frame or input over 100 ms, with what you were doing, the plugins whose scripts ran in it (with forced layout and what started each) its `split` and, for an input, `phases` (wait, handlers, paint) (at most 5 per minute).
 - `nav`: a thread switch, page change or panel opening and how long it took to settle, with the route (ids removed).
 - `start`: cold start (`settled`: ms from navigation start to first paint plus 500 ms without a long frame, `quietMs` 500; `capped` when still busy at 10 s; lines without `quietMs` are from before this and measured something else), first paint, and each plugin's start time.
-- `css`: page-wide CSS rules per plugin, and `words`, the class words behind them (a key ending in `:` is a variant, such as `hover:`). Written once per distinct content per day, so a day with no `css` line after the first means nothing changed. `scope` is how BB scoped the stylesheets: `keyed` (BB 0.50's `keyedPluginCss` experiment) or `owned`; older lines have none and were `owned`.
+- `css`: page-wide CSS rules per plugin, and `words`, the class words behind them (a key ending in `:` is a variant, such as `hover:`). Written once per distinct content per day, so a day with no `css` line after the first means nothing changed.
 - `mark`: a press of **This lagged**.
 - `bench`: a thread-switch benchmark: each switch's time, median and 95th percentile (`cssOff` marks the run with plugin stylesheets off).
 - `probe`: a style probe: one recalculation with and without the plugin stylesheets, and the time each plugin's adds.

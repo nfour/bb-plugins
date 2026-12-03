@@ -3,7 +3,7 @@
  * Colours come from BB's theme variables so light and dark both read.
  */
 .perf-scroll { height: 100%; min-height: 0; overflow-y: auto; --perf-good: oklch(0.7 0.14 150); --perf-warn: oklch(0.78 0.15 80); --perf-bad: oklch(0.63 0.2 25); --perf-line: color-mix(in oklab, currentColor 14%, transparent); --perf-soft: color-mix(in oklab, currentColor 7%, transparent); --perf-accent: oklch(0.65 0.14 255); }
-.perf-page { display: grid; gap: 14px; padding: 16px 20px 36px; font-size: 13px; max-width: 1040px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.perf-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px 20px 36px; font-size: 13px; max-width: 1040px; margin: 0 auto; width: 100%; box-sizing: border-box; }
 .perf-h { margin: 18px 0 0; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted-foreground, currentColor); opacity: 0.9; }
 .perf-note { margin: 0; opacity: 0.7; line-height: 1.45; max-width: 76ch; }
 .perf-note[data-tone="bad"] { color: var(--destructive, #d33); opacity: 1; }

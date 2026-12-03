@@ -272,8 +272,6 @@ export interface CssLine {
   session: string;
   cssRules: Record<string, number>;
   total: number;
-  /** How BB scoped the plugin stylesheets: "keyed" (`[data-bb-plugin-scope-<id>]`, BB 0.50's `keyedPluginCss`) or "owned" (`[data-bb-plugin=<id>]`). Absent in older files, which were all "owned". */
-  scope?: "keyed" | "owned";
   /** The class names behind each plugin's page-wide rules, most common first. */
   words?: Record<string, Record<string, number>>;
 }
@@ -415,8 +413,8 @@ export function mergeVersions(known: Record<string, string>, reported: { id: str
 }
 
 /** What a `css` line says, for telling whether the last one written already holds it. */
-export function cssKey(line: { cssRules: Record<string, number>; words?: unknown; scope?: string }): string {
-  return JSON.stringify([line.cssRules, line.words ?? null, line.scope ?? null]);
+export function cssKey(line: { cssRules: Record<string, number>; words?: unknown }): string {
+  return JSON.stringify([line.cssRules, line.words ?? null]);
 }
 
 export interface TargetsLine {
@@ -669,19 +667,25 @@ export function pluginRows(
 
 // --- script attribution -----------------------------------------------------------------
 
-/** Maps a script URL to the plugin whose bundle it is, or BB core for anything else. `urls` maps a bundle path to its plugin id. */
-export function ownerOf(sourceURL: string, urls: ReadonlyMap<string, string>, origin: string): string {
-  if (!sourceURL) return CORE;
-  const path = sourceURL.startsWith(origin) ? sourceURL.slice(origin.length) : sourceURL;
-  const clean = path.split("?")[0].split("#")[0];
-  const known = urls.get(clean);
-  if (known) return known;
-  // A plugin bundle the list does not know yet (just rebuilt or installed): keep it apart from BB core.
-  const hash = hashOf(clean);
-  return hash ? `plugin:${hash.slice(0, 8)}` : CORE;
+/**
+ * Maps a script URL to the plugin whose bundle it is, or BB core for anything else. Everything a build
+ * emits (`app.js`, the chunks it loads later, `app.css`) sits under one hash, so `hashes` (hash to plugin id) covers them all.
+ */
+export function ownerOf(sourceURL: string, hashes: ReadonlyMap<string, string>): string {
+  const hash = hashOf(sourceURL);
+  // A plugin bundle the list does not know yet (just rebuilt or installed) is kept apart from BB core.
+  return hash ? (hashes.get(hash) ?? `plugin:${hash.slice(0, 8)}`) : CORE;
 }
 
-/** The plugin id a stylesheet URL belongs to, by the hash in `/api/v1/plugin-app-assets/<hash>/`. */
+/**
+ * The right panel opening, read from a `data-panel-size` change: the thread's panel gives up part of
+ * its whole width. The right panel's own size is no use, since a page's first open mounts it anew.
+ */
+export function panelOpened(id: string, before: string | null, after: string | null): boolean {
+  return id.startsWith("thread-detail-timeline-panel") && Number(before) === 100 && after != null && Number(after) < 100;
+}
+
+/** The build hash in a plugin asset URL, `/api/v1/plugin-app-assets/<hash>/…`. */
 export function hashOf(url: string): string | null {
   return /\/plugin-app-assets\/([0-9a-f]+)\//.exec(url)?.[1] ?? null;
 }

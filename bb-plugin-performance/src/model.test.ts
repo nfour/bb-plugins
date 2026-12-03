@@ -12,6 +12,7 @@ import {
   measures,
   mergeWindows,
   ownerOf,
+  panelOpened,
   pluginRows,
   quantile,
   boundOf,
@@ -124,13 +125,23 @@ test("heap slope needs ten minutes and three samples", () => {
   assert.ok(slope != null && Math.abs(slope - 30) < 1e-6);
 });
 
-test("owner of a script comes from the bundle path, query and origin stripped", () => {
-  const urls = new Map([["/api/v1/plugin-app-assets/aa11/app.js", "bb--git"]]);
+test("the right panel opening is the thread's panel giving up width", () => {
+  assert.ok(panelOpened("thread-detail-timeline-panel", "100.0", "50.0"));
+  assert.ok(panelOpened("thread-detail-timeline-panel-pane2", "100", "60.5"));
+  assert.ok(!panelOpened("thread-detail-timeline-panel", "50.0", "40.0")); // the divider dragged
+  assert.ok(!panelOpened("thread-detail-timeline-panel", "50.0", "100.0")); // closing
+  assert.ok(!panelOpened("thread-detail-timeline-panel", null, "50.0"));
+  assert.ok(!panelOpened("thread-detail-secondary-panel", "100.0", "50.0"));
+});
+
+test("owner of a script comes from the build hash, so chunks loaded later count too", () => {
+  const hashes = new Map([["aa11", "bb--git"]]);
   const origin = "http://127.0.0.1:38888";
-  assert.equal(ownerOf(`${origin}/api/v1/plugin-app-assets/aa11/app.js?x=1`, urls, origin), "bb--git");
-  assert.equal(ownerOf(`${origin}/assets/index-abc.js`, urls, origin), CORE);
-  assert.equal(ownerOf("", urls, origin), CORE);
-  assert.equal(ownerOf(`${origin}/api/v1/plugin-app-assets/bb22cc33dd44/app.js`, urls, origin), "plugin:bb22cc33");
+  assert.equal(ownerOf(`${origin}/api/v1/plugin-app-assets/aa11/app.js?x=1`, hashes), "bb--git");
+  assert.equal(ownerOf(`${origin}/api/v1/plugin-app-assets/aa11/chunks/panel-PFA5CSYN.js`, hashes), "bb--git");
+  assert.equal(ownerOf(`${origin}/assets/index-abc.js`, hashes), CORE);
+  assert.equal(ownerOf("", hashes), CORE);
+  assert.equal(ownerOf(`${origin}/api/v1/plugin-app-assets/bb22cc33dd44/app.js`, hashes), "plugin:bb22cc33");
   assert.equal(hashOf("/api/v1/plugin-app-assets/aa11/app.css?host-tailwind=ff"), "aa11");
   assert.equal(hashOf("/assets/x.css"), null);
 });
@@ -353,7 +364,6 @@ test("the in-memory server line is not changed by slimming it", () => {
 test("two css lines with the same rules and words have the same key", () => {
   assert.equal(cssKey({ cssRules: { a: 1 }, words: { a: { zed: 1 } } }), cssKey({ cssRules: { a: 1 }, words: { a: { zed: 1 } } }));
   assert.notEqual(cssKey({ cssRules: { a: 1 } }), cssKey({ cssRules: { a: 2 } }));
-  assert.notEqual(cssKey({ cssRules: { a: 1 }, scope: "keyed" }), cssKey({ cssRules: { a: 1 }, scope: "owned" }));
   assert.notEqual(cssKey({ cssRules: { a: 1 }, words: { a: { zed: 1 } } }), cssKey({ cssRules: { a: 1 }, words: { a: { zed: 2 } } }));
 });
 

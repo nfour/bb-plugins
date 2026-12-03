@@ -3,12 +3,15 @@
 // A content script measures (src/collector.ts); a null overlay hands it the
 // saved settings and the RPC (src/Loader.tsx); a nav panel shows the numbers.
 // React and @get-bb/plugin-sdk/app are provided by BB at load time, never bundled.
-import { definePluginApp } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, experimental_lazy } from "@get-bb/plugin-sdk/app";
 import { collector } from "./src/collector";
 import { Loader } from "./src/Loader";
-import Panel, { HeaderActions, useBadge } from "./src/Panel";
+import { HeaderActions, useBadge } from "./src/head";
 import { threadMenu } from "./src/ThreadMenu";
 import "./src/styles.css";
+
+// The dashboard, its charts and the report builder are most of the script, and nothing needs them while BB starts.
+const Panel = experimental_lazy(() => import("./src/Panel"));
 
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "loader", component: Loader });

@@ -19,6 +19,7 @@ import {
   hashOf,
   kindOf,
   ownerOf,
+  panelOpened,
   settleAfter,
   splitOf,
   START_QUIET_MS,
@@ -84,8 +85,6 @@ export interface Live {
   /** Lines waiting for the next flush. */
   queued: Line[];
   css: Record<string, number>;
-  /** How BB scopes plugin stylesheets on this page, read from their rules; null before any was seen. */
-  cssScope: CssLine["scope"] | null;
   startPluginMs: Record<string, number>;
   startSettled: number | null;
   /** Start-up was still busy when it was read, so `startSettled` is a floor. */
@@ -138,6 +137,8 @@ const FRAME_WINDOW_MS = 400;
 const START_WINDOW_MS = 10_000;
 const SETTLE_QUIET_MS = 100;
 const SETTLE_CAP_MS = 2_000;
+/** How long after a click or key a panel opening is still its doing. */
+const PRESS_MS = 1_000;
 const SLOW_MS = 100;
 const SLOW_PER_WINDOW = 5;
 const MAX_QUEUED = 200;
@@ -168,7 +169,6 @@ function createCollector() {
   let slowCandidates: SlowLine[] = [];
   let queued: Line[] = [];
   let css: Record<string, number> = {};
-  let cssScope: CssLine["scope"];
   let startPluginMs: Record<string, number> = {};
   let startSettled: number | null = null;
   let startCapped = false;
@@ -217,8 +217,7 @@ function createCollector() {
   let loafSeen = -1;
   let eventSeen = -1;
 
-  // The plugin bundle paths (and stylesheet hashes) to ids; filled from BB's own plugin list.
-  let urls = new Map<string, string>();
+  // Each plugin build's hash to its id, for its scripts and stylesheets; filled from BB's own plugin list.
   let hashes = new Map<string, string>();
   let ready: Promise<void> = Promise.resolve();
 
@@ -252,16 +251,13 @@ function createCollector() {
       if (!response.ok) throw new Error(`plugins ${response.status}`);
       const body = (await response.json()) as { plugins?: unknown[] } | unknown[];
       const list = (Array.isArray(body) ? body : body.plugins ?? []) as Record<string, any>[];
-      const nextUrls = new Map<string, string>();
       const nextHashes = new Map<string, string>();
       const nextBundles: Live["bundles"] = {};
       const infos: PluginInfo[] = [];
       for (const p of list) {
         if (typeof p?.id !== "string") continue;
         const js = p.app?.bundle?.jsUrl;
-        const cssUrl = p.app?.bundle?.cssUrl;
-        if (typeof js === "string") nextUrls.set(js.split("?")[0], p.id);
-        const hash = typeof cssUrl === "string" ? hashOf(cssUrl) : null;
+        const hash = typeof js === "string" ? hashOf(js) : null;
         if (hash) nextHashes.set(hash, p.id);
         // BB's own list carries the size of each bundle; the browser's resource timings would do too, but their buffer fills at 250 entries.
         if (typeof p.app?.bundle?.jsBytes === "number") nextBundles[p.id] = { js: p.app.bundle.jsBytes, css: 0 };
@@ -272,11 +268,10 @@ function createCollector() {
         if (!bbVersion && typeof p.rootDir === "string") bbVersion = /app-versions\/([\d.]+)\//.exec(p.rootDir)?.[1] ?? null;
       }
       const changed = nextHashes.size !== hashes.size || [...nextHashes.keys()].some((h) => !hashes.has(h));
-      urls = nextUrls;
       hashes = nextHashes;
       plugins = infos;
       bundles = nextBundles;
-      known = nextUrls.size;
+      known = nextHashes.size;
       if (changed) scheduleCss();
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
@@ -297,23 +292,19 @@ function createCollector() {
     else setTimeout(run, 2000);
   }
 
-  /** `:where([data-bb-plugin-scope-<id>])` is BB 0.50's keyed scoping; `:where([data-bb-plugin=<id>], …)` is the older one. */
-  const scopeOf = (selector: string): CssLine["scope"] => (selector.startsWith(":where([data-bb-plugin-scope-") ? "keyed" : "owned");
-
   function countCss() {
     const counts: Record<string, number> = {};
     const words: Record<string, Map<string, number>> = {};
     let total = 0;
     let current = "";
-    let scope: CssLine["scope"];
     const walk = (rules: CSSRuleList): number => {
       let n = 0;
       for (const rule of Array.from(rules)) {
         const selector = (rule as CSSStyleRule).selectorText;
-        // `bb plugin build` scopes a utility class as `:where([data-bb-plugin=…], …) .name`, which matches on every element.
+        // A utility class of a plugin reaches the page as `:where([data-bb-plugin-scope-<id>]) .name, …` (BB 0.51 rewrites
+        // what `bb plugin build` wrote), and the `.name` after the space is matched against every element.
         if (selector && selector.startsWith(":where([data-bb-plugin") && /\)\s+\.[\w-]/.test(selector)) {
           n++;
-          scope ??= scopeOf(selector);
           const cls = classOfSelector(selector);
           if (cls) {
             // `.max-md\:zed` is the class `max-md:zed`: tally its bare word, and its variant apart (stored as `max-md:`).
@@ -340,7 +331,6 @@ function createCollector() {
       }
     }
     css = counts;
-    cssScope = scope ?? cssScope;
     const top: NonNullable<CssLine["words"]> = {};
     cssWords = {};
     for (const [id, map] of Object.entries(words)) {
@@ -350,7 +340,7 @@ function createCollector() {
       cssWords[id] = ranked;
       top[id] = Object.fromEntries(ranked);
     }
-    const line: CssLine = { v: 1, t: Date.now(), kind: "css", session, cssRules: counts, total, words: top, ...(scope ? { scope } : {}) };
+    const line: CssLine = { v: 1, t: Date.now(), kind: "css", session, cssRules: counts, total, words: top };
     queue(line);
   }
 
@@ -367,7 +357,7 @@ function createCollector() {
     if (slowCandidates.length > SLOW_PER_WINDOW) slowCandidates.length = SLOW_PER_WINDOW;
   }
 
-  const owner = (url: string) => ownerOf(url, urls, location.origin);
+  const owner = (url: string) => ownerOf(url, hashes);
 
   /** Startup facts, read from the frames that ran before `START_WINDOW_MS`. */
   let startFrames: [number, number][] = [];
@@ -587,13 +577,21 @@ function createCollector() {
   // --- navigation and panel settling ------------------------------------------------------
 
   let settling: { stop(): void } | null = null;
+  /** When the last click or key press happened. */
+  let pressed = -Infinity;
 
-  function watchSettle(what: NavLine["what"], route: string) {
+  /**
+   * Times a change until the page has been still for a moment. `from` is the input that caused it, for a change already
+   * on the page when it is noticed; `arrived` says the new content is there, since the old page can sit untouched for
+   * hundreds of milliseconds first and that stillness is not the end.
+   */
+  function watchSettle(what: NavLine["what"], route: string, { from, arrived }: { from?: number; arrived?: () => boolean } = {}) {
     if (settling || held()) return;
-    const t0 = performance.now();
-    last.nav = t0;
-    let lastMutation = t0;
-    let changed = false;
+    const now = performance.now();
+    const t0 = from ?? now;
+    last.nav = now;
+    let lastMutation = now;
+    let changed = from != null;
     const observer = new MutationObserver(
       timed(() => {
         lastMutation = performance.now();
@@ -627,7 +625,7 @@ function createCollector() {
     const poll = setInterval(
       timed(() => {
         const now = performance.now();
-        if (now - lastMutation >= SETTLE_QUIET_MS || now - t0 >= SETTLE_CAP_MS) finish();
+        if (now - t0 >= SETTLE_CAP_MS || (changed && now - lastMutation >= SETTLE_QUIET_MS && (!arrived || arrived()))) finish();
       }),
       50,
     );
@@ -694,6 +692,9 @@ function createCollector() {
     // What you were doing, for the frame sampler and for naming the driver of a slow frame.
     const passive = { passive: true, capture: true };
     on(document, "keydown", () => activity("typing"), passive);
+    // A click fires on release, so a held button is not counted into what follows it.
+    on(document, "click", (e) => (pressed = e.timeStamp), passive);
+    on(document, "keydown", (e) => (pressed = e.timeStamp), passive);
     on(document, "wheel", () => activity("scroll"), passive);
     on(document, "scroll", () => activity("scroll"), passive);
     on(document, "touchmove", () => activity("scroll"), passive);
@@ -723,20 +724,22 @@ function createCollector() {
         const next = routeOf(event.destination.url);
         // The route drops ids, so two threads look alike: compare the real paths.
         if (new URL(event.destination.url, location.origin).pathname === location.pathname) return;
-        watchSettle(next.thread ? "thread-switch" : "page", next.route);
+        // The thread's rows carry its id as a prefix. The id stays in the page: the line keeps only the stripped route.
+        const id = /\/(thr_[a-z0-9]+)/i.exec(event.destination.url)?.[1];
+        const arrived = id ? () => document.querySelector(`[data-timeline-row-id^="${id}:"]`) != null : undefined;
+        watchSettle(next.thread ? "thread-switch" : "page", next.route, { arrived });
       });
       nav.addEventListener("navigate", onNavigate);
       cleanups.push(() => nav.removeEventListener("navigate", onNavigate));
     }
 
-    // The right panel opening: its size goes from 0 to something. The browser filters by attribute, so this costs nothing otherwise.
+    // The right panel opening. The browser filters by attribute, so this costs nothing otherwise.
     const panels = new MutationObserver(
       timed((records) => {
         for (const r of records) {
-          if (r.attributeName !== "data-panel-size" || !(r.target instanceof Element)) continue;
-          const before = r.oldValue;
-          const after = r.target.getAttribute("data-panel-size");
-          if ((before === "0" || before == null) && after && after !== "0" && r.target.id.startsWith("thread-detail-secondary-panel")) watchSettle("panel-open", routeOf(location.href).route);
+          if (!(r.target instanceof Element)) continue;
+          // Timed from the click or key that asked for it. A panel nobody asked for (an agent opening a file) is not timed.
+          if (panelOpened(r.target.id, r.oldValue, r.target.getAttribute("data-panel-size")) && performance.now() - pressed < PRESS_MS) watchSettle("panel-open", routeOf(location.href).route, { from: pressed });
         }
       }),
     );
@@ -829,7 +832,6 @@ function createCollector() {
       window: live,
       queued: [...queued, ...slowCandidates],
       css,
-      cssScope: cssScope ?? null,
       startPluginMs,
       startSettled,
       startCapped,

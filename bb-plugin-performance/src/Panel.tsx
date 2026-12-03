@@ -8,9 +8,6 @@ import {
   CALL_KINDS,
   coreKinds,
   CORE,
-  heapSlope,
-  measures,
-  mergeWindows,
   pluginRows,
   pluginSeries,
   series,
@@ -30,7 +27,6 @@ import {
   type ProbeLine,
   type ServerLine,
   type SlowLine,
-  type StartLine,
   type WindowLine,
   phaseBound,
   splitWords,
@@ -40,14 +36,10 @@ import { Bars, Chart, clock, hueOf, Gauge, HistChart, Meter, Scatter, shareParts
 import { useOptions } from "./options";
 import { buildReport, type ReportPlugin } from "./report";
 import { isAway } from "./page";
+import { compute, fmt, RANGES } from "./head";
 
 // The element name is built in two pieces: `bb plugin build` would read the bare word as a utility class (see AGENTS.md).
 const Grid = ("tab" + "le") as unknown as ElementType;
-
-const RANGES = [
-  { id: "15m", label: "15 minutes", ms: 15 * 60_000 },
-  { id: "1h", label: "1 hour", ms: 60 * 60_000 },
-] as const;
 
 const POLL_MS = 5000;
 
@@ -93,53 +85,10 @@ function useSnapshot() {
 
 const key = (l: Line) => `${l.kind}:${l.t}:${"session" in l ? l.session : ""}`;
 
-function fmt(value: number | null, unit: Measure["unit"]): string {
-  if (value == null) return "no data";
-  const shown = Math.abs(value) >= 100 ? Math.round(value) : Math.round(value * 10) / 10;
-  return `${shown} ${unit}`;
-}
-
 function signed(value: number | null, unit: Measure["unit"]): string {
   if (value == null) return "";
   const shown = Math.abs(value) >= 100 ? Math.round(value) : Math.round(value * 10) / 10;
   return `${shown > 0 ? "+" : ""}${shown} ${unit}`;
-}
-
-/** The figures the dashboard and the badge both read from a set of lines. */
-export function compute(lines: Line[], heap: { t: number; mb: number }[], now: number, rangeMs: number) {
-  const inRange = lines.filter((l) => l.t >= now - rangeMs);
-  const windows = inRange.filter((l): l is WindowLine => l.kind === "window");
-  const navs = inRange.filter((l): l is NavLine => l.kind === "nav");
-  // Lines written before `quietMs` existed measured the end of the last long frame, not this: they are left out.
-  const start = [...lines].reverse().find((l): l is StartLine => l.kind === "start" && l.quietMs != null);
-  const merged = mergeWindows(windows);
-  const rows = measures(
-    merged,
-    {
-      // A switch still changing at the cap is a floor, not a measure.
-      switches: navs.filter((n) => n.what === "thread-switch" && n.settled).map((n) => n.ms),
-      panels: navs.filter((n) => n.what === "panel-open" && n.settled).map((n) => n.ms),
-    },
-    { settled: start && start.settled > 0 ? start.settled : null, capped: start?.capped },
-    heapSlope(heap),
-  );
-  return { inRange, windows, merged, rows, navs, start };
-}
-
-/** The nav badge: the biggest gap as a multiple of its target, from what this page has already sent. */
-export function useBadge() {
-  const [, bump] = useState(0);
-  useEffect(() => collector.onFlush(() => bump((n) => n + 1)), []);
-  const live = collector.getLive();
-  const { rows } = compute(collector.getHistory(), live.heap, Date.now(), RANGES[0].ms);
-  const worst = worstGap(rows);
-  if (!worst || worst.value == null) return null;
-  const ratio = worst.value / worst.target;
-  return {
-    text: `${ratio >= 10 ? Math.round(ratio) : Math.round(ratio * 10) / 10}×`,
-    tone: ratio > 2 ? ("critical" as const) : ("warning" as const),
-    label: `${worst.label}: ${fmt(worst.value, worst.unit)}, target ${worst.target} ${worst.unit}`,
-  };
 }
 
 const toneOfMs = (ms: number): Mark["tone"] => (ms >= 250 ? "bad" : ms >= 100 ? "warn" : "good");
@@ -382,7 +331,7 @@ function PluginTable({ rows, probe, detail }: { rows: PluginRow[]; probe: ProbeL
                 {cell(r.cssRules == null ? "" : `${r.cssRules} rules`, r.cssRules == null ? null : <Meter value={r.cssRules} max={peak.css} tone={r.cssRules >= CSS_RULE_FLAG ? "warn" : "none"} mark={CSS_RULE_FLAG} />)}
                 {cell(probed == null ? "" : `${probed} ms`, probed ? <Meter value={probed} max={peak.probe} tone={probed >= 5 ? "warn" : "none"} /> : null)}
                 {cell(`${r.handlerCalls || ""}${r.handlerErrors ? ` (${r.handlerErrors} failed)` : ""}`, r.handlerCalls ? <Meter value={r.handlerCalls} max={peak.calls} tone={r.handlerErrors ? "bad" : "none"} /> : null)}
-                {cell(r.workerRssMB == null ? "" : `${Math.round(r.workerRssMB)} MB${r.workerCpuPct ? ` · ${r.workerCpuPct}%` : ""}`, r.workerRssMB == null ? null : <Meter value={r.workerRssMB} max={peak.rss} />)}
+                {cell(r.workerRssMB == null ? "" : `${Math.round(r.workerRssMB)} MB${r.workerCpuPct ? ` · ${Math.round(r.workerCpuPct * 10) / 10}%` : ""}`, r.workerRssMB == null ? null : <Meter value={r.workerRssMB} max={peak.rss} />)}
               </tr>
               {isOpen && (
                 <tr className="perf-detail-row">
@@ -451,7 +400,7 @@ function PluginDetail({ row, merged, windows, slows, live, probe, words, now, ra
         {fact("Version", info?.version ?? "unknown")}
         {fact("Script in slow frames", owner ? `${short(owner.ms)} ms in ${owner.n} frames${owner.forced ? `, ${short(owner.forced)} ms forced layout` : ""}` : "none in this period")}
         {fact("Start", row.startMs == null ? "not measured on this page load" : `${row.startMs} ms`)}
-        {fact("Bundle", bundle ? `${bytes(bundle.js)} of script` : "unknown")}
+        {fact("Bundle", bundle ? `${bytes(bundle.js)} of start-up script` : "unknown")}
         {fact("Elements it owns now", nodes == null ? "unknown" : nodes === 0 ? "none on screen" : String(nodes))}
         {fact("Page-wide CSS", row.cssRules == null ? (cssKnown ? "none" : "not counted yet") : `${row.cssRules} rules`)}
         {fact("Style recalculation", probed ? `${probed.ms} ms of one pass` : "press Probe CSS")}
@@ -702,7 +651,6 @@ function Panel() {
       rangeLabel: RANGES.find((r) => r.id === range)!.label,
       minutes: merged.visibleMs ? Math.round(merged.visibleMs / 60000) : 0,
       bb: live.bb,
-      cssScope: live.cssScope,
       rows,
       merged,
       plugins: reportPlugins,
@@ -843,13 +791,3 @@ function Panel() {
 }
 
 export default Panel;
-
-/** Header actions: send what is gathered now instead of waiting for the minute. */
-export function HeaderActions() {
-  return (
-    <button type="button" className="perf-sort perf-head-button" onClick={() => void collector.flushNow()} title="Send what is gathered so far to the server">
-      <Icon name="ArrowReloadHorizontal" />
-      Flush now
-    </button>
-  );
-}
