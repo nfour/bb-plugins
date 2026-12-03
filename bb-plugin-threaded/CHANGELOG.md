@@ -2,6 +2,10 @@
 
 Releases are the tags `threaded/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.1.2 (2026-12-03)
+
+- Recent order, row ages and Activity Fade now use BB's own record of when each thread last changed status. Opening a thread still doesn't count as activity. Page loads do less work, and the plugin no longer keeps its own copy of these times.
+
 ## 0.1.1 (2026-12-03)
 
 - Needs BB 0.51 or later.
