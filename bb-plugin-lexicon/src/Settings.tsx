@@ -51,7 +51,11 @@ const ago = (at: number) => {
 };
 
 /** The lexicon's page: the switches on one line, then a row for the global rules and one per project; a row opens into that project's terms. */
-export function Settings({ standalone = false }: { standalone?: boolean }) {
+/** The page in BB's settings, and as a tab of its own: BB gives a nav panel no scroller, so that one scrolls itself. */
+export const SettingsSection = () => <Settings />;
+export const SettingsTab = () => <Settings standalone />;
+
+function Settings({ standalone = false }: { standalone?: boolean }) {
   const sdk = useSdk();
   const rpc = useRpc<typeof rpcContract>();
   const options = useOptions();

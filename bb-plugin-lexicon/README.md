@@ -18,6 +18,10 @@ Open Lexicon in the nav (or the plugin's settings) to see every project's terms,
 
 Click a coloured word in a reply to see which term it is: the canonical wording, its kind, what it means, its other wordings, and whose it is. Clicking an alias or an old wording says what it stands for. Links and selecting text work as usual; click elsewhere or press Escape to close the card.
 
+## Open Thinking
+
+With the Open Thinking plugin on, the thought it shows under "Working..." is coloured with the same terms, and a click on one opens the same card.
+
 ## Adding from a reply
 
 Select words in an assistant reply and choose "Add to lexicon" (it is also on each message's action bar). Add them as a new term of a kind, or as another wording of a term the project already has.

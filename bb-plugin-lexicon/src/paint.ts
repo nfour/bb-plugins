@@ -22,6 +22,12 @@ import { joinChunks, locate, outermost, type Chunk } from "./spans.ts";
 
 const ITEMS = "[data-timeline-items]";
 const ROW = "[data-timeline-row-id]";
+/**
+ * Texts outside the rows that are painted like a reply: the thought Open Thinking shows under "Working...",
+ * a plain element in the timeline's tail that its stream grows by appending words. Another plugin's class name:
+ * if Open Thinking renames it, this stops matching and the thought is simply left plain.
+ */
+const EXTRA = ".open-thinking-box-text";
 /** Rows of the agent's words, and with `paintPrompts` the reader's too; tool and turn rows carry other text. */
 const REPLY_ROW = /:assistant[-:]/;
 const PROMPT_ROW = /:user[-:]/;
@@ -47,7 +53,15 @@ let engine: Engine | null = null;
 const listeners = new Set<(threads: readonly string[]) => void>();
 
 /** A timeline row's thread: its id starts with the thread's. */
-const threadOf = (row: Element): string => (row.getAttribute("data-timeline-row-id") ?? "").split(":", 1)[0]!;
+const threadOf = (row: Element): string => {
+  if (!row.matches(EXTRA)) return (row.getAttribute("data-timeline-row-id") ?? "").split(":", 1)[0]!;
+  // Not a row: the thread is the one whose rows share its scroller.
+  const first = row.closest("[data-page-scroll-viewport]")?.querySelector(ROW);
+  return first ? threadOf(first) : "";
+};
+
+/** The surface a node is part of: a timeline row, or a text of another plugin that is painted like one. */
+const surfaceOf = (node: Element): Element | null => node.closest(ROW) ?? node.closest(EXTRA);
 
 /** The lexicon to paint `threadId`'s rows with, or null for none. */
 export function setLexicon(threadId: string, next: Matcher | null): void {
@@ -113,6 +127,8 @@ class Engine {
   /** The ranges each row holds and the paragraph each was found in, to take them out again. */
   private readonly painted = new Map<Element, Held[]>();
   private readonly roots = new Map<Element, MutationObserver>();
+  /** The `EXTRA` texts on the page, each with its own observer. */
+  private readonly extras = new Map<Element, MutationObserver>();
   /** Rows to repaint and, for each, the paragraphs that changed (the row itself: all of it). */
   private readonly dirty = new Map<Element, Set<Element>>();
   private frame = 0;
@@ -137,7 +153,7 @@ class Engine {
   private readonly click = (event: MouseEvent): void => {
     if (event.button !== 0 || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target instanceof Element ? event.target : null;
-    const row = target?.closest(ROW);
+    const row = target && surfaceOf(target);
     const held = row && this.painted.get(row);
     if (!target || !held || target.closest(INTERACTIVE) || !window.getSelection()?.isCollapsed) return;
     const at = held.find(({ range }) => [...range.getClientRects()].some((r) => event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom));
@@ -178,11 +194,12 @@ class Engine {
     for (const row of [...this.painted.keys()]) if (threadId === undefined || threadOf(row) === threadId) this.unpaint(row);
     this.scan();
     for (const root of this.roots.keys()) for (const row of root.querySelectorAll(ROW)) if (threadId === undefined || threadOf(row) === threadId) this.mark(row);
+    for (const extra of this.extras.keys()) if (threadId === undefined || threadOf(extra) === threadId) this.mark(extra);
   }
 
   private wordsRow(row: Element): boolean {
     const id = row.getAttribute("data-timeline-row-id") ?? "";
-    return REPLY_ROW.test(id) || (prompts && PROMPT_ROW.test(id));
+    return row.matches(EXTRA) || REPLY_ROW.test(id) || (prompts && PROMPT_ROW.test(id));
   }
 
   dispose(): void {
@@ -192,8 +209,9 @@ class Engine {
     window.clearInterval(this.timer);
     cancelAnimationFrame(this.frame);
     window.clearTimeout(this.wait);
-    for (const observer of this.roots.values()) observer.disconnect();
+    for (const observer of [...this.roots.values(), ...this.extras.values()]) observer.disconnect();
     this.roots.clear();
+    this.extras.clear();
     this.dirty.clear();
     this.seen = "";
     for (const name of this.highlights.keys()) CSS.highlights.delete(name);
@@ -211,6 +229,12 @@ class Engine {
       this.roots.delete(root);
       this.sweep();
     }
+    for (const [extra, observer] of this.extras) {
+      if (extra.isConnected) continue;
+      observer.disconnect();
+      this.extras.delete(extra);
+      this.sweep();
+    }
     const threads = this.threads();
     const key = threads.join(" ");
     if (key !== this.seen) {
@@ -225,7 +249,17 @@ class Engine {
       this.roots.set(root, observer);
       for (const row of root.querySelectorAll(ROW)) this.mark(row);
     }
-    if (this.stats) this.stats.roots = this.roots.size;
+    for (const extra of document.querySelectorAll(EXTRA)) {
+      if (this.extras.has(extra)) continue;
+      const observer = new MutationObserver((records) => {
+        this.mark(extra);
+        if (records.some((record) => record.removedNodes.length)) this.sweep();
+      });
+      observer.observe(extra, { childList: true, characterData: true, subtree: true });
+      this.extras.set(extra, observer);
+      this.mark(extra);
+    }
+    if (this.stats) this.stats.roots = this.roots.size + this.extras.size;
   }
 
   private observe(root: Element, records: MutationRecord[]): void {
@@ -252,7 +286,7 @@ class Engine {
   /** Marks the paragraph `node` is in (or `paragraph` itself) dirty; a change in code fences or a control is never painted, so it is not even marked. */
   private markAt(node: Node, paragraph?: Element): void {
     const at = node instanceof Element ? node : node.parentElement;
-    const row = at?.closest(ROW);
+    const row = at && surfaceOf(at);
     if (!row || at!.closest(SKIPPED_SELECTOR)) return;
     const para = paragraph ?? at!.closest(BREAKS);
     this.mark(row, para && row.contains(para) ? para : row);

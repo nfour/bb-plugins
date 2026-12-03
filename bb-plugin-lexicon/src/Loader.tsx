@@ -1,6 +1,6 @@
 import { tabAway } from "./tab.ts";
 import { useEffect, useRef, useState } from "react";
-import { useRealtime, useRealtimeConnectionState, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
+import { experimental_useThread as useThread, useRealtime, useRealtimeConnectionState, useRpc } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
 import { compile, type Entry, type Kind, type Matcher } from "./lexicon.ts";
 import { kindsOn, useOptions } from "./options";
@@ -42,21 +42,19 @@ function useThreads(): readonly string[] {
 }
 
 /**
- * Renders nothing. A content script has no React, so this overlay, mounted on
- * every page, reads the settings and each open thread's lexicon and hands them
- * to the painter (src/paint.ts) through module functions; both are in one
- * bundle. Each pane's thread has its own lexicon, from its own environment, and
- * a thread whose lexicon is not known yet is left unpainted. Until the saved
- * settings arrive the plugin is on, its default.
+ * Renders nothing but one `Pane` per thread with a timeline on the page. A
+ * content script has no React, so this overlay, mounted on every page, reads the
+ * settings and each open thread's lexicon and hands them to the painter
+ * (src/paint.ts) through module functions; both are in one bundle. Each pane's
+ * thread has its own lexicon, from its own environment, and a thread whose
+ * lexicon is not known yet is left unpainted. Until the saved settings arrive
+ * the plugin is on, its default.
  */
 export function Loader() {
   const options = useOptions();
   const { enabled, symbols, paintPrompts } = options;
   const kindsKey = kindsOn(options).join(",");
-  const rpc = useRpc<typeof rpcContract>();
-  const sdk = useSdk();
   const threads = useThreads();
-  const key = threads.join(" ");
 
   useRealtime(CHANGED, (payload) => {
     const signal = readChanged(payload);
@@ -79,85 +77,73 @@ export function Loader() {
     setPrompts(paintPrompts);
   }, [paintPrompts]);
 
+  return enabled ? threads.map((threadId) => <Pane key={threadId} threadId={threadId} symbols={symbols} kindsKey={kindsKey} />) : null;
+}
+
+/** One thread's lexicon: read for its environment, handed to the painter, taken back when the pane goes. */
+function Pane({ threadId, symbols, kindsKey }: { threadId: string; symbols: boolean; kindsKey: string }) {
+  const rpc = useRpc<typeof rpcContract>();
+  const environmentId = useThread(threadId).thread?.environmentId ?? null;
+
   useEffect(() => {
-    if (!enabled) return;
+    if (!environmentId) return;
     const kinds = new Set(kindsKey.split(",").filter(Boolean) as Kind[]);
-    const stops = threads.map((threadId) => {
-      let disposed = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let stopWake = () => {};
-      const controller = new AbortController();
-      const run = async () => {
-        let environmentId: string | null;
-        try {
-          environmentId = (await sdk.threads.get({ threadId, signal: controller.signal })).environmentId ?? null;
-        } catch {
-          return;
+    const held = cache.get(environmentId);
+    let known: string | undefined = held?.revision;
+    let projectId: string | null = null;
+    if (held) setLexicon(threadId, matcherOf(held.entries, kinds));
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Nothing is read while the tab is in the background; coming back reads once.
+    let sleeping = false;
+    let reading = false;
+    let again = false;
+    const read = async () => {
+      if (disposed) return;
+      clearTimeout(timer);
+      sleeping = tabAway();
+      if (sleeping) return;
+      // A signal during a read asks for one more read after it, so none is lost.
+      if (reading) {
+        again = true;
+        return;
+      }
+      reading = true;
+      try {
+        const answer = await rpc.call("lexicon", known === undefined ? { environmentId, symbols } : { environmentId, known, symbols });
+        if (disposed) return;
+        projectId = answer.projectId;
+        if (!answer.unchanged) {
+          known = answer.revision;
+          remember(environmentId, answer.revision, answer.entries);
+          setLexicon(threadId, matcherOf(answer.entries, kinds));
         }
-        if (disposed || !environmentId) return;
-        const held = cache.get(environmentId);
-        let known: string | undefined = held?.revision;
-        let projectId: string | null = null;
-        if (held) setLexicon(threadId, matcherOf(held.entries, kinds));
-        // Nothing is read while the tab is in the background; coming back reads once.
-        let sleeping = false;
-        let reading = false;
-        let again = false;
-        const read = async () => {
-          if (disposed) return;
-          clearTimeout(timer);
-          sleeping = tabAway();
-          if (sleeping) return;
-          // A signal during a read asks for one more read after it, so none is lost.
-          if (reading) {
-            again = true;
-            return;
-          }
-          reading = true;
-          try {
-            const answer = await rpc.call("lexicon", known === undefined ? { environmentId, symbols } : { environmentId, known, symbols });
-            if (disposed) return;
-            projectId = answer.projectId;
-            if (!answer.unchanged) {
-              known = answer.revision;
-              remember(environmentId, answer.revision, answer.entries);
-              setLexicon(threadId, matcherOf(answer.entries, kinds));
-            }
-          } catch {
-            // The next signal or safety read tries again.
-          }
-          reading = false;
-          if (again) {
-            again = false;
-            void read();
-          } else if (!disposed) timer = setTimeout(read, SAFETY_MS);
-        };
-        const nudge = (signal: Changed | null) => {
-          if (signal === null || projectId === null || concerns(signal, projectId)) void read();
-        };
-        panes.add(nudge);
-        const wake = () => {
-          if (!tabAway() && sleeping) void read();
-        };
-        document.addEventListener("visibilitychange", wake);
-        stopWake = () => {
-          document.removeEventListener("visibilitychange", wake);
-          panes.delete(nudge);
-        };
+      } catch {
+        // The next signal or safety read tries again.
+      }
+      reading = false;
+      if (again) {
+        again = false;
         void read();
-      };
-      void run();
-      return () => {
-        stopWake();
-        disposed = true;
-        controller.abort();
-        clearTimeout(timer);
-        setLexicon(threadId, null);
-      };
-    });
-    return () => stops.forEach((stop) => stop());
-    // `key` stands for `threads`: a new array with the same threads must not restart the polls.
-  }, [rpc, sdk, enabled, symbols, kindsKey, key]);
+      } else if (!disposed) timer = setTimeout(read, SAFETY_MS);
+    };
+    const nudge = (signal: Changed | null) => {
+      if (signal === null || projectId === null || concerns(signal, projectId)) void read();
+    };
+    const wake = () => {
+      if (!tabAway() && sleeping) void read();
+    };
+    panes.add(nudge);
+    document.addEventListener("visibilitychange", wake);
+    void read();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      panes.delete(nudge);
+      document.removeEventListener("visibilitychange", wake);
+      setLexicon(threadId, null);
+    };
+  }, [rpc, threadId, environmentId, symbols, kindsKey]);
 
   return null;
 }

@@ -2,6 +2,11 @@
 
 Releases are the tags `lexicon/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## Unreleased
+
+- The thought shown by the Open Thinking plugin is coloured with the project's terms too, and its words answer a click.
+- Needs bb 0.51. Less code runs when bb starts, and a switch that fails to save from the thread menu now says so.
+
 ## 0.2.0 (2026-11-15)
 
 - A Lexicon page (a tab in the nav and a section in plugin settings): every project's terms grouped by kind, each kind collapsible and always listed, two-line rows with the meaning, counts per project, Undo last change, and a collapsible "Plugin global settings" box with a description for each switch.
