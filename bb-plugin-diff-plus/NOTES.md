@@ -1,6 +1,6 @@
 # Diff Plus: design notes
 
-A folder tree overlaid into BB's own Diff tab. BB has no slot beside the tab, so everything here finds the tab by its markup (bb-app 0.47 to 0.50.1, undocumented, can change; every selector below was found again on 0.50.1).
+A folder tree overlaid into BB's own Diff tab. BB has no slot beside the tab, so everything here finds the tab by its markup (bb-app 0.47 to 0.51.0, undocumented, can change; every selector below was found again on 0.51.0).
 
 ## Data
 
@@ -24,6 +24,14 @@ A folder tree overlaid into BB's own Diff tab. BB has no slot beside the tab, so
 
 - Still there: `[data-testid=git-diff-toolbar-layout]`, `-actions`, `-selector-slot` button, `button[aria-label="Search filenames"]` (the search input exists only while that box is open) and `Close filename search`, the list box as the toolbar wrapper's next sibling, the `filters` prop in the actions' React fiber, `[role=checkbox][aria-label^="Viewed "]`, `button[aria-label^="Expand "]`, `#thread-detail-secondary-panel` (`data-panel-size` 50.0 when open), `#thread-detail-secondary-panel-<pane id>` in a split, `[data-testid=secondary-panel-shelf]` on a phone width, `[data-split-resize-grid-root]`.
 - `experimental_usePanelTabs()` and `experimental_useAppPanel().getTabs()` do not help: called from this plugin's app overlay with the Diff panel open they return `{open: false, selectedKey: null, tabs: []}` (the overlay is not rendered inside the thread surface), and even where they work they name a tab (`kind: "plugin"`, its title) but give no element, so the markup is still needed to put the tree in the toolbar and list. Not used.
+
+## Checked on bb 0.51.0 (2026-12-03)
+
+- Live, all as on 0.50.1: the toolbar test ids and buttons, the search box, the `filters` fiber prop (4 fibers up), `[data-index]` cards and their buttons, Viewed boxes, the scope picker (our order and rows), recent commit pick and restore, split panes, the phone shelf with a Diff tab in it, dark theme. The Diff tab's code is now a lazy chunk of bb--git (`dist/chunks/DiffTab-*.js`); `<diffs-container>` is not something the plugin reads.
+- A card's button names a renamed or copied file `<old> -> <new>` (0.50.1 did too), and a card with nothing to open says `<path> has no changes to expand`; `labelPath` (`src/diff-tab.ts`, tested) reads the new path from all three.
+- Several repos in one environment: bb--git `files` prefixes each other repo's paths with its label (`<label>/<path>`, the main folder's label is empty) and the cards carry the same path, so the tree shows a repo as a folder and clicks match with no code for it. BB adds `[data-repo-header]` inside a repo's first card row. A project folder that is not git but holds repos shows only "Uncommitted changes": checked live with no changes (tree says "No changes.", the picker gets no commit rows). Not checked live with changed files in two repos.
+- Not adopted: `experimental_lazy` and `experimental_showErrorToast` exist only from 0.51 (the plugin supports 0.48 up); the tree's overlay mounts at startup anyway and the icon CSS, the bulk, would stay; errors already show where they happen (in the tree, on the picker row). `experimental_repos`: not needed, the paths arrive prefixed.
+- Later (agreed with the user, 2026-12-03): when something else makes the plugin require 0.51, replace `useEnvironmentId` (`src/Tree.tsx`, one `threads.get` per thread) with `experimental_useThread`. Not worth dropping 0.48 to 0.50 on its own.
 
 ## Recent commits (`src/Picker.tsx`, `server.ts`)
 

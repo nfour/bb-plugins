@@ -2,6 +2,10 @@
 
 Releases are the tags `diff-plus/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 1.2.4 (2026-12-03)
+
+- Clicking a renamed or copied file in the tree opens its diff, and the synced view marks follow it.
+
 ## 1.2.3 (2026-12-01)
 
 - Restores the plugin's category and search tags in the marketplace. Nothing else changed.

@@ -1,5 +1,5 @@
 // BB's Diff tab as the folder tree finds and drives it. None of this is an SDK
-// contract: it is bb-app 0.47.1's markup (checked again on 0.48.1), so a BB
+// contract: it is bb-app 0.47.1's markup (checked again up to 0.51.0), so a BB
 // update can move it, and then the tree simply does not show (findDiffTabs
 // finds nothing).
 //
@@ -218,14 +218,27 @@ export interface ListPlace {
   offset: number;
 }
 
-/** A card's path, from its open/close button ("Expand <path>" / "Collapse <path>"). */
+/**
+ * The file a card's open/close button names: "Expand <path>", "Collapse <path>",
+ * or "<path> has no changes to expand". BB writes a renamed or copied file as
+ * "<old> -> <new>" there; the tree knows it by its new path.
+ */
+export function labelPath(label: string): string | null {
+  const match = /^(?:Expand|Collapse) (.+)$/.exec(label) ?? /^(.+) has no changes to expand$/.exec(label);
+  return match?.[1]!.split(" -> ").at(-1) ?? null;
+}
+
+/** A card's open/close button. */
+const cardButton = (card: ParentNode, path: (found: string) => boolean) =>
+  [...card.querySelectorAll<HTMLElement>("button[aria-label]")].find((button) => {
+    if (button.closest(".diff-plus-tree")) return false;
+    const found = labelPath(button.getAttribute("aria-label") ?? "");
+    return found !== null && path(found);
+  });
+
 function cardPath(card: Element): string | null {
-  for (const button of card.querySelectorAll("button[aria-label]")) {
-    const label = button.getAttribute("aria-label") ?? "";
-    const match = /^(?:Expand|Collapse) (.+)$/.exec(label);
-    if (match) return match[1]!;
-  }
-  return null;
+  const button = cardButton(card, () => true);
+  return button ? labelPath(button.getAttribute("aria-label")!) : null;
 }
 
 /**
@@ -342,14 +355,8 @@ export async function restoreListPlace(tab: DiffTab, place: ListPlace, cancelled
 
 /** Opens the file's card in the list once the search has brought it in. */
 export async function expandFile(tab: DiffTab, path: string): Promise<void> {
-  const button = await waitFor(() =>
-    [...tab.list.querySelectorAll<HTMLElement>("button[aria-label]")].find((b) => {
-      if (b.closest(".diff-plus-tree")) return false;
-      const label = b.getAttribute("aria-label");
-      return label === `Expand ${path}` || label === `Collapse ${path}`;
-    }),
-  );
-  if (button?.getAttribute("aria-label") === `Expand ${path}`) button.click();
+  const button = await waitFor(() => cardButton(tab.list, (found) => found === path));
+  if (button?.getAttribute("aria-label")?.startsWith("Expand ")) button.click();
 }
 
 /**
