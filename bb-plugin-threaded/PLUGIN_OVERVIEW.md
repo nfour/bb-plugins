@@ -14,7 +14,7 @@ More is coming. [Send an idea or report a bug](https://github.com/nfour/bb-plugi
 
 ## Requirements
 
-- Requires BB 0.50 or later. Choose Threaded as the thread list in BB's settings after installing.
+- Requires BB 0.51 or later. Choose Threaded as the thread list in BB's settings after installing.
 - It relies on parts of BB's page that are not a documented interface, so a future BB release may need a plugin update.
 - Open ports need macOS or Linux with `lsof`.
 - Clean On Settle and the settling rules are off until you turn them on. Clean On Settle closes a settled thread's terminals and stops dev servers it started.

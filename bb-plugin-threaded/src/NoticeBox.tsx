@@ -1,5 +1,5 @@
 // The notifications box beside the search box: a bell with an unseen count that opens a windowed list of the whole history.
-import { openMessage } from "./Hover";
+import { openMessage, type ToThread } from "./Hover";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Markdown, experimental_useSidebarThreads, useBbNavigate, useRealtime, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
@@ -89,13 +89,13 @@ function noticeSeq(rpc: NoticeRpc, notice: Notice): Promise<number | null> {
   noticeSeqs.set(notice.id, asked);
   return asked;
 }
-async function openNoticeAt(rpc: NoticeRpc, toThread: (id: string) => void, notice: Notice | undefined) {
+async function openNoticeAt(rpc: NoticeRpc, toThread: ToThread, notice: Notice | undefined) {
   const threadId = notice?.threadId;
   if (!notice || !threadId || !store.getThread(threadId)) return;
   setTip(null);
   const seq = await Promise.race([noticeSeq(rpc, notice), new Promise<null>((done) => setTimeout(() => done(null), JUMP_WAIT))]);
   if (seq === null) toThread(threadId);
-  else openMessage(threadId, `#msg=${seq}`, toThread);
+  else openMessage(threadId, seq, toThread);
 }
 const subscribeTip = (listener: () => void) => {
   tipListeners.add(listener);

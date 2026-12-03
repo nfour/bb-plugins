@@ -7,7 +7,7 @@ import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, u
 import { createPortal } from "react-dom";
 import { experimental_Icon as Icon, useBbNavigate, useRealtime, useRpc, useSettings, type PluginSidebarProject, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { aimsAtCard, cardLeft, cardTop, childEdge, childrenOf, contextLabel, contextShare, workStamp, messageHref, refreshStamp, shortCount, shortPath, startGlide } from "./hoverInfo";
+import { aimsAtCard, cardLeft, cardTop, childEdge, childrenOf, contextLabel, contextShare, workStamp, refreshStamp, shortCount, shortPath, startGlide } from "./hoverInfo";
 import { ageLabel, statusWord, threadFoldKey, titleColors } from "./layout";
 import { CardList } from "./List";
 import { CLEAN_CHANNEL, FULL_EXTRA, MAX_WORK_ENVIRONMENTS, readBoolean, readChoice, readNumber, type BooleanKey, type CleanNotice, readText } from "./shared";
@@ -465,41 +465,10 @@ function openFullMenu(id: string, x: number, y: number) {
 }
 
 const MAX_PARENTS = 3;
-let linkCount = 0;
-
-/** How long BB gets to open the thread before the jump to its message is dropped. */
-const OPEN_WAIT = 1500;
-
-/**
- * Opens the thread through BB, so its history loads as on any other open, then moves to the message with BB's own link.
- * A counter makes each click a new address, so the same message scrolls again.
- */
-export function openMessage(threadId: string, href: string, toThread: (id: string) => void) {
-  const go = ++linkCount;
-  const hash = `${href.slice(href.indexOf("#"))}&go=${go}`;
-  const here = () => location.pathname.endsWith(`/threads/${encodeURIComponent(threadId)}`);
-  const key = () => Math.random().toString(36).slice(2, 10);
-  const address = () => `${location.pathname}${location.search}${hash}`;
-  const announce = (state: unknown) => dispatchEvent(new PopStateEvent("popstate", { state }));
-  if (here()) {
-    const state = { usr: null, key: key(), idx: (history.state?.idx ?? 0) + 1 };
-    history.pushState(state, "", address());
-    return announce(state);
-  }
-  toThread(threadId);
-  const started = performance.now();
-  const land = () => {
-    if (go !== linkCount || performance.now() - started > OPEN_WAIT) return;
-    if (!here()) return void requestAnimationFrame(land);
-    // In place of the entry BB just added, so Back returns to the thread the click came from.
-    requestAnimationFrame(() => {
-      if (go !== linkCount || !here()) return;
-      const state = { ...history.state, key: key() };
-      history.replaceState(state, "", address());
-      announce(state);
-    });
-  };
-  requestAnimationFrame(land);
+/** BB opens the thread and scrolls to the message; Back returns to where the click came from. */
+export type ToThread = (threadId: string, options?: { split?: boolean; messageSeq?: number }) => void;
+export function openMessage(threadId: string, seq: number, toThread: ToThread) {
+  toThread(threadId, { messageSeq: seq });
 }
 
 function Card({ store, thread: opened, projects, spot, pin, nested }: { store: Store<Thread>; thread: Thread; projects: readonly PluginSidebarProject[]; spot: Open; nested?: boolean; pin?: Pinned }) {
@@ -585,7 +554,7 @@ function Card({ store, thread: opened, projects, spot, pin, nested }: { store: S
     // Selecting text in a message is not a click on it.
     if (getSelection()?.toString()) return;
     dismiss();
-    openMessage(id, messageHref(thread.projectId, id, seq, project?.isPersonal ?? false), navigate.toThread);
+    openMessage(id, seq, navigate.toThread);
   };
   const copy = (name: string, text: string) => {
     void navigator.clipboard.writeText(text).then(() => setCopied(name), () => undefined);

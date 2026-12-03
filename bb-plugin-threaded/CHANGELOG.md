@@ -2,6 +2,11 @@
 
 Releases are the tags `threaded/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.1.1 (2026-12-03)
+
+- Needs BB 0.51 or later.
+- Clicking a message in a hover card or a notification opens the thread at that message instead of at its end.
+
 ## 0.1.0 (2026-11-30)
 
 - First version of Threaded, built to be the most feature rich, most performant and most configurable sidebar for BB: a thread list by project, with Pinned, Active and Settled sections per project, Super Pins above every project, a Needs You section, and child threads nested under their parents.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tooltipPlace, workingFacts, PIN_PUSH, pushedX, WORK_STEP, workStamp, tipPlace, agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childEdge, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath, clampPin, messageHref } from "./hoverInfo.ts";
+import { tooltipPlace, workingFacts, PIN_PUSH, pushedX, WORK_STEP, workStamp, tipPlace, agentName, aimsAtCard, ancestorsOf, cardLeft, cardTop, childEdge, childrenOf, refreshStamp, REFRESH_STEP, contextLabel, modelName, readDetails, shortCount, shortPath, contextShare, workingPath, clampPin } from "./hoverInfo.ts";
 
 test("the card touches the sidebar and stays on a narrow screen", () => {
   assert.equal(cardLeft(320, 440, 1400), 320);
@@ -135,11 +135,6 @@ test("a kept card's title bar stays reachable", () => {
   assert.deepEqual(clampPin(100, -30, 460, 1400, 900), { x: 100, y: 0 });
   assert.deepEqual(clampPin(5000, 5000, 460, 1400, 900), { x: 1360, y: 872 });
   assert.deepEqual(clampPin(-5000, 10, 460, 1400, 900), { x: -420, y: 10 });
-});
-
-test("a message link is BB's own address", () => {
-  assert.equal(messageHref("proj_a", "thr_b", 42, false), "/projects/proj_a/threads/thr_b#msg=42");
-  assert.equal(messageHref("proj_personal", "thr_b", 0, true), "/threads/thr_b#msg=0");
 });
 
 test("the full message opens on the side with room", () => {

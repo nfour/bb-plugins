@@ -196,13 +196,6 @@ export const pinPlace = (x: number, y: number) => ({
   top: `min(${y}px, calc(100vh - ${PIN_BAR}px))`,
 });
 
-/** The address of one message in a thread, BB's own message link. */
-export function messageHref(projectId: string, threadId: string, seq: number, isPersonal: boolean) {
-  const thread = encodeURIComponent(threadId);
-  const path = isPersonal ? `/threads/${thread}` : `/projects/${encodeURIComponent(projectId)}/threads/${thread}`;
-  return `${path}#msg=${seq}`;
-}
-
 type Box = { left: number; right: number };
 const TIP_GAP = 4;
 const TIP_MARGIN = 8;
