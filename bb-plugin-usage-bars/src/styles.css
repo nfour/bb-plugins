@@ -1,0 +1,33 @@
+/*
+ * The icon carries BB's glyph and, once there is usage, the bars. Only BB's Provider usage footer button shows the
+ * bars; anywhere else the bars group is not drawn and the glyph stays. Every rule that shows them starts from that
+ * button's data-footer-item, so nothing here is matched page-wide.
+ */
+.usage-bars-bars {
+  display: none;
+}
+
+[data-footer-item="plugin:bb--provider-usage/usage"] > button svg[data-usage-bars] .usage-bars-glyph {
+  display: none;
+}
+
+[data-footer-item="plugin:bb--provider-usage/usage"] > button svg[data-usage-bars] .usage-bars-bars {
+  display: inline;
+}
+
+/* The button dims its icon to 80%; the bars need the full ink to read at 16px. */
+[data-footer-item="plugin:bb--provider-usage/usage"] > button > [data-icon-root]:has(> svg[data-usage-bars]) {
+  opacity: 1;
+}
+
+.usage-bars-track {
+  fill: color-mix(in oklab, currentColor 22%, transparent);
+}
+
+/* The fill's gradient stops (model.ts STOPS: 33, 50, 66, 98%). The 0% stop is the theme's ink: white in the dark theme. */
+.usage-bars-bars {
+  --usage-bars-stop-0: light-dark(currentColor, #ffffff);
+  --usage-bars-stop-1: light-dark(#d97706, #fbbf24);
+  --usage-bars-stop-2: light-dark(#ea580c, #fb923c);
+  --usage-bars-stop-3: light-dark(#dc2626, #f87171);
+}
