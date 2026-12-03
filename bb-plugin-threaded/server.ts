@@ -19,8 +19,6 @@ import { decidePolicy, readPullRequest, type PolicyPullRequest, type PolicyRules
 import { readFiled, readFolderList, readPins, mergeFold, expandParent, mergeSettled, mergeSuper, readFolds, readOrder, readProjects, readSectionConfig, readSettled } from "./src/saved";
 import { empty, nothing, record, schema, trusted } from "./src/schema";
 import { createFinished } from "./src/finishedServer";
-import { createWorked } from "./src/workedServer";
-import { MAX_WORKED_LOOKUPS, type Worked } from "./src/worked";
 import type { Finished } from "./src/finished";
 import { BUSY_STATUSES, type ThreadMessage, MAX_WORK_ENVIRONMENTS, type ThreadWork, readBoolean as settingOn, readNumber as settingNumber, STRING_KEYS, isTextValue, type TextKey } from "./src/shared";
 import { readDetails } from "./src/hoverInfo";
@@ -42,12 +40,6 @@ const idInput = schema((value) => {
   const { id } = record(value);
   if (!isId(id)) throw new Error("Expected a thread id");
   return { id };
-});
-
-const idsInput = schema((value) => {
-  const { ids } = record(value);
-  if (!Array.isArray(ids)) throw new Error("Expected thread ids");
-  return { ids: ids.filter(isId).slice(0, MAX_WORKED_LOOKUPS * 4) as string[] };
 });
 
 const sectionsInput = schema((value) => {
@@ -244,7 +236,6 @@ export const rpcContract = defineRpcContract({
   },
   notices_seen: { input: empty, output: nothing },
   finished_list: { input: empty, output: trusted<Finished>() },
-  worked_list: { input: idsInput, output: trusted<Worked>() },
   finished_seen: { input: idInput, output: nothing },
   finished_opened: { input: idInput, output: trusted<boolean>() },
   notice_seq: {
@@ -326,7 +317,8 @@ export default async function plugin(bb: BbPluginApi) {
   const publish = (change: Change) => bb.realtime.publish(CHANNEL, change);
   const limits = createLimits(bb);
   const finished = createFinished(bb, async () => (await settings.get() as Record<string, unknown>).finishedUnread !== false);
-  const worked = createWorked(bb);
+  // Turn times came from kv key `worked` before bb 0.51 reported `experimental_statusChangedAt`; nothing reads it now.
+  void bb.storage.kv.delete("worked").catch(() => undefined);
   const ports = createPorts(bb, async () => (await settings.get() as Record<string, unknown>).showPorts !== false);
 
   // A thread that is gone takes its saved fold, Super Pin and settle with it, so they never fill the limits.
@@ -1064,7 +1056,6 @@ export default async function plugin(bb: BbPluginApi) {
         return null;
       }),
     finished_list: () => finished.list(),
-    worked_list: ({ ids }) => worked.list(ids),
     finished_opened: ({ id }) => finished.opened(id),
     finished_seen: async ({ id }) => {
       await finished.seen(id);

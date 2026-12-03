@@ -140,7 +140,7 @@ A project title outside the list's own header is always `ProjectName` (`src/Item
 
 ## Last activity times
 
-BB moves `updatedAt` whenever a thread is opened (it then equals `lastReadAt`), so ages read from it go stale-young. `src/worked.ts` (`activityAt`: newest of last turn, attention, an update that is not a read, creation) and `src/workedServer.ts` (kv `worked`, set on `thread.active`/`thread.idle`, a thread never seen is looked up once by its last turn event; RPC `worked_list {ids}`, realtime `threaded-worked`). Row ages, Activity Fade and the hover card time all use `activityAt`.
+BB moves `updatedAt` whenever a thread is opened (it then equals `lastReadAt`), so ages read from it go stale-young. `src/activity.ts` (`activityAt`: newest of bb 0.51's `experimental_statusChangedAt`, attention, an update that is not a read, creation) is what row ages, Recent order, Activity Fade and the hover card time use. It replaced Threaded's own turn-time store (kv `worked`, RPC `worked_list`), which the backend deletes on start: on the user's 280 threads bb's value matched the stored one for all but 26 weeks-old threads, and the Recent top 15 was identical.
 
 ## Settings page
 
@@ -152,11 +152,10 @@ Every settings tab draws its group twice, as a Behavior box (what Threaded does)
 
 ## Durability (release review, 2026-11-25)
 
-- Every backend write chain (`serial` in `server.ts`, `write` in `src/workedServer.ts`, `change` in `src/finishedServer.ts`) runs the next write after a failed one; memory takes a value only after kv holds it.
-- Capped maps (`worked`, `finished`, `settled`, `folds`) keep the newest past their cap; a removed or archived thread's fold, Super Pin, settle and turn time are forgotten.
+- Every backend write chain (`serial` in `server.ts`, `change` in `src/finishedServer.ts`) runs the next write after a failed one; memory takes a value only after kv holds it.
+- Capped maps (`finished`, `settled`, `folds`) keep the newest past their cap; a removed or archived thread's fold, Super Pin and settle are forgotten.
 - bb calls inside the write queue give up after `BB_CALL_WAIT` (15 s), so one hung call cannot hold later saves.
 - The page retries a failed `state` read (1 s, doubling to 30 s) and refuses drags and Alt-arrow moves until it has arrived, so an empty screen order is never written over the saved one.
-- Turn times: `worked_list` answers with what is known at once and pushes looked-up times in batches of 40 (`{ times }` on `threaded-worked`); a turn's start is not pushed.
 - Ports: a machine whose scan fails with "needs macOS or Linux" or ENOENT is not asked again until the backend restarts; Look Again waits for the scan already running.
 - A failed settings save shows "Could not save" in the panel header for 4 s (`noteSaveFailure`, `SaveNote` in `src/panelControls.tsx`).
 - Rules (auto-settle, auto-collapse) run 30 s after a thread goes idle, is archived or is settled by hand, at most once per 10 minutes, plus one daily cron (`rules`, 04:17). Port scans are at least 10 s apart.

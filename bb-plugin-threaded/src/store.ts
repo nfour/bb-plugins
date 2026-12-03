@@ -2,7 +2,7 @@
 // last one by identity and wakes only the listeners of the ids that changed. The layout is rebuilt only when
 // a changed field is one it depends on.
 import { applyChange, mergeFold } from "./saved.ts";
-import { activityAt } from "./worked.ts";
+import { activityAt } from "./activity.ts";
 import { BUSY_STATUSES, EMPTY_STATE, type Change, type SavedState, type LimitChange, type PortChange, type RowPort, type ThreadLimit } from "./shared.ts";
 
 /** What the store needs of a bb thread. */
@@ -17,8 +17,8 @@ export type StoreThread = {
   providerId?: string;
   updatedAt?: number;
   lastReadAt?: number | null;
-  /** Added by Threaded: when it last started or finished a turn (`worked.ts`). */
-  workedAt?: number;
+  /** bb 0.51: the thread's last status change; reading and renaming do not move it (`activity.ts`). */
+  experimental_statusChangedAt?: number;
   isUnread?: boolean;
   /** Marked unread by Threaded: its turn ended since the reader last opened it (`finished.ts`). */
   finished?: boolean;

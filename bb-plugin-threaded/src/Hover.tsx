@@ -1,6 +1,6 @@
 // The hover card and the card a kept one is drawn from. Its listeners sit on the list; a timer runs only while the
 // pointer is deciding between a row and the card. Rows and actions are arranged in `cardLayout.ts`.
-import { activityAt } from "./worked";
+import { activityAt } from "./activity";
 import { ThreadStatus } from "./Spinner";
 import { CARD_ACTIONS, CARD_ROWS, readCardOff, readCardOrder, type CardAction, type CardRow } from "./cardLayout";
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type Context, type CSSProperties, type MouseEvent, Fragment, type ReactNode } from "react";

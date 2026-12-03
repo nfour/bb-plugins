@@ -2,7 +2,6 @@ import { useTooltips } from "./tooltip";
 import { demoThreads, getDemoUntil, subscribeDemo } from "./demo";
 import { attachAges } from "./ages";
 import { applyFinished, FINISHED_CHANNEL, markFinished, type Finished, type FinishedChange } from "./finished";
-import { applyWorkedPush, markWorked, WORKED_CHANNEL, type Worked, type WorkedPush } from "./worked";
 import { PHASE_KEYS, applyPhaseValues } from "./phaseLook";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
@@ -816,20 +815,6 @@ function useFinished(activeThreadId: string | null | undefined): Finished | null
   return useMemo(() => (!on ? null : Object.keys(away).length ? { ...finished, ...away } : finished), [on, finished, away]);
 }
 
-/** When each thread last did work, from the backend; asked once per page for the threads it has. */
-function useWorked(ids: readonly string[]): Worked {
-  const rpc = useRpc<typeof rpcContract>();
-  const [worked, setWorked] = useState<Worked>({});
-  const asked = useRef(false);
-  useEffect(() => {
-    if (asked.current || ids.length === 0) return;
-    asked.current = true;
-    rpc.call("worked_list", { ids: [...ids] }).then((list) => setWorked((current) => applyWorkedPush(current, { times: list })), () => (asked.current = false));
-  }, [ids, rpc]);
-  useRealtime(WORKED_CHANNEL, (payload) => setWorked((current) => applyWorkedPush(current, payload as WorkedPush)));
-  return worked;
-}
-
 /** The statuses that keep a child listed under its folded parent; null while that is off. One set per choice, so memos hold. */
 function usePeek(values: Record<string, unknown> | undefined, onKey: "peekChildren" | "peekProjects", offKey: "peekStatusesOff" | "peekProjectStatusesOff"): ReadonlySet<AttentionKind> | null {
   const on = readBoolean(values, onKey);
@@ -851,16 +836,11 @@ export function ThreadedList({ activeThreadId, onNavigate }: PluginThreadListPro
   const demo = useSyncExternalStore(subscribeDemo, getDemoUntil);
   // Animate All: the page's copy shows every thread outside Settled working until the preview ends.
   const finished = useFinished(activeThreadId);
-  // Asked once with every thread there is; threads that arrive later get their times from turn events.
-  const ids = useMemo(() => threads.map((thread) => thread.id), [threads.length > 0]);
-  const worked = useWorked(ids);
   const copies = useRef(new WeakMap<(typeof threads)[number], (typeof threads)[number]>()).current;
-  const workedCopies = useRef(new WeakMap<(typeof threads)[number], (typeof threads)[number]>()).current;
   const shown = useMemo(() => {
-    const timed = markWorked(threads, worked, workedCopies);
-    const base = demo ? demoThreads(timed, store.getSaved().settled) : timed;
+    const base = demo ? demoThreads(threads, store.getSaved().settled) : threads;
     return finished ? markFinished(base, finished, copies) : base;
-  }, [threads, demo, finished, copies, worked, workedCopies]);
+  }, [threads, demo, finished, copies]);
   if (store.size === 0 && shown.length > 0) store.ingest(shown);
   useLayoutEffect(() => void store.ingest(shown), [shown]);
   useLayoutEffect(() => store.setActive(activeThreadId), [activeThreadId]);

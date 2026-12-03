@@ -1,4 +1,4 @@
-import { activityAt } from "./worked";
+import { activityAt } from "./activity";
 import { FLOAT_ICON, isPinnedKey, subscribePins } from "./PinnedCard";
 import { phaseFadeMs } from "./phaseLook";
 import { StatusMark, ThreadStatus } from "./Spinner";

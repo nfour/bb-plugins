@@ -1,5 +1,5 @@
 // What the list shows, as one flat array of items. Pure.
-import { activityAt } from "./worked.ts";
+import { activityAt } from "./activity.ts";
 import { ALL_PROJECTS, DEFAULT_SECTIONS, isFolderId, withFolders, type ActiveSort, type Folder, type FolderId, type SavedState, type Section, type SectionConfig } from "./shared.ts";
 import { attentionKind, isTasked, isWorking, needsYou, restsSettled, type AttentionKind, type StoreThread } from "./store.ts";
 
@@ -72,7 +72,7 @@ export function titleColors(projects: readonly { id: string; name: string }[], c
 }
 
 /** The word at a row's right edge. Worked out when the row renders: there is no clock. */
-export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread" | "updatedAt" | "activity" | "finished" | "id" | "createdAt" | "lastReadAt" | "latestAttentionAt" | "workedAt">, now: number): { word: string; tone: "ask" | "work" | "task" | "fail" | "new" | "quiet" } {
+export function statusWord(thread: Pick<StoreThread, "status" | "hasPendingInteraction" | "isUnread" | "updatedAt" | "activity" | "finished" | "id" | "createdAt" | "lastReadAt" | "latestAttentionAt" | "experimental_statusChangedAt">, now: number): { word: string; tone: "ask" | "work" | "task" | "fail" | "new" | "quiet" } {
   if (thread.hasPendingInteraction) return { word: "Needs you", tone: "ask" };
   if (isWorking(thread)) return { word: "Working", tone: "work" };
   if (thread.status === "error") return { word: "Failed", tone: "fail" };

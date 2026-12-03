@@ -1,6 +1,6 @@
 // Activity Fade: thread and project titles drift to one colour the longer they sit quiet. Rows are never rendered for
 // it: each mounted title registers here, and only the ones whose value changed get a new custom property.
-import { activityAt } from "./worked.ts";
+import { activityAt } from "./activity.ts";
 import { isWorking, type StoreThread } from "./store.ts";
 
 const HOUR_MS = 3_600_000;
@@ -19,7 +19,7 @@ export function fadeOf(lastActive: number, now: number, durationMs: number) {
   return Math.round(share * FADE_STEPS) / FADE_STEPS;
 }
 
-type FadeThread = Pick<StoreThread, "id" | "projectId" | "parentThreadId" | "status" | "isArchived" | "isHidden" | "createdAt" | "updatedAt" | "latestAttentionAt" | "lastReadAt" | "workedAt">;
+type FadeThread = Pick<StoreThread, "id" | "projectId" | "parentThreadId" | "status" | "isArchived" | "isHidden" | "createdAt" | "updatedAt" | "latestAttentionAt" | "lastReadAt" | "experimental_statusChangedAt">;
 
 // The newer of the two: the age a row shows is its update time, and attention can be far older.
 const lastActive = (thread: FadeThread, now: number) => (isWorking(thread) ? now : activityAt(thread) || thread.createdAt);

@@ -337,7 +337,7 @@ test("a thread alone under its folded project points its chevron at the project"
 });
 
 test("Recent puts the thread that worked last on top, not the one opened last", () => {
-  const threads = [thread("read", { updatedAt: 900, lastReadAt: 900, workedAt: 100 }), thread("ran", { workedAt: 500 })];
+  const threads = [thread("read", { updatedAt: 900, lastReadAt: 900, experimental_statusChangedAt: 100 }), thread("ran", { experimental_statusChangedAt: 500 })];
   assert.deepEqual(shape(buildLayout(threads, PROJECTS, EMPTY_STATE, { sort: "recent" })).slice(2), ["row:ran@1", "row:read@1"]);
 });
 
