@@ -1,10 +1,9 @@
-import type { useSdk } from "@get-bb/plugin-sdk/app";
+import type { ExperimentalConversationOutlineItem, useSdk } from "@get-bb/plugin-sdk/app";
 import { oneLine, turnStatus, type Message, type SpanEvent } from "./model.ts";
 
 // `timeline` is overloaded; a read without `afterTag` is a full page, never a delta.
 type Page = Extract<Awaited<ReturnType<ReturnType<typeof useSdk>["threads"]["timeline"]>>, { rows: readonly unknown[] }>;
 export type Row = Page["rows"][number];
-type OutlineItem = Awaited<ReturnType<ReturnType<typeof useSdk>["threads"]["conversationOutline"]>>["items"][number];
 
 /** The thread's rows in order, and what is known about them. Rebuilt, never mutated. */
 export interface TimelineIndex {
@@ -235,7 +234,7 @@ const sameKey = (a: TitleKey, b: TitleKey) =>
 export type Titles = Map<string, { key: TitleKey; full: string; message?: Message }>;
 
 const sameMessage = (a: Message, b: Message) =>
-  a.rank === b.rank && a.title === b.title && a.full === b.full && a.by === b.by && a.status === b.status && a.role === b.role;
+  a.rank === b.rank && a.seq === b.seq && a.title === b.title && a.full === b.full && a.by === b.by && a.status === b.status && a.role === b.role;
 
 export function indexOf(rows: readonly Row[], hasOlder: boolean, titles: Titles = new Map()): TimelineIndex {
   const rank = new Map<string, number>();
@@ -278,6 +277,7 @@ export function indexOf(rows: readonly Row[], hasOlder: boolean, titles: Titles 
       id: row.id,
       role: row.role,
       rank: i,
+      seq: row.messageSeq,
       title: held.full.slice(0, 240),
       full: held.full,
       by: row.role === "user" && row.initiator === "system" ? "system" : "user",
@@ -305,15 +305,8 @@ export interface Outline {
   total: number;
 }
 
-/**
- * How a message another agent sent (`bb thread tell`) begins. BB's `conversationOutline` has no
- * `initiator`, so this is how its items are told apart; BB itself marks such a
- * user row `initiator: "agent"` by the same pattern.
- */
-const AGENT_ENVELOPE = /^\[bb message from thread:[^;\]\s]+(?:;[^\]]*)?\]/;
-
-/** The turn counter from BB's `conversationOutline`, counting the messages the bar names: not another agent's, not an empty one. */
-export function outlineOf(items: readonly Pick<OutlineItem, "id" | "preview" | "attachmentSummary">[]): Outline {
-  const counted = items.filter((item) => !AGENT_ENVELOPE.test(item.preview) && (item.preview !== "" || item.attachmentSummary));
+/** The turn counter from BB's list of the thread's messages, counting the messages the bar names: not another thread's, not an empty one. */
+export function outlineOf(items: readonly Pick<ExperimentalConversationOutlineItem, "id" | "preview" | "senderThreadId" | "attachmentSummary">[]): Outline {
+  const counted = items.filter((item) => item.senderThreadId === null && (item.preview !== "" || item.attachmentSummary !== null));
   return { ordinals: new Map(counted.map((item, i) => [item.id, i + 1])), total: counted.length };
 }

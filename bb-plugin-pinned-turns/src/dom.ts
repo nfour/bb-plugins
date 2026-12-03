@@ -1,4 +1,4 @@
-import { dataIdOf } from "./model.ts";
+import { dataIdOf, jumpOffset } from "./model.ts";
 
 /** BB's timeline DOM, as found in bb-app 0.47 and rechecked on 0.50.1. Undocumented: see AGENTS.md. */
 export interface Timeline {
@@ -19,6 +19,11 @@ export function findTimeline(threadId: string): Timeline | null {
   return { scroller, items, frame };
 }
 
+/** Whether more than one thread timeline is on the page (a split workspace). */
+export function severalTimelines(): boolean {
+  return document.querySelectorAll("[data-page-scroll-viewport]").length > 1;
+}
+
 /** The mounted rows, top to bottom. The windowing spacers between them are skipped. */
 export function mountedRows(items: HTMLElement): HTMLElement[] {
   const rows: HTMLElement[] = [];
@@ -26,11 +31,6 @@ export function mountedRows(items: HTMLElement): HTMLElement[] {
     if (child instanceof HTMLElement && child.dataset.timelineRowId !== undefined) rows.push(child);
   }
   return rows;
-}
-
-export function rowById(items: HTMLElement, id: string): HTMLElement | null {
-  for (const row of mountedRows(items)) if (row.dataset.timelineRowId === id) return row;
-  return null;
 }
 
 /**
@@ -47,4 +47,44 @@ export function rankOfRow(rows: readonly HTMLElement[], at: number, rank: Readon
 
 export function prefersReducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
+/** The class BB puts on a row it has revealed, right after its last scroll (bb-app 0.51). */
+const REVEALED = "bb-search-flash";
+/** A reveal that reads older history on the way takes a while; past this it is not coming. */
+const REVEAL_WAIT_MS = 15_000;
+
+export type Landing = "landed" | "timeout" | "cancelled";
+
+/**
+ * BB's reveal leaves a row 16px below the scroller's top, partly under the bar. Wait for its last
+ * scroll of row `id` and move the row down to the bar's clearance, before that frame is drawn. The
+ * reader's own input ends the wait, and so does the returned canceller.
+ */
+export function landAfterReveal(scroller: HTMLElement, id: string, done: (outcome: Landing) => void): () => void {
+  const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+  const end = (outcome: Landing) => {
+    watch.disconnect();
+    window.clearTimeout(timer);
+    for (const name of inputs) window.removeEventListener(name, stop, { capture: true });
+    done(outcome);
+  };
+  const stop = (event: Event) => {
+    if (event.isTrusted) end("cancelled");
+  };
+  const watch = new MutationObserver((records) => {
+    for (const { target } of records) {
+      if (!(target instanceof HTMLElement) || target.dataset.timelineRowId !== id || !target.classList.contains(REVEALED)) continue;
+      // BB's scroll keeper (0.48) writes a scroll it cannot explain back to the bottom while it is
+      // attached there; a wheel event on the scroller marks the next 150ms as the reader's input.
+      scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      scroller.scrollTop += jumpOffset(target.getBoundingClientRect().top, scroller.getBoundingClientRect().top);
+      end("landed");
+      return;
+    }
+  });
+  watch.observe(scroller, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  const timer = window.setTimeout(() => end("timeout"), REVEAL_WAIT_MS);
+  for (const name of inputs) window.addEventListener(name, stop, { capture: true, passive: true });
+  return () => end("cancelled");
 }

@@ -2,6 +2,13 @@
 
 Releases are the tags `pinned-turns/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.1.9 (2026-12-03)
+
+- Needs BB 0.51 or later.
+- Jumping to a message is now instant: BB highlights it and loads older history by itself, instead of an eased scroll. The address gains `#msg=N` as BB's own message links do; Back works as before.
+- The turn counter now counts from BB's own list of the thread's messages, and shows once BB has read the whole thread.
+- Plugin settings in the menu opens BB's settings page for the plugin directly.
+
 ## 0.1.8 (2026-12-01)
 
 - Restores the plugin's category and search tags in the marketplace. Nothing else changed.

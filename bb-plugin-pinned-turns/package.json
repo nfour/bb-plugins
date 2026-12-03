@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-pinned-turns",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -20,8 +20,8 @@
   "type": "module",
   "private": true,
   "engines": {
-    "bb": ">=0.50",
-    "bbPluginSdk": ">=0.6.157"
+    "bb": ">=0.51",
+    "bbPluginSdk": ">=0.6.216"
   },
   "scripts": {
     "build": "bb plugin build",
@@ -48,7 +48,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.157",
+    "@get-bb/plugin-sdk": "0.6.216",
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

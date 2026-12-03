@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { rankOfRow } from "./dom.ts";
 import { flatten, indexOf, mergeNewest, outlineOf, prependOlder, type Titles } from "./rows.ts";
-import { ARRIVED_PX, JUMP_EASE, PIN_ROW_HEIGHT, bandAt, bandContent, dataIdOf, jumpOffset, jumpStep, lastAtOrAbove, oneLine, searchStep, turnStatus, type Message, type Pin } from "./model.ts";
+import { PIN_ROW_HEIGHT, bandAt, bandContent, dataIdOf, jumpOffset, lastAtOrAbove, oneLine, turnStatus, type Message, type Pin } from "./model.ts";
 
 test("bandContent: last message and last reply past the line, same line for both", () => {
   const pin = (top: number, title: string): Pin<string> => ({ top, title, ref: title });
@@ -19,33 +19,6 @@ test("jumpOffset lands the row one bar below the line", () => {
   assert.equal(jumpOffset(500, 48), 500 - 48 - PIN_ROW_HEIGHT);
   assert.equal(jumpOffset(500, 48, 0), 452);
   assert.equal(jumpOffset(500, 48, -5), 452, "a negative room is no room");
-});
-
-test("jumpStep closes a share of what is left, at least 1px, never past the landing", () => {
-  assert.equal(jumpStep(100, JUMP_EASE, 800), 100 * JUMP_EASE, "a share of the way");
-  assert.equal(jumpStep(-100, JUMP_EASE, 800), -100 * JUMP_EASE, "up is negative");
-  assert.equal(jumpStep(100, 1, 800), 100, "no easing (reduced motion) lands in one step");
-  assert.equal(jumpStep(3, JUMP_EASE, 800), 1, "a short way still moves a pixel");
-  assert.equal(jumpStep(0.5, JUMP_EASE, 800), 0.5, "and never overshoots");
-  assert.equal(jumpStep(50_000, JUMP_EASE, 600), 900, "a long way is capped at 1.5 viewports");
-  assert.equal(jumpStep(-50_000, 1, 600), -900);
-  assert.equal(jumpStep(0, JUMP_EASE, 600), 0);
-});
-
-test("jumpStep converges on the landing within ARRIVED_PX", () => {
-  let delta = 7_300;
-  let frames = 0;
-  while (Math.abs(delta) > ARRIVED_PX && frames < 500) {
-    delta -= jumpStep(delta, JUMP_EASE, 585);
-    frames++;
-  }
-  assert.ok(Math.abs(delta) <= ARRIVED_PX && frames < 60, `arrived after ${frames} frames`);
-});
-
-test("searchStep heads for the target a screen at a time", () => {
-  assert.equal(searchStep(3, 40, 500), -400, "a row before the mounted ones is up");
-  assert.equal(searchStep(90, 40, 500), 400, "after them is down");
-  assert.equal(searchStep(40, 40, 500), 0);
 });
 
 test("lastAtOrAbove is a binary search over non-decreasing tops", () => {
@@ -68,8 +41,8 @@ test("bandAt agrees with bandContent on random timelines", () => {
       top += rand() * 120;
       rows.push({ rank, top });
       const r = rand();
-      if (r < 0.2) messages.push({ id: `u${rank}`, role: "user", rank, title: `u${rank}`, full: "", by: "user" });
-      else if (r < 0.45) messages.push({ id: `a${rank}`, role: "assistant", rank, title: `a${rank}`, full: "", by: "user" });
+      if (r < 0.2) messages.push({ id: `u${rank}`, role: "user", rank, seq: rank, title: `u${rank}`, full: "", by: "user" });
+      else if (r < 0.45) messages.push({ id: `a${rank}`, role: "assistant", rank, seq: rank, title: `a${rank}`, full: "", by: "user" });
     }
     const line = rand() * 1500 - 1000;
     const pins = (role: Message["role"]) =>
@@ -203,18 +176,23 @@ test("rankOfRow: a row BB made up takes the rank of the nearest known row before
   assert.equal(rankOfRow(rows.slice(2), 0, rank), null, "nothing known at or above");
 });
 
-test("outlineOf: counts the messages the bar names, not another agent's or an empty one", () => {
-  const item = (id: string, preview: string, attachmentSummary: { count: number } | null = null) => ({ id, preview, attachmentSummary }) as Parameters<typeof outlineOf>[0][number];
+test("outlineOf: counts the messages the bar names, not another thread's or an empty one", () => {
+  const item = (id: string, preview: string, senderThreadId: string | null = null, imageCount = 0) => ({
+    id,
+    preview,
+    senderThreadId,
+    attachmentSummary: imageCount ? { imageCount, fileCount: 0 } : null,
+  });
   const out = outlineOf([
     item("u1", "first"),
-    item("u2", "[bb message from thread:thr_abc123] done"),
+    // BB takes the `[bb message from thread:…]` prefix off the preview and names the sender instead.
+    item("u2", "done", "thr_abc123"),
     item("u3", "[bb system] @thread:thr_x finished"),
     item("u4", ""),
-    item("u5", "", { count: 1 }),
-    item("u6", "[bb message from thread is just text"),
+    item("u5", "", null, 1),
   ]);
-  assert.deepEqual([...out.ordinals], [["u1", 1], ["u3", 2], ["u5", 3], ["u6", 4]]);
-  assert.equal(out.total, 4);
+  assert.deepEqual([...out.ordinals], [["u1", 1], ["u3", 2], ["u5", 3]]);
+  assert.equal(out.total, 3);
 });
 
 test("indexOf: with a title memo an unchanged row keeps its message object, a changed one gets a new one", () => {
@@ -226,6 +204,15 @@ test("indexOf: with a title memo an unchanged row keeps its message object, a ch
   assert.equal(again.messages[2], first.messages[2]);
   assert.notEqual(again.messages[3], first.messages[3]);
   assert.equal(again.messages[3]!.title, "a2 longer");
+});
+
+test("indexOf: a message carries BB's sequence number, and a new one makes it a new message", () => {
+  const titles: Titles = new Map();
+  const first = indexOf([user(7)], false, titles).messages[0]!;
+  assert.equal(first.seq, 7);
+  const moved = indexOf([user(7, "q7", { messageSeq: 9 })], false, titles).messages[0]!;
+  assert.equal(moved.seq, 9);
+  assert.notEqual(moved, first);
 });
 
 test("indexOf: a turn finishing changes the status, so the message is new; a row that left the page leaves the memo", () => {

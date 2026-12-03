@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import {
   experimental_THREAD_ACTION_GROUPS as GROUPS,
-  experimental_usePluginId as usePluginId,
   useRpc,
   type PluginThreadActionRegistration,
 } from "@get-bb/plugin-sdk/app";
@@ -27,29 +26,18 @@ const HALF_CHOICES: { value: Halves; label: string }[] = [
 const HALF_PREFIX = "halves:";
 const SETTINGS = "settings";
 
-/**
- * Opens this plugin's page in BB's settings in place. The SDK has no call for it, so
- * this pushes the route and tells BB's router; a plain link would reload the page.
- */
-function openSettings(pluginId: string) {
-  history.pushState(null, "", `/settings/plugins/${pluginId}`);
-  window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
-}
-
 interface Data {
   options: Options;
   /** Why an option cannot do anything here, by key. */
   unavailable: Partial<Record<SettingKey, string>>;
   toggle(key: SettingKey): void;
   setHalves(value: Halves): void;
-  openSettings(): void;
 }
 
 /** Read once for the whole app by BB, not per thread: the options are global. */
 function useData(): Data {
   const rpc = useRpc<typeof rpcContract>();
   const options = useOptions();
-  const pluginId = usePluginId();
   const unavailable: Data["unavailable"] = {};
   if (!useCounterRoom()) unavailable.showPosition = "The turn counter needs a wider thread view.";
   if (!useCanHover()) unavailable.showFullText = "Full text on hover needs a pointer that can hover.";
@@ -59,7 +47,7 @@ function useData(): Data {
     [rpc, options],
   );
   const setHalves = useCallback((value: Halves) => void rpc.call("set_halves", { value }).catch(() => {}), [rpc]);
-  return { options, unavailable, toggle, setHalves, openSettings: () => openSettings(pluginId) };
+  return { options, unavailable, toggle, setHalves };
 }
 
 /**
@@ -74,7 +62,7 @@ export const threadMenu: PluginThreadActionRegistration<Data> = {
   group: GROUPS.settings,
   order: 100,
   useData,
-  item: ({ data }) => {
+  item: ({ data, navigate }) => {
     const { options, unavailable } = data;
     // Hidden for good until the setting is switched back on in the plugin's settings.
     if (!options.ready || !options.showPinButton) return null;
@@ -98,7 +86,7 @@ export const threadMenu: PluginThreadActionRegistration<Data> = {
         hint: Object.values(unavailable).join(" ") || undefined,
       },
       run: ({ value }) => {
-        if (value === SETTINGS) data.openSettings();
+        if (value === SETTINGS) navigate.experimental_toSettings();
         else if (typeof value === "string" && value.startsWith(HALF_PREFIX)) {
           const picked = HALVES.find((one) => one === value.slice(HALF_PREFIX.length));
           if (picked) data.setHalves(picked);

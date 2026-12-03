@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useRpc } from "@get-bb/plugin-sdk/app";
+import { useBbNavigate, useRpc } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { findTimeline, mountedRows, prefersReducedMotion, rankOfRow, rowById, type Timeline } from "./dom";
-import { ARRIVED_PX, JUMP_EASE, PIN_ROW_HEIGHT, bandAt, jumpOffset, jumpStep, lastAtOrAbove, searchStep, type Message, type TurnStatus } from "./model";
+import { findTimeline, landAfterReveal, mountedRows, prefersReducedMotion, rankOfRow, severalTimelines, type Timeline } from "./dom";
+import { bandAt, lastAtOrAbove, type Message, type TurnStatus } from "./model";
 import { useOptions } from "./options";
-import { useOutline, useTimeline, type Debug, type TimelineIndex } from "./timeline";
+import { useTally, useTimeline, type Debug, type TimelineIndex } from "./timeline";
 import { COUNTER_ROOM, setCounterRoom, useCounterRoom, useTabVisible } from "./viewport";
 
-/**
- * Where a jump leaves a row, as an offset from the scroller's top. The bar's
- * drawn bottom edge is about 38px down, so this leaves it ~10px of clearance.
- */
-const LANDING = PIN_ROW_HEIGHT;
+/** How long a split is given to draw its newly focused pane before a jump is asked for. */
+const SPLIT_SETTLE_MS = 200;
 /** The corner radius of BB's own message bubble; the bar lifts its top corners by this much. */
 const RADIUS = 12;
 /**
@@ -34,15 +31,7 @@ interface Shown {
 const NONE: Shown = { message: null, reply: null };
 
 const sameMessage = (a: Message | null, b: Message | null) =>
-  a === b || (a?.id === b?.id && a?.title === b?.title && a?.full === b?.full && a?.status === b?.status);
-
-/** The newest user message held, whose change is what can change the turn count. */
-function newestUser(index: TimelineIndex): string | undefined {
-  for (let i = index.messages.length - 1; i >= 0; i--) if (index.messages[i]!.role === "user") return index.messages[i]!.id;
-  return undefined;
-}
-
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  a === b || (a?.id === b?.id && a?.seq === b?.seq && a?.title === b?.title && a?.full === b?.full && a?.status === b?.status);
 
 /**
  * The bar. It is a zero-height row stuck to the top, the first child of the scroller's
@@ -56,6 +45,7 @@ export function PinnedTurns({ threadId }: { threadId: string }) {
   const roomForCounter = useCounterRoom();
   const options = useOptions();
   const rpc = useRpc<typeof rpcContract>();
+  const navigate = useBbNavigate();
   // The server drops these unless the debug log is on; skipping the call here saves the round trip.
   const debug = useCallback<Debug>(
     (event, data) => {
@@ -65,10 +55,10 @@ export function PinnedTurns({ threadId }: { threadId: string }) {
   );
   const log = useRef(debug);
   log.current = debug;
-  // Rows and the tally are read only while the bar is on the page and the tab is in view.
+  // Rows are read, and the tally asked for, only while the bar is on the page and the tab is in view.
   const active = useTabVisible() && host !== null;
   const { index, loadOlder } = useTimeline(threadId, debug, active);
-  const live = useRef({ timeline: null as Timeline | null, index: null as TimelineIndex | null, frame: 0, jump: 0 });
+  const live = useRef({ timeline: null as Timeline | null, index: null as TimelineIndex | null, frame: 0, landing: null as (() => void) | null });
   const paint = useRef(() => {});
 
   const schedule = useCallback(() => {
@@ -108,7 +98,7 @@ export function PinnedTurns({ threadId }: { threadId: string }) {
   }, [index, schedule]);
 
   const counter = options.showPosition && roomForCounter && options.halves !== "reply";
-  const tally = useOutline(threadId, counter, active, newestUser(index));
+  const tally = useTally(threadId, counter && active);
 
   // Park the row in the scroller and keep it parked. BB can rebuild the scroller or its frame under a
   // thread (a layout change), so each of them and the few boxes above is watched for children added or
@@ -196,91 +186,32 @@ export function PinnedTurns({ threadId }: { threadId: string }) {
       cancelAnimationFrame(l.frame);
       l.frame = 0;
       detach();
+      l.landing?.();
       setShown(NONE);
     };
   }, [threadId, schedule]);
 
   /**
-   * Scroll the row to its landing, steering by where the row is *now*.
-   *
-   * A single `scrollTo` aims at where the row was when it started, and BB moves
-   * the row on the way: rows mount and unmount as the scroll passes, and their
-   * measured heights replace estimates, so the row ends up somewhere else and the
-   * page visibly corrects itself afterwards. Instead each frame closes a share of
-   * the distance that is left to the row's current position, so a shift is
-   * absorbed as it happens. A row that is windowed out is headed for a screen at a
-   * time, which mounts the rows on the way; the page's address and history are
-   * never touched. The reader's own input ends it at once.
+   * BB reveals the message (reading older history if it has to, adding no history entry), then the
+   * row is nudged out from under the bar. A newer jump, or leaving the thread, drops the older wait.
    */
-  const jump = async (target: Message) => {
+  const jump = (target: Message) => {
     const l = live.current;
     if (!l.timeline) return;
-    const mine = ++l.jump;
-    // Only the reader's own input ends it, not the wheel events the jump sends itself.
-    const stop = (event: Event) => {
-      if (event.isTrusted && l.jump === mine) l.jump++;
-    };
-    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-    for (const name of inputs) window.addEventListener(name, stop, { capture: true, passive: true });
-    const ease = prefersReducedMotion() ? 1 : JUMP_EASE;
-    let settled = 0;
-    let stuck = 0;
-    let outcome = "timeout";
+    l.landing?.();
     const began = performance.now();
-    try {
-      const deadline = performance.now() + 5000;
-      while (performance.now() < deadline && l.jump === mine) {
-        const now = l.timeline;
-        if (!now) {
-          outcome = "lost";
-          return;
-        }
-        const { scroller, items } = now;
-        const row = rowById(items, target.id);
-        let step: number;
-        if (row) {
-          const delta = jumpOffset(row.getBoundingClientRect().top, scroller.getBoundingClientRect().top, LANDING);
-          if (Math.abs(delta) <= ARRIVED_PX) {
-            // Arrived; watch a moment longer for a late shift before letting go.
-            if (++settled >= 20) {
-              outcome = "settled";
-              return;
-            }
-            await nextFrame();
-            continue;
-          }
-          settled = 0;
-          step = jumpStep(delta, ease, scroller.clientHeight);
-        } else {
-          // Windowed out: which way it lies is read from where the mounted rows stand in the thread.
-          const rows = mountedRows(items);
-          const known = l.index;
-          const here = known && rows.length > 0 ? rankOfRow(rows, rows.length - 1, known.rank) : null;
-          if (here === null) {
-            await nextFrame();
-            continue;
-          }
-          step = searchStep(target.rank, here, scroller.clientHeight);
-        }
-        const before = scroller.scrollTop;
-        // BB's scroll keeper (0.48) writes a scroll it cannot explain back to the
-        // bottom while it is attached there; a wheel event on the scroller marks the
-        // next 150ms as the reader's input, so it follows the jump and detaches.
-        scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
-        scroller.scrollTop += step;
-        // At the edge of the page the row cannot be brought any nearer (the first message sits under the bar).
-        if (scroller.scrollTop === before && ++stuck >= 4) {
-          outcome = "edge";
-          return;
-        }
-        if (scroller.scrollTop !== before) stuck = 0;
-        await nextFrame();
-      }
-    } finally {
-      for (const name of inputs) window.removeEventListener(name, stop, { capture: true });
-      if (l.jump !== mine) outcome = "cancelled";
+    const mine = landAfterReveal(l.timeline.scroller, target.id, (outcome) => {
+      l.landing = null;
       log.current("jump", { to: target.role, outcome, ms: Math.round(performance.now() - began) });
-    }
+    });
+    l.landing = mine;
+    const reveal = () => {
+      if (l.landing === mine) navigate.toThread(threadId, { messageSeq: target.seq });
+    };
+    // A click in a split's other pane focuses that pane in the same event, and BB only reveals in
+    // place (no history entry) once it has drawn that; two frames were not always enough.
+    if (severalTimelines()) window.setTimeout(reveal, SPLIT_SETTLE_MS);
+    else reveal();
   };
 
   if (!host) return null;
