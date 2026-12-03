@@ -94,8 +94,6 @@ export interface Strip {
   dispose(): void;
 }
 
-/** The room BB's thread-index button takes beside the strip when it is kept (32px and a gap). */
-const TOC_ROOM = 40;
 /** What a native scrollbar takes at the edge when it is kept. */
 const BAR_ROOM = 10;
 /** Where a kept native scrollbar's track starts and ends, inside the scroller: the strip is inset by this much at the top and bottom so its slider moves in step with the scrollbar's thumb. */
@@ -120,7 +118,8 @@ const CLASS = "minimap";
  * read when the page reports a size change (at most four times a second) and once a scroll
  * has stopped.
  */
-export function createStrip(threadId: string, initial: Options): Strip {
+/** `anchor` is the pane's rail anchor; without one the strip is for a timeline that has no rail (see `findTimeline`). */
+export function createStrip(threadId: string, initial: Options, anchor?: Element): Strip {
   let options = initial;
   let rows: Rows | null = null;
   let timeline: Timeline | null = null;
@@ -189,7 +188,7 @@ export function createStrip(threadId: string, initial: Options): Strip {
     observer?.disconnect();
     timeline?.scroller.removeEventListener("scroll", onScroll);
     host?.remove();
-    freeToc();
+    freeOverlay();
     if (timeline && barHidden !== "") timeline.scroller.style.removeProperty("scrollbar-width");
     if (timeline && barKept) timeline.scroller.style.removeProperty("scrollbar-color");
     barHidden = "";
@@ -214,7 +213,7 @@ export function createStrip(threadId: string, initial: Options): Strip {
   const attach = () => {
     if (timeline && host && timeline.scroller.isConnected && timeline.items.isConnected && host.parentElement === timeline.scroller.parentElement) return;
     detach();
-    const found = findTimeline(threadId);
+    const found = findTimeline(threadId, anchor);
     const parent = found?.scroller.parentElement;
     if (!found || !parent) return;
     timeline = found;
@@ -252,20 +251,25 @@ export function createStrip(threadId: string, initial: Options): Strip {
     request();
   };
 
-  /** BB's thread-index button, kept out of the strip's way: moved left of it, or removed from view. */
-  let toc: HTMLElement | null = null;
-  const freeToc = () => {
-    toc?.removeAttribute("data-minimap-toc");
-    toc?.style.removeProperty("--minimap-shift");
-    toc = null;
+  /**
+   * BB's layer over the timeline (the thread context card, and the rail with the thread index) lies above the strip at the right
+   * edge, so it is drawn in by the strip's room. Its thread-index button can be removed from view as well.
+   */
+  let overlay: HTMLElement | null = null;
+  const freeOverlay = () => {
+    overlay?.removeAttribute("data-minimap-toc");
+    overlay?.style.removeProperty("margin-right");
+    overlay = null;
   };
-  const placeToc = (parent: HTMLElement, on: boolean) => {
-    const found = on ? parent.querySelector<HTMLElement>("[data-thread-toc]") : null;
-    if (found !== toc) freeToc();
+  const placeOverlay = (parent: HTMLElement, room: number) => {
+    const found = room > 0 ? parent.querySelector<HTMLElement>(":scope > [data-scroll-overlay]") : null;
+    if (found !== overlay) freeOverlay();
     if (!found) return;
-    toc = found;
-    toc.dataset.minimapToc = options.hideToc ? "hide" : "left";
-    toc.style.setProperty("--minimap-shift", `${width}px`);
+    overlay = found;
+    const margin = `${room}px`;
+    if (overlay.style.marginRight !== margin) overlay.style.marginRight = margin;
+    if (options.hideToc) overlay.dataset.minimapToc = "hide";
+    else delete overlay.dataset.minimapToc;
   };
 
   /** What the options change on the strip itself; the rest is read by the next pass. */
@@ -336,12 +340,10 @@ export function createStrip(threadId: string, initial: Options): Strip {
       columnWidth = itemsRect.width;
       cache.clear();
     }
-    const hasToc = parent.querySelector("[data-thread-toc]") !== null;
     width = options.width;
-    // The strip hugs the right edge like a scrollbar; a kept thread-index button sits just left of it.
+    // The strip hugs the right edge like a scrollbar.
     const right = options.hideScrollbar ? 0 : BAR_ROOM;
-    const room = options.width + (hasToc && !options.hideToc ? TOC_ROOM : 0);
-    const gap = scroller.clientWidth - right - room - (itemsRect.right - scrollerRect.left);
+    const gap = scroller.clientWidth - right - options.width - (itemsRect.right - scrollerRect.left);
     let fits = gap >= MIN_GAP;
     // Too narrow for the full strip: the narrow one stays, over the edge of the column if it must, when asked to.
     if (!fits && options.keepNarrow) {
@@ -375,7 +377,7 @@ export function createStrip(threadId: string, initial: Options): Strip {
       if (keep) scroller.style.setProperty("scrollbar-color", "color-mix(in oklab, var(--foreground) 40%, transparent) transparent");
       else scroller.style.removeProperty("scrollbar-color");
     }
-    placeToc(parent, fits);
+    placeOverlay(parent, fits ? width + right : 0);
     if (!fits) {
       tip.hide();
       return;

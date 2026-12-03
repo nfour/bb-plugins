@@ -99,11 +99,14 @@
 .minimap[data-drag] .minimap-view {
   cursor: grabbing;
 }
-/* BB's thread-index button: moved left of the strip, or removed from view. */
-[data-minimap-toc="left"] {
-  translate: calc(var(--minimap-shift) * -1) 0;
+/* BB's thread-index button, removed from view when asked. The attribute is on BB's layer over the timeline, which the
+   strip also draws in from the right edge by its own width. */
+/* The rail item's mark: it takes no room in the rail. */
+.minimap-anchor {
+  display: none;
 }
-[data-minimap-toc="hide"] {
+
+[data-minimap-toc="hide"] [data-thread-toc] {
   display: none;
 }
 /* The colours the canvas paints with: read back as computed colours, since a canvas cannot take var() or light-dark().

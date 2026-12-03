@@ -18,7 +18,7 @@ A click on the strip glides to the place you clicked, even in a part of a long t
 
 ## The scrollbar and the shade
 
-BB's scrollbar fades out and is thin to grab, so Minimap switches it off while the strip is there. Turn off **Replace the scrollbar** to keep both; **Always show the scrollbar** then stops BB fading it. BB's thread-index button is removed while the strip is there, or can sit just left of it. A thread with nothing to scroll gets no strip.
+BB's scrollbar fades out and is thin to grab, so Minimap switches it off while the strip is there. Turn off **Replace the scrollbar** to keep both; **Always show the scrollbar** then stops BB fading it. BB's thread-index button is removed while the strip is there, or can sit just left of it, as the thread context card does. A thread with nothing to scroll gets no strip.
 
 On a dark theme a soft shade falls from the strip's edge over the thread. Its strength and reach are sliders, and it can sit over or under the rectangles, start from the strip's edge or the window's, and darken with black or fade into the theme's background. It is off on a light theme unless you turn **No shade on a light theme** off.
 

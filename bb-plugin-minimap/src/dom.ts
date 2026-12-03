@@ -7,10 +7,38 @@ export interface Timeline {
   frame: HTMLElement;
 }
 
-/** The scroller showing `threadId`, or null while it has not mounted. */
-export function findTimeline(threadId: string): Timeline | null {
-  const row = document.querySelector(`[data-timeline-row-id^="${CSS.escape(threadId)}:"]`);
-  const scroller = row?.closest<HTMLElement>("[data-page-scroll-viewport]");
+/** The class of the empty element Minimap's rail item leaves in BB's rail, which marks the pane as mounted from there. */
+export const ANCHOR = "minimap-anchor";
+
+/** Whether the scroller's pane has Minimap's rail item beside it. Side-panel transcripts have no rail. */
+export function hasRail(scroller: Element): boolean {
+  return Boolean(scroller.parentElement?.querySelector(`:scope > [data-scroll-overlay] .${ANCHOR}`));
+}
+
+/** The scroller of the pane whose rail holds `anchor`: the rail's layer lies beside it. */
+function paneScroller(anchor: Element): HTMLElement | null {
+  return anchor.closest("[data-scroll-overlay]")?.parentElement?.querySelector<HTMLElement>(":scope > [data-page-scroll-viewport]") ?? null;
+}
+
+/**
+ * The scroller showing `threadId`, or null while it has not mounted: the one of `anchor`'s pane, or without an anchor one
+ * that has no rail (a rail's own strip looks after the others).
+ */
+export function findTimeline(threadId: string, anchor?: Element): Timeline | null {
+  const own = `[data-timeline-row-id^="${CSS.escape(threadId)}:"]`;
+  let scroller: HTMLElement | null | undefined;
+  if (anchor) {
+    const pane = paneScroller(anchor);
+    scroller = pane?.querySelector(own) ? pane : null;
+  } else {
+    for (const row of document.querySelectorAll(own)) {
+      const found = row.closest<HTMLElement>("[data-page-scroll-viewport]");
+      if (found && !hasRail(found)) {
+        scroller = found;
+        break;
+      }
+    }
+  }
   const items = scroller?.querySelector<HTMLElement>("[data-timeline-items]");
   const frame = scroller?.firstElementChild;
   if (!scroller || !items || !(frame instanceof HTMLElement)) return null;

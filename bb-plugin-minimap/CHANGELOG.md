@@ -2,6 +2,12 @@
 
 Releases are the tags `minimap/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
+## 0.1.10 (2026-12-03)
+
+- On BB 0.51, BB's thread context card and thread index sit left of the minimap instead of covering part of it.
+- A pane opened in a split gets its strip sooner.
+- The plugin's icon no longer shows as a lightning bolt.
+
 ## 0.1.9 (2026-12-01)
 
 - Switching to a thread no longer makes its text jump wider a moment after it opens, where the strip replaces the scrollbar.

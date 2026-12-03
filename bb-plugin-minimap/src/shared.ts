@@ -38,7 +38,7 @@ export const SETTINGS = {
     label: "Hide the thread-index button",
     short: "Hide the thread-index button",
     hint: "On removes it; off moves it left of the strip",
-    description: "BB's thread-index button beside the scrollbar. Off: it sits just left of the minimap, which keeps the right edge.",
+    description: "BB's thread-index button at the right edge of a thread. Off: it sits just left of the minimap, which keeps the edge.",
     default: true,
   },
   width: { type: "number", label: "Width (px)", short: "Width", hint: "6 to 120 pixels", unit: "px", description: "How wide the minimap is, from 6 to 120.", default: 26, min: 6, max: 120 },

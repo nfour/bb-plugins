@@ -22,7 +22,7 @@ Hover a rectangle and a note beside the strip shows a small icon for what it is 
 
 ![Hovering the strip: the note shows the pointer's row bright and its neighbours dimmed above and below, each with an icon, and an arrow at the rectangle](https://raw.githubusercontent.com/nfour/bb-plugins/master/docs/screenshots/minimap-hover.jpg)
 
-BB's own scrollbar fades out and is thin to grab, so Minimap switches it off while the strip is there. If you would rather have both, turn off **Replace the scrollbar**; **Always show the scrollbar** then stops BB fading it. BB's thread-index button is removed by default; turn **Hide the thread-index button** off and it sits just left of the strip. A soft shade falls from the strip's edge over the thread (**Shade the thread beside the strip**, on by default): **Layer** puts it over or under the rectangles, and **Shade strength** and **Shade reach** set how dark and how far. **Cast from** starts it at the strip's edge or the window's, and **Colour** is black or the theme's background. The shade is off on a light theme unless you turn **No shade on a light theme** off. On a phone the settings open as a sheet from the bottom. Clicks and the wheel glide (each can jump instead, on the Scrolling tab), and the wheel over the strip goes **Wheel speed** (default 300%, three times the thread's own) as far.
+BB's own scrollbar fades out and is thin to grab, so Minimap switches it off while the strip is there. If you would rather have both, turn off **Replace the scrollbar**; **Always show the scrollbar** then stops BB fading it. BB's thread-index button is removed by default; turn **Hide the thread-index button** off and it sits just left of the strip, as BB's thread context card and anything else BB or a plugin puts at the right edge do. A soft shade falls from the strip's edge over the thread (**Shade the thread beside the strip**, on by default): **Layer** puts it over or under the rectangles, and **Shade strength** and **Shade reach** set how dark and how far. **Cast from** starts it at the strip's edge or the window's, and **Colour** is black or the theme's background. The shade is off on a light theme unless you turn **No shade on a light theme** off. On a phone the strip is the narrow one: tap it to jump and drag its slider to scrub; the settings open as a sheet from the bottom. Clicks and the wheel glide (each can jump instead, on the Scrolling tab), and the wheel over the strip goes **Wheel speed** (default 300%, three times the thread's own) as far.
 
 ![The shade at full strength and four times its default reach, laid over the strip's rectangles](https://raw.githubusercontent.com/nfour/bb-plugins/master/docs/screenshots/minimap-shade.jpg)
 
@@ -51,11 +51,11 @@ Sliders and colours preview on the strip as you drag and are saved when you let 
 
 ## Split workspaces
 
-With several threads side by side, each pane gets its own strip, and a pane that closes or switches thread takes or changes its strip within a second. The strip needs the same room beside the thread's column as anywhere else, so a narrow pane shows the narrow width.
+With several threads side by side, each pane gets its own strip, which comes and goes with the pane and its thread. Side chats in the right panel get one too, within a second. The strip needs the same room beside the thread's column as anywhere else, so a narrow pane shows the narrow width.
 
 ## Narrow windows
 
-The full strip needs room beside the message column, about 880px of thread width (more if you keep the thread-index button). When there is less, the strip drops to its narrow width (12px by default) and may overlap the edge of the column. Turn off **Keep on narrow windows** to hand back to BB's scrollbar there instead.
+The full strip needs room beside the message column, about 800px of thread width. When there is less, the strip drops to its narrow width (12px by default) and may overlap the edge of the column. Turn off **Keep on narrow windows** to hand back to BB's scrollbar there instead.
 
 ## What it reads
 

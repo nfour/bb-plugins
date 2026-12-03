@@ -9,7 +9,18 @@ import { watchTimeline, type Watch } from "./timeline";
  * beside the thread's scroller and draws itself, so a streaming reply, a scroll or a
  * drag never re-renders React.
  */
-export function Minimap({ threadId, options, loadHistory }: { threadId: string; options: StripOptions; loadHistory: boolean }) {
+export function Minimap({
+  threadId,
+  anchor,
+  options,
+  loadHistory,
+}: {
+  threadId: string;
+  /** The pane's rail anchor, for a strip mounted from the rail. */
+  anchor?: Element;
+  options: StripOptions;
+  loadHistory: boolean;
+}) {
   const sdk = useSdk();
   const strip = useRef<Strip | null>(null);
   // The option is applied to the live strip; it does not rebuild it or refetch the thread.
@@ -20,7 +31,7 @@ export function Minimap({ threadId, options, loadHistory }: { threadId: string; 
   wanted.current = loadHistory;
 
   useEffect(() => {
-    const created = createStrip(threadId, latest.current);
+    const created = createStrip(threadId, latest.current, anchor);
     strip.current = created;
     created.onNeed((need) => watch.current?.setNeed(need));
     // Nothing is read while the strip is not on screen (a narrow window) or the tab is in the background.
@@ -40,7 +51,7 @@ export function Minimap({ threadId, options, loadHistory }: { threadId: string; 
       created.dispose();
       strip.current = null;
     };
-  }, [sdk, threadId]);
+  }, [sdk, threadId, anchor]);
 
   useEffect(() => {
     strip.current?.setOptions(options);

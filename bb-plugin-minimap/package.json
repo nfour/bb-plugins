@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-minimap",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -33,7 +33,7 @@
     "name": "Minimap",
     "description": "A strip along the edge of each thread that stands in for the scrollbar: one rectangle per message, sized like the message, with a slider over what is on screen that you drag to scrub.",
     "branding": {
-      "icon": "Menu"
+      "icon": "ListView"
     },
     "server": "./server.ts",
     "app": "./app.tsx"
@@ -48,7 +48,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.157",
+    "@get-bb/plugin-sdk": "0.6.216",
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
