@@ -34,7 +34,7 @@ const SCAN_TTL_MS = 60_000;
 const DIGEST_BUDGET = 2800;
 
 /** The switches the thread menu and the settings page write (the page can only read settings). */
-export const SETTING_KEYS = ["enabled", "symbols", "agents", "proposals", "paintPrompts", "kindName", "kindFeature", "kindOption", "kindCode", "kindAction", "kindOutcome", "kindTopic"] as const;
+export const SETTING_KEYS = ["enabled", "symbols", "agents", "proposals", "paintPrompts", "paintThinking", "kindName", "kindFeature", "kindOption", "kindCode", "kindAction", "kindOutcome", "kindTopic"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 const entry = z.object({
@@ -185,6 +185,12 @@ export default async function plugin(bb: BbPluginApi) {
       label: "Agents propose terms for review",
       description: "Agents' additions wait for your approval on the settings page instead of being added at once.",
       default: false,
+    },
+    paintThinking: {
+      type: "boolean",
+      label: "Colour thinking",
+      description: "Paint the terms in the thought the Open Thinking plugin shows while the agent works. Does nothing without that plugin.",
+      default: true,
     },
     paintPrompts: {
       type: "boolean",

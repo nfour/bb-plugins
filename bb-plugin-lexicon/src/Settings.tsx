@@ -39,6 +39,7 @@ const SWITCHES: { key: SettingKey; label: string; about: string }[] = [
   { key: "symbols", label: "Learn names", about: "Also paints package and identifier names it reads from the project's source files (read-only; nothing is stored in your workspace)." },
   { key: "agents", label: "Agents maintain", about: "Gives agents the lexicon tools and the project's terms, so they use the same wording and can add, alias, rename or retire terms. Off hides all of that from them." },
   { key: "paintPrompts", label: "Colour my messages", about: "Paints terms in your own prompts too. Off, only replies are painted." },
+  { key: "paintThinking", label: "Colour thinking", about: "Paints terms in the thought the Open Thinking plugin shows while the agent works. Does nothing without that plugin." },
   { key: "proposals", label: "Agents propose", about: "Agent changes wait here for your approval instead of applying at once. Only matters while agents maintain the lexicon." },
 ];
 

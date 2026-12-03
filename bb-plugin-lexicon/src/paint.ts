@@ -49,6 +49,7 @@ const supported = () => typeof CSS !== "undefined" && "highlights" in CSS && typ
 const matchers = new Map<string, Matcher>();
 let enabled = true;
 let prompts = true;
+let thinking = true;
 let engine: Engine | null = null;
 const listeners = new Set<(threads: readonly string[]) => void>();
 
@@ -89,6 +90,13 @@ export function setEnabled(value: boolean): void {
 export function setPrompts(value: boolean): void {
   if (prompts === value) return;
   prompts = value;
+  engine?.restyle();
+}
+
+/** The `paintThinking` setting: whether the `EXTRA` texts are painted. */
+export function setThinking(value: boolean): void {
+  if (thinking === value) return;
+  thinking = value;
   engine?.restyle();
 }
 
@@ -199,7 +207,7 @@ class Engine {
 
   private wordsRow(row: Element): boolean {
     const id = row.getAttribute("data-timeline-row-id") ?? "";
-    return row.matches(EXTRA) || REPLY_ROW.test(id) || (prompts && PROMPT_ROW.test(id));
+    return row.matches(EXTRA) ? thinking : REPLY_ROW.test(id) || (prompts && PROMPT_ROW.test(id));
   }
 
   dispose(): void {

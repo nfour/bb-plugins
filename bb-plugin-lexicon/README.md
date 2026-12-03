@@ -20,7 +20,7 @@ Click a coloured word in a reply to see which term it is: the canonical wording,
 
 ## Open Thinking
 
-With the Open Thinking plugin on, the thought it shows under "Working..." is coloured with the same terms, and a click on one opens the same card.
+With the Open Thinking plugin on, the thought it shows under "Working..." is coloured with the same terms, and a click on one opens the same card. "Colour thinking" (in the settings and the thread menu, on by default) switches this off.
 
 ## Adding from a reply
 

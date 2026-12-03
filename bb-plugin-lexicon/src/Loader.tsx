@@ -5,7 +5,7 @@ import type { rpcContract } from "../server";
 import { compile, type Entry, type Kind, type Matcher } from "./lexicon.ts";
 import { kindsOn, useOptions } from "./options";
 import { CHANGED, concerns, readChanged, type Changed } from "./signal.ts";
-import { onThreads, setEnabled, setLexicon, setPrompts } from "./paint.ts";
+import { onThreads, setEnabled, setLexicon, setPrompts, setThinking } from "./paint.ts";
 
 /**
  * A lexicon is read when a pane's thread appears and again when the backend
@@ -52,7 +52,7 @@ function useThreads(): readonly string[] {
  */
 export function Loader() {
   const options = useOptions();
-  const { enabled, symbols, paintPrompts } = options;
+  const { enabled, symbols, paintPrompts, paintThinking } = options;
   const kindsKey = kindsOn(options).join(",");
   const threads = useThreads();
 
@@ -76,6 +76,10 @@ export function Loader() {
   useEffect(() => {
     setPrompts(paintPrompts);
   }, [paintPrompts]);
+
+  useEffect(() => {
+    setThinking(paintThinking);
+  }, [paintThinking]);
 
   return enabled ? threads.map((threadId) => <Pane key={threadId} threadId={threadId} symbols={symbols} kindsKey={kindsKey} />) : null;
 }

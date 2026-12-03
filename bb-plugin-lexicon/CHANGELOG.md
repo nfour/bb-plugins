@@ -4,7 +4,7 @@ Releases are the tags `lexicon/vX.Y.Z` of https://github.com/nfour/bb-plugins.
 
 ## Unreleased
 
-- The thought shown by the Open Thinking plugin is coloured with the project's terms too, and its words answer a click.
+- The thought shown by the Open Thinking plugin is coloured with the project's terms too, and its words answer a click; a "Colour thinking" switch turns that off.
 - Needs bb 0.51. Less code runs when bb starts, and a switch that fails to save from the thread menu now says so.
 
 ## 0.2.0 (2026-11-15)

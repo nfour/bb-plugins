@@ -16,6 +16,7 @@ const OPTIONS: { key: SettingKey; label: string }[] = [
   { key: "agents", label: "Let agents maintain the lexicon" },
   { key: "proposals", label: "Agents propose terms for review" },
   { key: "paintPrompts", label: "Colour my own messages" },
+  { key: "paintThinking", label: "Colour Open Thinking's thought" },
 ];
 
 const SETTINGS = "settings";

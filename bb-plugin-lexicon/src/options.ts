@@ -16,7 +16,7 @@ export function useOptions(): Options {
   const { values, isLoading } = useSettings();
   const read = (key: SettingKey) => (typeof values?.[key] === "boolean" ? (values[key] as boolean) : defaultOf(key));
   const all = {} as Record<SettingKey, boolean>;
-  for (const key of ["enabled", "symbols", "agents", "proposals", "paintPrompts", ...Object.values(KIND_KEYS)] as SettingKey[]) all[key] = read(key);
+  for (const key of ["enabled", "symbols", "agents", "proposals", "paintPrompts", "paintThinking", ...Object.values(KIND_KEYS)] as SettingKey[]) all[key] = read(key);
   return { ...all, ready: !isLoading };
 }
 
