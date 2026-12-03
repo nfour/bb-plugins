@@ -1,0 +1,258 @@
+/* The settings panel: floats over the chat window, dragged by its title bar; also the plugin's section of BB's
+   settings page. Its look is the Minimap and Reply Style panels'. */
+.open-thinking-panel {
+  position: fixed;
+  /* Above BB's phone drawer (45), under its toasts (49) and menus (50). */
+  z-index: 46;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--foreground);
+  background: var(--surface-raised-solid, var(--background));
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 12px 36px color-mix(in oklab, black 26%, transparent);
+}
+.open-thinking-panel[data-page] {
+  position: relative;
+  z-index: auto;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.open-thinking-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 8px 0 14px;
+  flex: none;
+  border-radius: 12px 12px 0 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
+  background: color-mix(in oklab, var(--foreground) 5%, var(--surface-raised-solid, var(--background)));
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.open-thinking-titlebar[data-page],
+.open-thinking-titlebar[data-page]:active {
+  cursor: default;
+}
+.open-thinking-titlebar:active {
+  cursor: grabbing;
+}
+.open-thinking-titlebar b {
+  flex: 1;
+  font-weight: 600;
+}
+.open-thinking-titlebar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.open-thinking-titlebar button:hover {
+  opacity: 1;
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.open-thinking-panel-body {
+  padding: 4px 16px 12px;
+  overflow-y: auto;
+  /* A swipe that reaches the end of the list stops there instead of scrolling the thread behind. */
+  overscroll-behavior: contain;
+}
+.open-thinking-panel-body > * + * {
+  border-top: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+.open-thinking-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 9px 0;
+}
+.open-thinking-opt[data-off] {
+  opacity: 0.45;
+}
+.open-thinking-opt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.open-thinking-opt b {
+  font-weight: 500;
+}
+.open-thinking-opt-text span {
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.6;
+}
+/* A switch's own settings sit under it, indented behind a line, and grey out while it is off. */
+.open-thinking-children {
+  margin: 0 0 9px 6px;
+  padding-left: 14px;
+  border-left: 2px solid color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+.open-thinking-children > .open-thinking-opt {
+  padding: 6px 0;
+}
+.open-thinking-switch {
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  cursor: pointer;
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+  transition: background 120ms ease-out;
+}
+.open-thinking-switch:disabled {
+  cursor: default;
+}
+.open-thinking-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--background);
+  box-shadow: 0 1px 2px color-mix(in oklab, black 30%, transparent);
+  transition: translate 120ms ease-out;
+}
+.open-thinking-switch[aria-checked="true"] {
+  background: var(--foreground);
+}
+.open-thinking-switch[aria-checked="true"]::after {
+  translate: 16px 0;
+}
+@media (pointer: coarse) {
+  .open-thinking-titlebar button {
+    min-height: 44px;
+  }
+}
+/* On a narrow window the panel is a sheet from the bottom, as wide as the screen. */
+@media (max-width: 640px) {
+  .open-thinking-panel:not([data-page]) {
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
+    width: 100vw;
+    max-width: 100vw;
+    max-height: min(80dvh, calc(var(--bb-shell-height, 100vh) - 24px));
+    border-radius: 14px 14px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .open-thinking-titlebar {
+    height: 46px;
+    border-radius: 14px 14px 0 0;
+    cursor: default;
+  }
+}
+/* On the plugin's own page in BB's settings, this section replaces the plain list BB generates from the setting
+   definitions (both write the same settings). The two test ids are BB's own. */
+[data-testid="plugin-detail-open-thinking"] > :not([data-testid="plugin-settings-sections"]) {
+  display: none;
+}
+/* The look rows: a slider under its text, a text field, a colour swatch, a number with its unit. */
+.open-thinking-opt[data-stack] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.open-thinking-slide {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.open-thinking-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--foreground);
+  cursor: pointer;
+}
+.open-thinking-range:disabled {
+  cursor: default;
+}
+.open-thinking-slide output {
+  width: 52px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+.open-thinking-slide output[data-changed] {
+  opacity: 1;
+  font-weight: 500;
+}
+.open-thinking-text-input {
+  width: 150px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font: inherit;
+  color: inherit;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+.open-thinking-text-input[aria-invalid] {
+  box-shadow: inset 0 0 0 1px var(--destructive, #e5484d);
+}
+.open-thinking-units {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+.open-thinking-units button {
+  padding: 2px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.65;
+}
+.open-thinking-units button[aria-pressed="true"] {
+  opacity: 1;
+  font-weight: 500;
+  background: var(--surface-raised-solid, var(--background));
+  box-shadow: 0 1px 2px color-mix(in oklab, black 18%, transparent);
+}
+.open-thinking-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.open-thinking-color button {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.open-thinking-color button:hover {
+  opacity: 1;
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.open-thinking-color-source {
+  font-size: 12px;
+  opacity: 0.6;
+}
+.open-thinking-color input {
+  width: 32px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}

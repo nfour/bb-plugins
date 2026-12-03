@@ -1,0 +1,178 @@
+/* The thinking box under BB's "Working..." line. Every class is ours; colours come from BB's theme variables.
+   No background and no outline: it reads as part of the timeline. Its text lines up with BB's "Working..." line. */
+.open-thinking-box {
+  /* Always directly under BB's "Working..." line, on a new short chat too. The bottom margin (a setting; negative by
+     default) takes back part of BB's own space above the composer. */
+  position: relative;
+  margin: 0 0 var(--open-thinking-margin, -12px);
+  padding: 0 0.5rem;
+  color: var(--open-thinking-text, var(--muted-foreground, inherit));
+  font-family: var(--open-thinking-font, inherit);
+  font-size: var(--open-thinking-size, 0.875rem);
+}
+
+.open-thinking-box-clip {
+  overflow: clip;
+  transition:
+    height 260ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 260ms ease;
+}
+
+/* Folding away at the end of a turn: the text fades as it folds, and so does the status line. */
+.open-thinking-box[data-leaving] .open-thinking-box-clip {
+  opacity: 0;
+}
+
+/* The chevron before the status line folds the text up and brings it back. */
+.open-thinking-box-toggle {
+  display: flex;
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin-right: -0.125rem;
+  border-radius: 0.25rem;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease;
+}
+
+.open-thinking-box-toggle:hover {
+  opacity: 1;
+  background: color-mix(in oklab, var(--foreground, currentColor) 10%, transparent);
+}
+
+.open-thinking-box-toggle svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  transition: rotate 160ms ease;
+}
+
+.open-thinking-box[data-collapsed] .open-thinking-box-toggle svg {
+  rotate: -90deg;
+}
+
+/* The status line floats on the row of BB's "Working..." line above the box, just after its text; `box.ts` sets its
+   top and left (without them it sits at the box's left, one line above). */
+.open-thinking-box-head {
+  position: absolute;
+  top: var(--open-thinking-head-top, -1.5rem);
+  left: var(--open-thinking-head-left, 0.5rem);
+  max-width: calc(100% - var(--open-thinking-head-left, 0.5rem) - 0.5rem);
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  transition: opacity 260ms ease;
+  color: var(--open-thinking-text, var(--subtle-foreground, inherit));
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.open-thinking-box[data-leaving] .open-thinking-box-head {
+  opacity: 0;
+}
+
+.open-thinking-box-head b {
+  font-weight: 600;
+}
+
+.open-thinking-box-icon {
+  display: flex;
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+}
+
+.open-thinking-box-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* The top of the text fades out as it scrolls under the top edge, like the messages in Threaded's hover card: the fade
+   grows over the first 28px of scrolling, so a text at its start is not faded. */
+@property --open-thinking-fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes open-thinking-fade-top {
+  from {
+    --open-thinking-fade-top: 0px;
+  }
+  to {
+    --open-thinking-fade-top: 22px;
+  }
+}
+
+/* BB's own live line, while the box sits under it: nothing to open, so it does not look clickable. */
+[data-open-thinking-locked] {
+  cursor: default;
+}
+
+.open-thinking-box-text {
+  max-height: var(--open-thinking-height, 9rem);
+  margin-left: 0.375rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--border-seam, color-mix(in oklab, var(--foreground, currentColor) 14%, transparent));
+  padding-top: 0.25rem;
+  padding-bottom: 0.125rem;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--open-thinking-fade-top));
+  animation: open-thinking-fade-top linear both;
+  animation-timeline: scroll(self);
+  animation-range: 0 28px;
+  /* The scrollbar is always there, so the text never changes width when it starts to scroll; it is clear while there
+     is nothing to scroll, faint (10%) once there is, and stronger (50%) while the pointer is over the box. */
+  overflow-y: scroll;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 500ms ease;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.625;
+  overscroll-behavior: contain;
+}
+
+.open-thinking-box-text[data-scrolls] {
+  scrollbar-color: color-mix(in oklab, var(--foreground, currentColor) 10%, transparent) transparent;
+}
+
+.open-thinking-box:hover .open-thinking-box-text[data-scrolls] {
+  scrollbar-color: color-mix(in oklab, var(--foreground, currentColor) 50%, transparent) transparent;
+}
+
+/* A word that has just arrived fades in; its delay is spread over the burst it came with. */
+.open-thinking-word {
+  animation: open-thinking-in 320ms ease-out both;
+  animation-delay: var(--open-thinking-delay, 0ms);
+}
+
+@keyframes open-thinking-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .open-thinking-word {
+    animation: none;
+  }
+  .open-thinking-box-clip,
+  .open-thinking-box-text,
+  .open-thinking-box-head,
+  .open-thinking-box-toggle,
+  .open-thinking-box-toggle svg {
+    transition: none;
+  }
+}

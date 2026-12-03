@@ -4,48 +4,78 @@
 // write a setting (the frontend can read plugin settings but not write them).
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { DEFAULTS, LABELS, SETTING_KEYS } from "./src/shared";
+import { HEIGHT_UNITS, LOOK_DEFAULTS, LOOK_TEXT, NUMBER_KEYS, NUMBER_RANGES, TEXT_KEYS, clampHeight, clampNumber, isText, isUnit } from "./src/look";
+import { DEFAULTS, HELP, LABELS, SETTING_KEYS } from "./src/shared";
 
 export const rpcContract = defineRpcContract({
   set_setting: { input: z.object({ key: z.enum(SETTING_KEYS), value: z.boolean() }), output: z.null() },
+  set_number: { input: z.object({ key: z.enum(NUMBER_KEYS), value: z.number() }), output: z.null() },
+  set_text: { input: z.object({ key: z.enum(TEXT_KEYS), value: z.string() }), output: z.null() },
+  // The height and its unit are written together, so a reader never sees one with the other's range.
+  set_height: { input: z.object({ value: z.number(), unit: z.enum(HEIGHT_UNITS as ["px", "vh"]) }), output: z.null() },
 });
 
 export default async function plugin(bb: BbPluginApi) {
   const settings = bb.settings.define({
-    autoExpand: {
+    enabled: {
       type: "boolean",
-      label: LABELS.autoExpand,
-      description: "Thinking blocks open as they stream and when they land in the thread. One you open or close yourself is left as you set it.",
-      default: DEFAULTS.autoExpand,
+      label: LABELS.enabled,
+      description: HELP.enabled,
+      default: DEFAULTS.enabled,
     },
-    closeOnNew: {
+    streamAnimation: {
       type: "boolean",
-      label: LABELS.closeOnNew,
-      description: "Only the newest thinking on screen stays open. Does nothing while thinking blocks are not opened automatically.",
-      default: DEFAULTS.closeOnNew,
+      label: LABELS.streamAnimation,
+      description: HELP.streamAnimation,
+      default: DEFAULTS.streamAnimation,
     },
-    closeOnFinish: {
-      type: "boolean",
-      label: LABELS.closeOnFinish,
-      description: "When the agent's turn ends its thinking blocks close, and thinking in finished turns stays closed. Does nothing while thinking blocks are not opened automatically.",
-      default: DEFAULTS.closeOnFinish,
+    boxSize: {
+      type: "number",
+      label: `${LOOK_TEXT.boxSize.label} (px)`,
+      description: `${LOOK_TEXT.boxSize.help} ${NUMBER_RANGES.boxSize.min} to ${NUMBER_RANGES.boxSize.max}.`,
+      default: LOOK_DEFAULTS.boxSize,
     },
-    keepLatest: {
-      type: "boolean",
-      label: LABELS.keepLatest,
-      description: "While the agent works, BB folds the thought it just had into a group such as \"Ran 3 commands\" as soon as different work follows. This keeps the group holding the newest thought open. Does nothing while thinking blocks are not opened automatically.",
-      default: DEFAULTS.keepLatest,
+    boxFont: { type: "string", label: LOOK_TEXT.boxFont.label, description: LOOK_TEXT.boxFont.help, default: LOOK_DEFAULTS.boxFont },
+    boxColor: { type: "string", label: LOOK_TEXT.boxColor.label, description: LOOK_TEXT.boxColor.help, default: LOOK_DEFAULTS.boxColor },
+    boxAlpha: {
+      type: "number",
+      label: `${LOOK_TEXT.boxAlpha.label} (%)`,
+      description: `${LOOK_TEXT.boxAlpha.help} ${NUMBER_RANGES.boxAlpha.min} to ${NUMBER_RANGES.boxAlpha.max}.`,
+      default: LOOK_DEFAULTS.boxAlpha,
     },
-    followGrowth: {
-      type: "boolean",
-      label: LABELS.followGrowth,
-      description: "Thinking that streams past the height of its box scrolls to its end as it grows, until you scroll up in it yourself. Does nothing while thinking blocks are not opened automatically.",
-      default: DEFAULTS.followGrowth,
+    boxMargin: {
+      type: "number",
+      label: `${LOOK_TEXT.boxMargin.label} (px)`,
+      description: `${LOOK_TEXT.boxMargin.help} ${NUMBER_RANGES.boxMargin.min} to ${NUMBER_RANGES.boxMargin.max}.`,
+      default: LOOK_DEFAULTS.boxMargin,
+    },
+    boxHeight: { type: "number", label: LOOK_TEXT.boxHeight.label, description: LOOK_TEXT.boxHeight.help, default: LOOK_DEFAULTS.boxHeight },
+    boxHeightUnit: {
+      type: "select",
+      label: LOOK_TEXT.boxHeightUnit.label,
+      description: LOOK_TEXT.boxHeightUnit.help,
+      default: LOOK_DEFAULTS.boxHeightUnit,
+      options: [...HEIGHT_UNITS],
+      experimental_optionLabels: { px: "Pixels (px)", vh: "Share of the window (vh)" },
     },
   });
   bb.rpc.register(rpcContract, {
     set_setting: async ({ key, value }) => {
       await settings.experimental_set({ [key]: value });
+      return null;
+    },
+    set_number: async ({ key, value }) => {
+      await settings.experimental_set({ [key]: clampNumber(key, value) });
+      return null;
+    },
+    set_text: async ({ key, value }) => {
+      if (!isText(key, value)) throw new Error(`Not a valid ${key}`);
+      await settings.experimental_set({ [key]: value.trim() });
+      return null;
+    },
+    set_height: async ({ value, unit }) => {
+      if (!isUnit(unit)) throw new Error("Unknown unit");
+      await settings.experimental_set({ boxHeight: clampHeight(value, unit), boxHeightUnit: unit });
       return null;
     },
   });
